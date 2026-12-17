@@ -275,18 +275,19 @@ services:
 networks:
   extractor_net:
     internal: true
-  # This cell's private network: the control plane joins it (as an external
-  # network) at a fixed address below ip_range, so no container here takes it,
-  # and the cell's CONTROL_PLANE_ALLOWED_IPS names that address. One network and
-  # one subnet per cell (KINOTE_CELL=shared: 10.250.0.0/24; a second cell, e.g.
-  # KINOTE_CELL=my1 with 10.250.1.0/24). Coolify attaches every service of the
-  # stack to it, so allow the control plane's address, never the range.
+  # This cell's private network. Each cell on a host has its own name and its
+  # own index N, which gives it the subnet 10.250.N.0/24: Docker refuses two
+  # networks with overlapping ranges. Containers take addresses from
+  # 10.250.N.128/25, so 10.250.N.2 stays free for the control plane, which
+  # joins as an external network; the cell's CONTROL_PLANE_ALLOWED_IPS names
+  # that one address. Coolify attaches every service of the stack to this
+  # network, so allow the control plane's address, never the range.
   cell:
     name: kinote-cell-${KINOTE_CELL:-shared}
     ipam:
       config:
-        - subnet: ${KINOTE_CELL_SUBNET:-10.250.0.0/24}
-          ip_range: ${KINOTE_CELL_IP_RANGE:-10.250.0.128/25}
+        - subnet: 10.250.${KINOTE_CELL_INDEX:-0}.0/24
+          ip_range: 10.250.${KINOTE_CELL_INDEX:-0}.128/25
 
 volumes:
   pgdata:
