@@ -451,8 +451,8 @@ export function registerInternalRoutes(app: FastifyInstance, tokens: string[], o
           .values({ tenantId: id, ...values })
           .onConflictDoUpdate({ target: tenantLimits.tenantId, set: values });
       }
-      // The demo workspace keeps its 'demo' marker; limits still apply to it.
-      const plan = tenant.plan === 'demo' ? 'demo' : (body?.plan ?? 'standard');
+      // A demo workspace keeps its marker (tenants.demo_seeded_at) whatever plan is pushed.
+      const plan = body?.plan ?? 'standard';
       await tx.update(tenants).set({ plan }).where(and(eq(tenants.id, id), isNull(tenants.deletedAt)));
       // Raised or removed limits let held indexing run now; jobs still over the limit are held again.
       await releaseHeldIndexJobs(tx, id, now);

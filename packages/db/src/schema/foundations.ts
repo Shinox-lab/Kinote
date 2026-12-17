@@ -18,6 +18,8 @@ export const tenants = pgTable('tenants', {
   plan: text('plan').notNull().default('standard'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  /** When the demo content last went in (seeding started or ended); null = not a demo workspace (migration 0054). */
+  demoSeededAt: timestamp('demo_seeded_at', { withTimezone: true }),
   /** "Agents may answer routing questions": off, questions go to the agent's owner on the Capture page. */
   agentsMayAnswer: boolean('agents_may_answer').notNull().default(false),
 });

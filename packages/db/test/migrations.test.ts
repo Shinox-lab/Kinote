@@ -289,6 +289,47 @@ describe('migration chain', () => {
     assert.equal(jobs[0]!.status, 'queued');
   });
 
+  test('0054 moves the demo marker out of the plan, dated no later than the demo colleagues\' work', async () => {
+    const legacy = new PGlite({ extensions: { vector, pg_trgm } });
+    try {
+      const files = fs.readdirSync(MIGRATIONS_DIR).filter((file) => file.endsWith('.sql')).sort();
+      const apply = async (file: string) =>
+        legacy.exec(fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8').replaceAll('--> statement-breakpoint', ''));
+      for (const file of files.filter((file) => file < '0054')) await apply(file);
+
+      const [demo, bare, plain] = [randomUUID(), randomUUID(), randomUUID()];
+      const [mei, space, doc] = [randomUUID(), randomUUID(), randomUUID()];
+      await legacy.exec(`
+        INSERT INTO tenant_defaults (plan) VALUES ('free');
+        INSERT INTO tenants (id, name, slug, plan) VALUES
+          ('${demo}', 'Northwind', 'northwind', 'demo'), ('${bare}', 'Bare', 'bare', 'demo'), ('${plain}', 'Plain', 'plain', 'free');
+        INSERT INTO users (id, email, name, password_hash) VALUES ('${mei}', 'mei-1@demo.example', 'Mei', '!');
+        INSERT INTO spaces (id, tenant_id, name, slug, created_by) VALUES ('${space}', '${demo}', 'Docs', 'docs', '${mei}');
+        INSERT INTO documents (id, tenant_id, space_id, kind, title, created_by_type, created_by, created_at) VALUES
+          ('${doc}', '${demo}', '${space}', 'page', 'Roadmap', 'user', '${mei}', '2026-12-01T10:00:00Z');
+        INSERT INTO versions (tenant_id, document_id, number, title, status, content_hash, reason, created_by_type, created_by, created_at) VALUES
+          ('${demo}', '${doc}', 1, 'Roadmap', 'indexed', 'h', 'agent', 'user', '${mei}', '2026-12-01T10:05:00Z');
+      `);
+      await apply(files.find((file) => file.startsWith('0054'))!);
+
+      const after = await legacy.query<{ id: string; plan: string; seeded: string | null }>(
+        `SELECT id, plan, demo_seeded_at::text AS seeded FROM tenants ORDER BY slug`
+      );
+      const byId = Object.fromEntries(after.rows.map((r) => [r.id, r]));
+      assert.equal(new Date(byId[demo]!.seeded!).toISOString(), '2026-12-01T10:05:00.000Z');
+      assert.notEqual(byId[bare]!.seeded, null);
+      assert.equal(byId[plain]!.seeded, null);
+      assert.equal(byId[plain]!.plan, 'free');
+      // Not the default (Free) plan: until the control plane pushes the real plan, a paying one is never wiped.
+      assert.equal(byId[demo]!.plan, 'standard');
+      assert.equal(byId[bare]!.plan, 'standard');
+      const paid = await legacy.query<{ paid: boolean }>(`SELECT public.demo_on_paid_plan('${demo}') AS paid`);
+      assert.equal(paid.rows[0]!.paid, true);
+    } finally {
+      await legacy.close();
+    }
+  });
+
   test('no migration file contains a password', () => {
     for (const file of fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql'))) {
       const sqlText = fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8');

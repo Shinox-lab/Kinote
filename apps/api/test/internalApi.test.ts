@@ -221,16 +221,19 @@ describe('control-plane API', () => {
     expect(detail.limits?.creditsPerMonth).toBe(100);
   });
 
-  test('the control plane cannot make a workspace a demo one, nor relabel a demo workspace', async () => {
+  test('the control plane cannot label a workspace demo; a pushed plan relabels a demo workspace, which stays one', async () => {
     const w = await world('label-co');
     expect((await putLimits(w.tenant.id, { ...limitsBody, plan: 'demo' })).statusCode).toBe(400);
     expect((await putLimits(w.tenant.id, { ...limitsBody, plan: 'Demo' })).statusCode).toBe(400);
-    await withTenantTx(w.tenant.id, (tx) => tx.update(tenants).set({ plan: 'demo' }).where(eq(tenants.id, w.tenant.id)));
+    const seededAt = new Date('2026-12-01T00:00:00Z');
+    await withTenantTx(w.tenant.id, (tx) => tx.update(tenants).set({ demoSeededAt: seededAt }).where(eq(tenants.id, w.tenant.id)));
     const res = await putLimits(w.tenant.id, limitsBody);
     expect(res.statusCode, res.body).toBe(200);
-    expect(res.json().plan).toBe('demo');
+    expect(res.json().plan).toBe(limitsBody.plan);
     expect(res.json().limits.creditsPerMonth).toBe(100);
-    expect((await putLimits(w.tenant.id, null)).json().plan).toBe('demo');
+    expect((await putLimits(w.tenant.id, null)).json().plan).toBe('standard');
+    const [row] = await withTenantTx(w.tenant.id, (tx) => tx.select().from(tenants).where(eq(tenants.id, w.tenant.id)));
+    expect(row.demoSeededAt).toEqual(seededAt);
   });
 
   const putDefaults = (body: unknown, headers: Record<string, string> = cp()) =>

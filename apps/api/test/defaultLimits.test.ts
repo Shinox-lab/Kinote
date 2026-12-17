@@ -79,6 +79,16 @@ describe('new-workspace defaults', () => {
     expect((await tryCreate(await signUp(app), 'elsewhere')).statusCode).toBe(201);
   });
 
+  test('a workspace holding the demo still counts toward the Free cap', async () => {
+    await setDefaults(freeDefaults);
+    const owner = await signUp(app);
+    const { tenant: one } = await createTenant(app, owner, { name: 'One', slug: 'one' });
+    await withTenantTx(one.id, (tx) => tx.update(tenants).set({ demoSeededAt: new Date() }).where(eq(tenants.id, one.id)));
+    await createTenant(app, owner, { name: 'Two', slug: 'two' });
+    expect(await planOf(one.id)).toBe('free');
+    expect((await tryCreate(owner, 'three')).statusCode).toBe(409);
+  });
+
   test('paid, unlimited and deleted workspaces do not count', async () => {
     const owner = await signUp(app);
     await createTenant(app, owner, { name: 'Old', slug: 'old' }); // before defaults: plan standard

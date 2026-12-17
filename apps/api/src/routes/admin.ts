@@ -9,6 +9,7 @@ import {
   spaceGrants,
   tenants,
   invitations,
+  rowsOf,
   writeAuditEvent,
   type DbTransaction,
 } from '@kinote/db';
@@ -203,8 +204,9 @@ export async function leaveWorkspace(actor: Actor): Promise<void> {
 }
 
 /**
- * Deletes the actor's workspace (owners only). A demo workspace (plan 'demo', the demo content went into it) is
- * purged at once: every row of it goes (purge_demo_workspace, migration 0036). Any other is marked deleted_at, which
+ * Deletes the actor's workspace (owners only). A demo workspace (the demo content went into it) on the default plan
+ * with nothing made in it since is purged at once: every row of it goes (purge_demo_workspace, migrations 0036 and
+ * 0054). Any other, a demo one on a paid plan or with work of its own included, is marked deleted_at, which
  * hides it from everyone (sign-in to it, the workspace list, invitations) while its data stays, and its slug is
  * freed for a new workspace. Its live editing sessions are closed by the route.
  */
@@ -215,9 +217,15 @@ export async function deleteWorkspace(actor: Actor): Promise<void> {
   await withTenantTx(actor.tenantId, async (tx) => {
     const [tenant] = await tx.select().from(tenants).where(eq(tenants.id, actor.tenantId)).for('update');
     if (!tenant) throw new AppError('tenant_not_found');
-    if (tenant.plan === 'demo') {
-      await tx.execute(sql`SELECT purge_demo_workspace(${actor.tenantId}::uuid)`);
-      return;
+    if (tenant.demoSeededAt) {
+      const [g] = rowsOf<{ paid: boolean; own: boolean }>(
+        await tx.execute(sql`SELECT public.demo_on_paid_plan(${actor.tenantId}::uuid) AS paid,
+          public.demo_own_content(${actor.tenantId}::uuid) AS own`)
+      );
+      if (g && !g.paid && !g.own) {
+        await tx.execute(sql`SELECT purge_demo_workspace(${actor.tenantId}::uuid)`);
+        return;
+      }
     }
     await tx
       .update(tenants)
