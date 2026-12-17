@@ -370,8 +370,42 @@ describe('control-plane API: baked version and IP allowlist', () => {
     expect(InfoSchema.parse((await info(app, cp())).json()).kinoteVersion).toBe('0.2.0');
   });
 
+  // The control plane calls the api directly, so by default the address that
+  // connected is the one checked, whatever TRUST_PROXY says for the public routes.
+  const direct = (app: ReturnType<typeof buildTestApp>, remoteAddress: string, headers: Record<string, string>) =>
+    app.inject({ method: 'GET', url: '/internal/v1/info', remoteAddress, headers });
+
+  test('a direct caller cannot pass the allowlist with a forged X-Forwarded-For', async () => {
+    const app = buildTestApp({ controlPlaneTokens: [TOKEN_A], controlPlaneAllowedIps: ['10.250.0.0/24'], trustProxy: 2 });
+    expect((await direct(app, '172.18.0.5', { ...cp(), 'x-forwarded-for': '10.250.0.7' })).statusCode).toBe(403);
+    expect((await direct(app, '172.18.0.5', { ...cp(), 'x-forwarded-for': '10.250.0.7, 10.250.0.8' })).statusCode).toBe(403);
+    expect((await direct(app, '10.250.0.7', cp())).statusCode).toBe(200);
+    // An allowed caller stays allowed whatever it puts in the header.
+    expect((await direct(app, '10.250.0.7', { ...cp(), 'x-forwarded-for': '203.0.113.9' })).statusCode).toBe(200);
+  });
+
+  test('behind one proxy (controlPlaneTrustProxy 1) only the address that proxy saw counts', async () => {
+    const app = buildTestApp({
+      controlPlaneTokens: [TOKEN_A],
+      controlPlaneAllowedIps: ['203.0.113.10'],
+      trustProxy: 2,
+      controlPlaneTrustProxy: 1,
+    });
+    // The proxy (172.18.0.2) appends the address it saw.
+    expect((await direct(app, '172.18.0.2', { ...cp(), 'x-forwarded-for': '203.0.113.10' })).statusCode).toBe(200);
+    // A client-supplied entry to the left of the proxy's own is not trusted.
+    expect((await direct(app, '172.18.0.2', { ...cp(), 'x-forwarded-for': '203.0.113.10, 198.51.100.4' })).statusCode).toBe(403);
+    // No header: the proxy itself is the caller, and it is not allowed.
+    expect((await direct(app, '172.18.0.2', cp())).statusCode).toBe(403);
+  });
+
   test('the allowlist refuses other addresses before the token', async () => {
-    const app = buildTestApp({ controlPlaneTokens: [TOKEN_A], controlPlaneAllowedIps: ['10.1.0.0/16', '172.16.0.9'], trustProxy: 1 });
+    const app = buildTestApp({
+      controlPlaneTokens: [TOKEN_A],
+      controlPlaneAllowedIps: ['10.1.0.0/16', '172.16.0.9'],
+      trustProxy: 1,
+      controlPlaneTrustProxy: 1,
+    });
     expect((await info(app, { ...cp(), 'x-forwarded-for': '10.1.2.3' })).statusCode).toBe(200);
     expect((await info(app, { ...cp(), 'x-forwarded-for': '172.16.0.9' })).statusCode).toBe(200);
     const refused = await info(app, { ...cp(), 'x-forwarded-for': '10.2.0.1' });

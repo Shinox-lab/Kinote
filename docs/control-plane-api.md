@@ -23,10 +23,21 @@ the new one, move the control plane to it, then remove the old one. Tokens are c
 A missing or wrong token answers `401 unauthenticated`. A console session is not a token.
 
 `CONTROL_PLANE_ALLOWED_IPS` (comma-separated IPv4/IPv6 addresses or CIDRs, e.g. `203.0.113.10,10.0.0.0/8`) limits
-which client addresses may call the API at all. The client address is the one `TRUST_PROXY` resolves. A request from
-any other address answers `403 forbidden` before the token is looked at. Empty or unset: any address (the shared
-deployment, where the control plane reaches Kinote over a private network). Dedicated instances set it to the control
-plane's outbound address, since their API is reachable from the internet.
+which client addresses may call the API at all. A request from any other address answers `403 forbidden` before the
+token is looked at. Empty or unset: any address.
+
+The address checked is set by `CONTROL_PLANE_TRUST_PROXY`, not `TRUST_PROXY` (which counts the proxies in front of the
+public routes):
+
+- `0` (the default): the address that connected; `X-Forwarded-For` is ignored. This is the shared deployment, where
+  the control plane calls the api directly over a private network. Set the allowlist to the control plane's address on
+  that network, not the network's whole range, which also holds Kinote's own containers.
+- `1`: one proxy in front that sets `X-Forwarded-For` itself, and the entry it added is checked. Dedicated instances,
+  whose API is reachable from the internet through the edge proxy, use `1` with the allowlist set to the control
+  plane's outbound address.
+
+Honouring `X-Forwarded-For` from a caller that connects directly would let it name an allowed address, so never set
+`CONTROL_PLANE_TRUST_PROXY` above the number of proxies actually in front of `/internal/`.
 
 ## Conventions
 
@@ -269,7 +280,7 @@ the period containing that date for each workspace.
 |---|---|---|
 | 400 | `validation_failed` | A body or query that does not match its schema. |
 | 401 | `unauthenticated` | No `Authorization: Bearer`, or a token not in `CONTROL_PLANE_TOKENS`. |
-| 403 | `forbidden` | The client address is not in `CONTROL_PLANE_ALLOWED_IPS` (checked first). |
+| 403 | `forbidden` | The caller's address (see `CONTROL_PLANE_TRUST_PROXY`) is not in `CONTROL_PLANE_ALLOWED_IPS` (checked first). |
 | 409 | `already_set_up` | `POST /bootstrap` once someone can sign in, or for another email. |
 | 404 | `tenant_not_found` | Unknown workspace (or, for writes, a deleted one). |
 | 422 | `invalid_model_settings` | Model settings that cannot be used; `field` names which. |
