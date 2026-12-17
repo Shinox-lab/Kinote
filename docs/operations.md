@@ -190,6 +190,20 @@ The browser reaches the api, MCP and the editing WebSocket through the web
 nginx on one origin, so there is no CORS or second domain. The web blocks
 `/collab/internal/*`; never publish `INTERNAL_SECRET`.
 
+The compose also creates the cell's private network, `kinote-cell-<KINOTE_CELL>`
+(default `kinote-cell-shared`, `10.250.0.0/24`), where the api answers as
+`kinote-cell-<KINOTE_CELL>-api`. The Kinote-SaaS control plane joins it at a
+fixed address and calls `http://kinote-cell-shared-api:8787`; set
+`CONTROL_PLANE_ALLOWED_IPS` to that address (one address, not the range:
+Coolify attaches every service of the stack to the network). Leave **Connect to
+Predefined Network** off: nothing outside the stack needs the api, and on
+Coolify's shared network every container could reach `/internal/`. A second
+cell on the same server sets `KINOTE_CELL`, `KINOTE_CELL_SUBNET` and
+`KINOTE_CELL_IP_RANGE` to its own name and range (for example `my1`,
+`10.250.1.0/24`, `10.250.1.128/25`). Changing them on a running cell needs the
+old network removed first (`docker network rm`), since Docker does not edit a
+network in place.
+
 Data lives in the named volumes `kinote_pgdata` and
 `kinote_miniodata` (or your external S3). A deploy keeps them; `docker
 compose down -v` deletes them. Back them up like any database. Upgrade with
