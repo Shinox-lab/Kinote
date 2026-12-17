@@ -190,6 +190,32 @@ The browser reaches the api, MCP and the editing WebSocket through the web
 nginx on one origin, so there is no CORS or second domain. The web blocks
 `/collab/internal/*`; never publish `INTERNAL_SECRET`.
 
+The compose also creates the cell's private network, `kinote-cell-<KINOTE_CELL>`
+on `10.250.<KINOTE_CELL_INDEX>.0/24` (default `kinote-cell-shared`, index `0`,
+so `10.250.0.0/24`). On it the api answers as `kinote-cell-<KINOTE_CELL>-api`.
+The Kinote-SaaS control plane joins it at `10.250.<KINOTE_CELL_INDEX>.2`, an
+address no container here takes (they draw from `.128` up), and calls
+`http://kinote-cell-<KINOTE_CELL>-api:8787`. Set `CONTROL_PLANE_ALLOWED_IPS` to
+that one address, not the range: Coolify attaches every service of the stack to
+the network. Leave **Connect to Predefined Network** off: nothing outside the
+stack needs the api, and on Coolify's shared network every container could
+reach `/internal/`.
+
+Every cell on a host needs its own name and index, because Docker refuses two
+networks whose ranges overlap:
+
+| Cell | `KINOTE_CELL` | `KINOTE_CELL_INDEX` | Subnet | Control plane's address |
+| --- | --- | --- | --- | --- |
+| Shared | `shared` (default) | `0` (default) | `10.250.0.0/24` | `10.250.0.2` |
+| Second | e.g. `my1` | `1` | `10.250.1.0/24` | `10.250.1.2` |
+| Third | e.g. `sg1` | `2` | `10.250.2.0/24` | `10.250.2.2` |
+
+`10.250.0.0/16` must not be in use on the host. A new cell also needs the
+Kinote-SaaS compose to list its network, and the console redeployed (see its
+`docs/operations.md`). Changing the name or index of a running cell needs the
+old network removed first (`docker network rm`), since Docker does not edit a
+network in place.
+
 Data lives in the named volumes `kinote_pgdata` and
 `kinote_miniodata` (or your external S3). A deploy keeps them; `docker
 compose down -v` deletes them. Back them up like any database. Upgrade with
@@ -416,6 +442,8 @@ the settings below behaves as before. Usage is still metered and shown.
 | `CONTROL_PLANE_TOKENS` | unset (API off: `/internal/v1/` is 404) | Comma-separated bearer tokens, each at least 32 characters. List two while rotating. |
 | `CONTROL_PLANE_ALLOWED_IPS` | empty (any address) | Comma-separated addresses or CIDRs allowed to call `/internal/v1/` (403 otherwise, before the token). Dedicated instances set it to the control plane's outbound address. |
 | `CONTROL_PLANE_TRUST_PROXY` | `0` (the address that connected) | Proxies in front of `/internal/v1/` for the allowlist only; `TRUST_PROXY` does not apply there. `0` when the control plane calls the api directly (shared deployment); `1` on a dedicated instance, reached through the edge proxy. See `docs/control-plane-api.md`. |
+| `KINOTE_CELL` | `shared` | The cell's name: its network is `kinote-cell-<name>` and the api's alias on it `kinote-cell-<name>-api`. Unique per host. |
+| `KINOTE_CELL_INDEX` | `0` | The cell's number, 0 to 255: its network is `10.250.<index>.0/24` and the control plane joins it at `10.250.<index>.2`. Unique per host. |
 | `BILLING_URL` | unset | Where Upgrade links point; shown only to owners and admins, and to anyone refused a new workspace by the free-workspace cap. |
 
 With Docker Compose (and Coolify) the three settings are passed through `docker-compose.yml`. Prefer inline JSON for

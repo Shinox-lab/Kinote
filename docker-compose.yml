@@ -163,6 +163,12 @@ services:
       context: .
       target: api
     environment: *app-env
+    networks:
+      default: {}
+      # The cell network, where the control plane calls /internal/v1/ by this
+      # alias. It names the cell, not the service, so cells never collide.
+      cell:
+        aliases: ["kinote-cell-${KINOTE_CELL:-shared}-api"]
     ports:
       - "127.0.0.1:${API_HOST_PORT:-8787}:8787"
     depends_on:
@@ -269,6 +275,19 @@ services:
 networks:
   extractor_net:
     internal: true
+  # This cell's private network. Each cell on a host has its own name and its
+  # own index N, which gives it the subnet 10.250.N.0/24: Docker refuses two
+  # networks with overlapping ranges. Containers take addresses from
+  # 10.250.N.128/25, so 10.250.N.2 stays free for the control plane, which
+  # joins as an external network; the cell's CONTROL_PLANE_ALLOWED_IPS names
+  # that one address. Coolify attaches every service of the stack to this
+  # network, so allow the control plane's address, never the range.
+  cell:
+    name: kinote-cell-${KINOTE_CELL:-shared}
+    ipam:
+      config:
+        - subnet: 10.250.${KINOTE_CELL_INDEX:-0}.0/24
+          ip_range: 10.250.${KINOTE_CELL_INDEX:-0}.128/25
 
 volumes:
   pgdata:
