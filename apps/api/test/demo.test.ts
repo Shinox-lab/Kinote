@@ -2,20 +2,25 @@ import { describe, test } from 'vitest';
 import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
-import { auditEvents, getDb, memberships, pages, sessions, spaceGrants, spaces, tenants, users, withTenantTx } from '@kinote/db';
+import { auditEvents, getDb, memberships, pages, sessions, spaceGrants, spaces, tenantDefaults, tenants, users, withTenantTx } from '@kinote/db';
 import { asUser, bootstrapTenant, buildTestApp, signUp, useTestDb } from './support/testkit.js';
 
 describe('leaving a workspace, and the demo content', () => {
   const app = buildTestApp();
   useTestDb();
 
-  async function demoWorld(plan: string) {
+  /** A workspace with two spaces; with `demo`, the demo content went into it `ago` ms ago (the spaces are the demo's). */
+  async function demoWorld({ demo = true, ago = 0 } = {}) {
     const base = await bootstrapTenant(app, { name: 'Northwind Studio', slug: 'northwind' });
-    await withTenantTx(base.tenant.id, (tx) => tx.update(tenants).set({ plan }).where(eq(tenants.id, base.tenant.id)));
     for (const [slug, review] of [['engineering', false], ['clients', true]] as const) {
       const res = await app.inject({ method: 'POST', url: '/api/v1/spaces', headers: base.headers, payload: { name: slug, slug, review_required: review } });
       assert.equal(res.statusCode, 201, res.body);
     }
+    if (!demo) return base;
+    // The demo went in after anything made above, and `ago` ms before now.
+    await withTenantTx(base.tenant.id, (tx) =>
+      tx.update(tenants).set({ demoSeededAt: new Date(Date.now() - ago) }).where(eq(tenants.id, base.tenant.id))
+    );
     return base;
   }
 
@@ -30,6 +35,11 @@ describe('leaving a workspace, and the demo content', () => {
     });
   }
 
+  /** A wipe refused by the database, for `reason` (drizzle wraps the Postgres error). */
+  async function refused(run: Promise<unknown>, reason: RegExp) {
+    await assert.rejects(run, (err: Error & { cause?: Error }) => reason.test(err.cause?.message ?? err.message));
+  }
+
   const roleOf = (tenantId: string, userId: string) =>
     withTenantTx(tenantId, async (tx) => {
       const [m] = await tx.select().from(memberships).where(and(eq(memberships.tenantId, tenantId), eq(memberships.userId, userId)));
@@ -37,7 +47,7 @@ describe('leaving a workspace, and the demo content', () => {
     });
 
   test('leaving removes the membership and the grants, and they are no longer a member', async () => {
-    const w = await demoWorld('standard');
+    const w = await demoWorld({ demo: false });
     const visitor = await signUp(app);
     await withTenantTx(w.tenant.id, (tx) => tx.insert(memberships).values({ tenantId: w.tenant.id, userId: visitor.userId, role: 'member' }));
     const engineering = await withTenantTx(w.tenant.id, (tx) => tx.select().from(spaces).where(eq(spaces.slug, 'engineering')));
@@ -58,7 +68,7 @@ describe('leaving a workspace, and the demo content', () => {
   });
 
   test('the last owner cannot leave', async () => {
-    const w = await demoWorld('standard');
+    const w = await demoWorld({ demo: false });
     const res = await app.inject({ method: 'DELETE', url: '/api/v1/members/me', headers: w.headers });
     assert.equal(res.statusCode, 409, res.body);
     assert.equal(res.json().error, 'last_owner');
@@ -98,7 +108,7 @@ describe('leaving a workspace, and the demo content', () => {
     });
 
     test('a reset empties the workspace but keeps its members and Inbox, and removes the demo colleagues', async () => {
-      const w = await demoWorld('demo');
+      const w = await demoWorld();
       const other = await bootstrapTenant(app, { name: 'Elsewhere', slug: 'elsewhere' });
       const docs = (await app.inject({ method: 'POST', url: '/api/v1/spaces', headers: w.headers, payload: { name: 'Docs', slug: 'docs' } })).json();
       const page = await app.inject({ method: 'POST', url: '/api/v1/pages', headers: w.headers, payload: { space_id: docs.id, title: 'Plan', slug: 'plan', markdown: 'Text.' } });
@@ -121,9 +131,9 @@ describe('leaving a workspace, and the demo content', () => {
         pages: (await tx.select().from(pages)).length,
         audit: (await tx.select().from(auditEvents)).length,
         members: (await tx.select().from(memberships)).map((m) => m.userId).sort(),
-        plan: (await tx.select().from(tenants))[0].plan,
+        demo: (await tx.select().from(tenants))[0].demoSeededAt !== null,
       }));
-      assert.deepEqual(left, { spaces: ['inbox'], pages: 0, audit: 0, members: [w.owner.userId, visitor.userId].sort(), plan: 'demo' });
+      assert.deepEqual(left, { spaces: ['inbox'], pages: 0, audit: 0, members: [w.owner.userId, visitor.userId].sort(), demo: true });
       assert.equal((await getDb().select().from(users).where(eq(users.id, mei.id))).length, 0);
       assert.equal((await getDb().select().from(sessions).where(eq(sessions.userId, mei.id))).length, 0);
       const elsewhere = await withTenantTx(other.tenant.id, (tx) => tx.select().from(spaces));
@@ -131,6 +141,27 @@ describe('leaving a workspace, and the demo content', () => {
 
       const status = (await app.inject({ method: 'GET', url: '/api/v1/demo-seed', headers: w.headers })).json();
       assert.deepEqual(status, { state: 'idle', canSeed: true, canReset: true });
+    });
+  });
+
+  describe('the wipe guard', () => {
+    test('purge refuses a demo workspace with a page added since the demo went in', async () => {
+      const w = await demoWorld({ ago: 60_000 });
+      const docs = (await app.inject({ method: 'POST', url: '/api/v1/spaces', headers: w.headers, payload: { name: 'Mine', slug: 'mine' } })).json();
+      const page = await app.inject({ method: 'POST', url: '/api/v1/pages', headers: w.headers, payload: { space_id: docs.id, title: 'Ours', slug: 'ours', markdown: 'Ours.' } });
+      assert.equal(page.statusCode, 201, page.body);
+      await refused(withTenantTx(w.tenant.id, (tx) => tx.execute(sql`SELECT purge_demo_workspace(${w.tenant.id}::uuid)`)), /content of its own/);
+      assert.equal((await withTenantTx(w.tenant.id, (tx) => tx.select().from(pages))).length, 1);
+    });
+
+    test('reset and purge refuse a demo workspace on a paid plan', async () => {
+      const w = await demoWorld();
+      await getDb().insert(tenantDefaults).values({ plan: 'free' });
+      await withTenantTx(w.tenant.id, (tx) => tx.update(tenants).set({ plan: 'team' }).where(eq(tenants.id, w.tenant.id)));
+      for (const fn of ['reset_demo_workspace', 'purge_demo_workspace']) {
+        await refused(withTenantTx(w.tenant.id, (tx) => tx.execute(sql`SELECT ${sql.raw(fn)}(${w.tenant.id}::uuid)`)), /paid plan/);
+      }
+      assert.equal((await withTenantTx(w.tenant.id, (tx) => tx.select().from(spaces))).length, 3);
     });
   });
 
@@ -144,7 +175,7 @@ describe('leaving a workspace, and the demo content', () => {
     });
 
     test('an ordinary workspace is hidden from everyone, keeps its data, and frees its slug', async () => {
-      const w = await demoWorld('standard');
+      const w = await demoWorld({ demo: false });
       const member = await signUp(app);
       await withTenantTx(w.tenant.id, (tx) => tx.insert(memberships).values({ tenantId: w.tenant.id, userId: member.userId, role: 'member' }));
 
@@ -177,7 +208,7 @@ describe('leaving a workspace, and the demo content', () => {
     });
 
     test('a demo workspace is purged: every row of it and its demo colleagues', async () => {
-      const w = await demoWorld('demo');
+      const w = await demoWorld();
       const other = await bootstrapTenant(app, { name: 'Elsewhere', slug: 'elsewhere' });
       const [mei] = await getDb().insert(users).values({ email: 'mei-x2@demo.example', name: 'Mei', passwordHash: '!' }).returning();
       await withTenantTx(w.tenant.id, (tx) => tx.insert(memberships).values({ tenantId: w.tenant.id, userId: mei.id, role: 'member' }));

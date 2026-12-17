@@ -379,6 +379,13 @@
       "when": 1796000000000,
       "tag": "0053_mcp_upload_purpose",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796100000000,
+      "tag": "0054_demo_marker",
+      "breakpoints": true
     }
   ]
 }
