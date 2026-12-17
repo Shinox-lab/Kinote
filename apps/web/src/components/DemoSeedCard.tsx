@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { ERROR_SENTENCES } from '@kinote/contracts';
 import { api } from '../lib/api.js';
 import { useRefresh, useWorkspace } from '../lib/queries.js';
 import { Button, Card, ErrorNote } from './ui.js';
@@ -26,8 +27,11 @@ export function DemoSeedCard() {
   });
   const reset = useMutation({
     mutationFn: () => api.resetDemoSeed(),
-    onSuccess: () => status.refetch(),
-    onSettled: () => setConfirmReset(false),
+    // Refused too: the status then says why reset is unavailable.
+    onSettled: () => {
+      setConfirmReset(false);
+      void status.refetch();
+    },
   });
   const state = status.data?.state;
 
@@ -40,9 +44,9 @@ export function DemoSeedCard() {
   }, [state]);
 
   if (!status.data) return null;
-  const { canSeed, canReset, error } = status.data;
+  const { canSeed, canReset, resetRefusal, error } = status.data;
   const running = state === 'running';
-  if (!running && !canSeed && !canReset) return null;
+  if (!running && !canSeed && !canReset && !resetRefusal) return null;
 
   if (running) {
     return (
@@ -71,14 +75,25 @@ export function DemoSeedCard() {
     );
   }
 
+  if (!canReset && resetRefusal) {
+    return (
+      <Card title="Demo workspace">
+        <p className="text-sm text-muted">
+          This workspace holds the Northwind Studio demo. {ERROR_SENTENCES[resetRefusal]}
+        </p>
+        {state === 'failed' && <p role="alert" className="mt-3 text-sm text-danger">It did not finish: {error}</p>}
+      </Card>
+    );
+  }
+
   return (
     <Card title="Demo workspace">
       <p className="mb-3 text-sm text-muted">
         {state === 'done'
           ? 'Northwind Studio is in this workspace: open Home to look around.'
           : 'This workspace holds the Northwind Studio demo.'}{' '}
-        Reset it to put the demo back as it started: every page, file, comment and change made here since is deleted,
-        for everyone. Members stay.
+        Reset it to put the demo back as it started: every change made to its pages and files, every comment and
+        everything in the trash is deleted, for everyone. Members stay.
       </p>
       <ErrorNote error={reset.error} />
       {state === 'failed' && <p role="alert" className="mb-3 text-sm text-danger">It did not finish: {error}</p>}
