@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { memberships, tenantLimits, tenantStorage, versions, withTenantTx } from '@kinote/db';
+import { getDb, memberships, tenantLimits, tenantStorage, users, versions, withTenantTx } from '@kinote/db';
 import { InMemoryObjectStorage } from '@kinote/shared';
 import { ERROR_SENTENCES } from '@kinote/contracts';
 import { countSeats } from '@kinote/core';
@@ -46,6 +46,19 @@ describe('seat and storage limits', () => {
     // Re-inviting the same person replaces their invitation: still one seat.
     expect((await invite(headers, 'pending@x.test', 'admin')).statusCode).toBe(201);
     expect(await seats(tenant.id)).toBe(3);
+  });
+
+  test("the demo's colleagues take no seat; a person signed up at the same kind of address does", async () => {
+    const { tenant } = await bootstrapTenant(app, { name: 'Demo Seats', slug: 'demo-seats' });
+    const [tomas] = await getDb().insert(users).values({ email: 'tomas-x1@demo.example', name: 'Tomás', passwordHash: '!' }).returning();
+    const [real] = await getDb().insert(users).values({ email: 'real@demo.example', name: 'Real', passwordHash: 'scrypt$x' }).returning();
+    await withTenantTx(tenant.id, (tx) =>
+      tx.insert(memberships).values([
+        { tenantId: tenant.id, userId: tomas.id, role: 'member' },
+        { tenantId: tenant.id, userId: real.id, role: 'member' },
+      ])
+    );
+    expect(await seats(tenant.id)).toBe(2);
   });
 
   test('inviting past the seat limit is refused; inviting a viewer is not', async () => {

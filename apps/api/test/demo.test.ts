@@ -2,7 +2,7 @@ import { describe, test } from 'vitest';
 import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
-import { auditEvents, documents, getDb, memberships, pages, sessions, spaceGrants, spaces, tenantDefaults, tenants, users, withTenantTx } from '@kinote/db';
+import { auditEvents, creditTopups, documents, getDb, memberships, pages, sessions, spaceGrants, spaces, tenantBilling, tenantDefaults, tenantLimits, tenants, tenantUsage, usageEvents, users, withTenantTx } from '@kinote/db';
 import { asUser, bootstrapTenant, buildTestApp, signUp, useTestDb } from './support/testkit.js';
 
 describe('leaving a workspace, and the demo content', () => {
@@ -131,11 +131,10 @@ describe('leaving a workspace, and the demo content', () => {
       const left = await withTenantTx(w.tenant.id, async (tx) => ({
         spaces: (await tx.select().from(spaces)).map((s) => s.kind),
         pages: (await tx.select().from(pages)).length,
-        audit: (await tx.select().from(auditEvents)).length,
         members: (await tx.select().from(memberships)).map((m) => m.userId).sort(),
         demo: (await tx.select().from(tenants))[0].demoSeededAt !== null,
       }));
-      assert.deepEqual(left, { spaces: ['inbox'], pages: 0, audit: 0, members: [w.owner.userId, visitor.userId].sort(), demo: true });
+      assert.deepEqual(left, { spaces: ['inbox'], pages: 0, members: [w.owner.userId, visitor.userId].sort(), demo: true });
       assert.equal((await getDb().select().from(users).where(eq(users.id, mei.id))).length, 0);
       assert.equal((await getDb().select().from(sessions).where(eq(sessions.userId, mei.id))).length, 0);
       const elsewhere = await withTenantTx(other.tenant.id, (tx) => tx.select().from(spaces));
@@ -143,6 +142,52 @@ describe('leaving a workspace, and the demo content', () => {
 
       const status = (await app.inject({ method: 'GET', url: '/api/v1/demo-seed', headers: w.headers })).json();
       assert.deepEqual(status, { state: 'idle', canSeed: true, canReset: true, purgeOnDelete: true });
+    });
+    test('a reset keeps the plan limits, the credits used and bought, the billing state and the audit log', async () => {
+      const w = await demoWorld();
+      const t = w.tenant.id;
+      const period = '2026-12-01';
+      await withTenantTx(t, async (tx) => {
+        await tx.insert(tenantLimits).values({ tenantId: t, seats: 3, storageBytes: 1000, creditsPerMonth: 50 });
+        await tx.insert(tenantUsage).values({ tenantId: t, period, creditsUsedMilli: 49_000, creditsTopup: 20 });
+        await tx.insert(usageEvents).values({ tenantId: t, period, kind: 'ask', model: 'm', inputTokens: 1, outputTokens: 1, millicredits: 49_000 });
+        await tx.insert(creditTopups).values({ tenantId: t, period, credits: 20, idempotencyKey: 'k1' });
+        await tx.insert(tenantBilling).values({ tenantId: t, state: 'past_due' });
+      });
+      const kept = () =>
+        withTenantTx(t, async (tx) => ({
+          seats: (await tx.select().from(tenantLimits)).map((r) => r.seats),
+          used: (await tx.select().from(tenantUsage)).map((r) => r.creditsUsedMilli),
+          events: (await tx.select().from(usageEvents)).length,
+          topups: (await tx.select().from(creditTopups)).length,
+          billing: (await tx.select().from(tenantBilling)).map((r) => r.state),
+          audit: (await tx.select().from(auditEvents)).length,
+        }));
+      const before = await kept();
+      assert.ok(before.audit > 0);
+
+      await withTenantTx(t, (tx) => tx.execute(sql`SELECT reset_demo_workspace(${t}::uuid)`));
+
+      assert.deepEqual(await kept(), before);
+      assert.deepEqual(before, { seats: [3], used: [49_000], events: 1, topups: 1, billing: ['past_due'], audit: before.audit });
+    });
+
+    test('the demo goes into a workspace with three seats: its colleagues take none', async () => {
+      const w = await bootstrapTenant(app, { name: 'Small Co', slug: 'small-co' });
+      await withTenantTx(w.tenant.id, (tx) => tx.insert(tenantLimits).values({ tenantId: w.tenant.id, seats: 3 }));
+      const start = await app.inject({ method: 'POST', url: '/api/v1/demo-seed', headers: w.headers });
+      assert.ok(start.statusCode < 300, start.body);
+      const colleagues = () =>
+        withTenantTx(w.tenant.id, (tx) =>
+          tx.select().from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(sql`${users.email} LIKE '%@demo.example'`)
+        );
+      let status: { state: string; error?: string } = { state: 'running' };
+      for (let i = 0; i < 400 && (await colleagues()).length < 3; i++) {
+        status = await statusOf(w);
+        if (status.state === 'failed') break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      assert.equal((await colleagues()).length, 3, status.error);
     });
   });
 

@@ -48,3 +48,14 @@ email when mail is on.
 ## Left to the builder
 
 Sentence wording; test placement.
+
+## Added: seats and what a reset keeps
+
+- **The demo's colleagues take no seat.** The demo needs four members (the owner plus Tomás, Mei and Jonah); on
+  Free's three seats it stopped at Jonah's invitation (`seat_limit_reached`). `countSeats` now leaves out members
+  with an `@demo.example` address and no password, the same test the reset uses to remove them. Nobody can sign in
+  as them, so they are not people the plan should charge for.
+- **A reset keeps the workspace's account** (migration 0056): plan limits, credits used and bought this period and
+  their record, billing state and audit log. Before, a reset deleted every table with a `tenant_id` except members
+  and spaces, which left a Free workspace with no limits and its usage at zero. The storage counter still goes with
+  the files. A purge still deletes everything.
