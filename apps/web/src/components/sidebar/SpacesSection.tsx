@@ -510,12 +510,12 @@ export function SpacesSection() {
     selected,
     click: (e, node) => {
       const modified = e.metaKey || e.ctrlKey || e.altKey || e.shiftKey;
-      // A plain click opens the row and starts over.
+      // A plain click opens the row and starts over; the file it opens is the
+      // anchor a later Shift-click extends from (the open row already looks
+      // selected, so Shift from it is what people expect).
       if (!modified) {
-        if (selected.size > 0) {
-          setSelected(new Set());
-          anchor.current = null;
-        }
+        if (selected.size > 0) setSelected(new Set());
+        anchor.current = node.kind === 'file' ? node.id : null;
         return;
       }
       // Pages keep the browser's modifier behaviour (a new tab); only files are picked.
@@ -525,7 +525,8 @@ export function SpacesSection() {
       const ids = Array.from(treeList.current?.querySelectorAll<HTMLElement>('[data-file-id]') ?? []).map(
         (row) => row.dataset.fileId!
       );
-      const from = anchor.current === null ? -1 : ids.indexOf(anchor.current);
+      const start = anchor.current ?? fileId ?? null;
+      const from = start === null ? -1 : ids.indexOf(start);
       const to = ids.indexOf(node.id);
       if (e.shiftKey && from >= 0 && to >= 0) {
         setSelected(new Set(ids.slice(Math.min(from, to), Math.max(from, to) + 1)));

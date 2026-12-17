@@ -279,25 +279,34 @@ test('modified clicks select a range of files, and a selected file drags them al
   await makePage(request, world, world.owner, 'Target', 'target');
   const alpha = await uploadViaApi(request, world, world.owner, textFile('Alpha.txt', 'text/plain', 'Alpha.'));
   const beta = await uploadViaApi(request, world, world.owner, textFile('Beta.txt', 'text/plain', 'Beta.'));
+  const gamma = await uploadViaApi(request, world, world.owner, textFile('Gamma.txt', 'text/plain', 'Gamma.'));
 
   const page = await openAs(browser, world, world.owner);
   await page.goto(`/w/${world.slug}`);
   await expandSpace(page, 'Docs');
-  const selected = sidebar(page).locator('[data-file-id][data-selected="true"]');
+  const side = sidebar(page);
+  const selected = side.locator('[data-file-id][data-selected="true"]');
 
   // Shift picks every file from the anchor, without opening one.
-  await sidebar(page).getByRole('link', { name: /^Alpha\.txt/ }).click({ modifiers: ['Control'] });
-  await sidebar(page).getByRole('link', { name: /^Beta\.txt/ }).click({ modifiers: ['Shift'] });
-  await expect(selected).toHaveCount(2);
+  await side.getByRole('link', { name: /^Alpha\.txt/ }).click({ modifiers: ['Control'] });
+  await side.getByRole('link', { name: /^Gamma\.txt/ }).click({ modifiers: ['Shift'] });
+  await expect(selected).toHaveCount(3);
   await expect(page).toHaveURL(new RegExp(`/w/${world.slug}$`));
 
   await page.keyboard.press('Escape');
   await expect(selected).toHaveCount(0);
 
+  // The file being read can be the anchor: open one, then Shift-click a later one.
+  await side.getByRole('link', { name: /^Alpha\.txt/ }).click();
+  await page.waitForURL(/\/f\/[0-9a-f-]{36}$/);
+  await side.getByRole('link', { name: /^Gamma\.txt/ }).click({ modifiers: ['Shift'] });
+  await expect(selected).toHaveCount(3);
+
   // Dragging one of the picked files moves the whole selection.
-  await sidebar(page).getByRole('link', { name: /^Alpha\.txt/ }).click({ modifiers: ['Control'] });
-  await sidebar(page).getByRole('link', { name: /^Beta\.txt/ }).click({ modifiers: ['Control'] });
-  await sidebar(page).getByRole('link', { name: /^Alpha\.txt/ }).dragTo(sidebar(page).getByRole('link', { name: /^Target/ }));
+  await page.keyboard.press('Escape');
+  await side.getByRole('link', { name: /^Beta\.txt/ }).click({ modifiers: ['Control'] });
+  await side.getByRole('link', { name: /^Gamma\.txt/ }).click({ modifiers: ['Control'] });
+  await side.getByRole('link', { name: /^Beta\.txt/ }).dragTo(side.getByRole('link', { name: /^Target/ }));
 
   await expect
     .poll(async () => {
@@ -307,7 +316,7 @@ test('modified clicks select a range of files, and a selected file drags them al
         { account: world.owner, tenantId: world.tenantId }
       );
       const target = tree.nodes.find((node) => node.title === 'Target')?.id;
-      return [alpha, beta].map((id) => tree.nodes.find((node) => node.id === id)?.parentId === target);
+      return [beta, gamma].map((id) => tree.nodes.find((node) => node.id === id)?.parentId === target);
     })
     .toEqual([true, true]);
 });
