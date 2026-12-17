@@ -8,7 +8,11 @@ import { invitations, memberships, tenantLimits, tenantStorage, type DbTransacti
 // cannot read the limits lets the write through (billing never takes the
 // product down) — but only behind a savepoint, so the caller's transaction survives.
 
-/** Members plus unexpired, unaccepted invitations, both with a role other than viewer. Agents never count. */
+/**
+ * Members plus unexpired, unaccepted invitations, both with a role other than viewer. Agents never count, nor do the
+ * demo's made-up colleagues (an @demo.example address and no password: nobody can sign in as them; the demo reset
+ * knows them the same way).
+ */
 export async function countSeats(
   tx: DbTransaction,
   tenantId: string,
@@ -18,7 +22,13 @@ export async function countSeats(
   const [members] = await tx
     .select({ n: sql<number>`count(*)::int` })
     .from(memberships)
-    .where(and(eq(memberships.tenantId, tenantId), ne(memberships.role, 'viewer')));
+    .where(
+      and(
+        eq(memberships.tenantId, tenantId),
+        ne(memberships.role, 'viewer'),
+        sql`NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = ${memberships.userId} AND u.email LIKE '%@demo.example' AND u.password_hash = '!')`
+      )
+    );
   const [pending] = await tx
     .select({ n: sql<number>`count(*)::int` })
     .from(invitations)
