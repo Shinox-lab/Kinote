@@ -9,7 +9,8 @@
 #
 # Coolify gives web (container port 80) the public domain and api (8787) a
 # second one, for the control plane's /internal/v1/ calls only (guard it with
-# CONTROL_PLANE_TOKENS and CONTROL_PLANE_ALLOWED_IPS). Secrets have no defaults.
+# CONTROL_PLANE_TOKENS and CONTROL_PLANE_ALLOWED_IPS; the edge proxy is the one
+# hop in front of it, hence CONTROL_PLANE_TRUST_PROXY=1). Secrets have no defaults.
 # Data lives in the named volumes below; only `down -v` deletes it.
 name: kinote
 
@@ -54,6 +55,7 @@ x-app-env: &app-env
   MODEL_CREDIT_RATES: ${MODEL_CREDIT_RATES:-}
   CONTROL_PLANE_TOKENS: ${CONTROL_PLANE_TOKENS:-}
   CONTROL_PLANE_ALLOWED_IPS: ${CONTROL_PLANE_ALLOWED_IPS:-}
+  CONTROL_PLANE_TRUST_PROXY: ${CONTROL_PLANE_TRUST_PROXY:-1}
   KINOTE_DEPLOY_ID: ${KINOTE_DEPLOY_ID:-}
   BILLING_URL: ${BILLING_URL:-}
   LOG_LEVEL: ${LOG_LEVEL:-info}

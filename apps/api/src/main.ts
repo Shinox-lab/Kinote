@@ -31,6 +31,7 @@ async function main(): Promise<void> {
     billingUrl: config.BILLING_URL,
     controlPlaneTokens: config.CONTROL_PLANE_TOKENS,
     controlPlaneAllowedIps: config.CONTROL_PLANE_ALLOWED_IPS,
+    controlPlaneTrustProxy: config.CONTROL_PLANE_TRUST_PROXY,
     ...(config.KINOTE_VERSION ? { kinoteVersion: config.KINOTE_VERSION } : {}),
     ...(config.PUBLIC_URL ? { publicUrl: config.PUBLIC_URL } : {}),
     mcpSearchMaxDistance: config.MCP_SEARCH_MAX_DISTANCE,

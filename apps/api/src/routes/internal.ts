@@ -81,11 +81,32 @@ function bearerCheck(tokens: string[]) {
 }
 
 /**
- * An onRequest hook refusing (403) any client address outside `allowed`
- * (addresses and CIDRs; `req.ip` as TRUST_PROXY resolves it). Runs before the
- * token check, so a caller from elsewhere learns nothing about the token.
+ * The caller's address for the allowlist: the address that connected, or with
+ * `hops` proxies in front, the entry that many places from the right of
+ * X-Forwarded-For (the leftmost one when the header is shorter). Not `req.ip`:
+ * TRUST_PROXY counts the public routes' proxies, but nothing proxies
+ * /internal/ on the shared deployment, so trusting the header there would let
+ * any direct caller name an allowed address.
  */
-function allowlistCheck(allowed: string[]) {
+function callerAddress(req: FastifyRequest, hops: number): string {
+  const peer = req.socket.remoteAddress ?? '';
+  if (hops === 0) return peer;
+  const header = req.headers['x-forwarded-for'];
+  const forwarded = (Array.isArray(header) ? header.join(',') : header ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+    .reverse();
+  const chain = [peer, ...forwarded];
+  return chain[Math.min(hops, chain.length - 1)]!;
+}
+
+/**
+ * An onRequest hook refusing (403) any caller address outside `allowed`
+ * (addresses and CIDRs; see callerAddress). Runs before the token check, so a
+ * caller from elsewhere learns nothing about the token.
+ */
+function allowlistCheck(allowed: string[], hops: number) {
   const list = new BlockList();
   for (const entry of allowed) {
     const [address, prefix] = entry.split('/') as [string, string | undefined];
@@ -94,7 +115,8 @@ function allowlistCheck(allowed: string[]) {
     else list.addSubnet(address, Number(prefix), type);
   }
   return async (req: FastifyRequest): Promise<void> => {
-    const ip = req.ip.startsWith('::ffff:') && isIP(req.ip.slice(7)) === 4 ? req.ip.slice(7) : req.ip;
+    const caller = callerAddress(req, hops);
+    const ip = caller.startsWith('::ffff:') && isIP(caller.slice(7)) === 4 ? caller.slice(7) : caller;
     const family = isIP(ip);
     if (family === 0 || !list.check(ip, family === 6 ? 'ipv6' : 'ipv4')) throw new AppError('forbidden');
   };
@@ -187,6 +209,8 @@ export interface InternalRouteOptions {
   revokeTenant?: (tenantId: string) => Promise<void>;
   /** CONTROL_PLANE_ALLOWED_IPS; empty or unset: any address. */
   allowedIps?: string[];
+  /** CONTROL_PLANE_TRUST_PROXY: proxies in front of /internal/ for the allowlist; default 0 (the address that connected). */
+  trustProxy?: number;
   /** Reported as kinoteVersion by /info; default the api package's version. */
   kinoteVersion?: string;
   /** PUBLIC_URL, for the setup link POST /bootstrap answers. */
@@ -329,7 +353,7 @@ export function registerInternalRoutes(app: FastifyInstance, tokens: string[], o
     return;
   }
   const allowed = o.allowedIps ?? [];
-  const onRequest = allowed.length > 0 ? [allowlistCheck(allowed), bearerCheck(tokens)] : [bearerCheck(tokens)];
+  const onRequest = allowed.length > 0 ? [allowlistCheck(allowed, o.trustProxy ?? 0), bearerCheck(tokens)] : [bearerCheck(tokens)];
   const opts = { config: { auth: 'public' as const }, onRequest };
 
   app.get('/internal/v1/info', opts, async () => ({
