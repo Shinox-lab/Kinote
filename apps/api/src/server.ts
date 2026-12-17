@@ -319,6 +319,8 @@ export interface ApiServerOptions {
   controlPlaneTokens?: string[];
   /** CONTROL_PLANE_ALLOWED_IPS: addresses and CIDRs allowed to call /internal/v1/ (empty: any). */
   controlPlaneAllowedIps?: string[];
+  /** CONTROL_PLANE_TRUST_PROXY: proxies in front of /internal/ for the allowlist (default 0: the address that connected). */
+  controlPlaneTrustProxy?: number;
   /** KINOTE_VERSION, baked into release images; reported by /internal/v1/info. Default: the api package's version. */
   kinoteVersion?: string;
   /** KINOTE_DEPLOY_ID: echoed by /internal/v1/info as deployId. */
@@ -1337,6 +1339,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
 
   registerInternalRoutes(app, opts.controlPlaneTokens ?? [], {
     ...(opts.controlPlaneAllowedIps ? { allowedIps: opts.controlPlaneAllowedIps } : {}),
+    ...(opts.controlPlaneTrustProxy !== undefined ? { trustProxy: opts.controlPlaneTrustProxy } : {}),
     ...(opts.kinoteVersion ? { kinoteVersion: opts.kinoteVersion } : {}),
     ...(opts.publicUrl ? { publicUrl: opts.publicUrl } : {}),
     ...(opts.deployId ? { deployId: opts.deployId } : {}),

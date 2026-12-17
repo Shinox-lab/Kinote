@@ -218,6 +218,14 @@ describe('loadConfig: dedicated instance settings', () => {
     expect(() => loadConfig({ ...base, CONTROL_PLANE_ALLOWED_IPS: '10.0.0.0/33' })).toThrow(/CONTROL_PLANE_ALLOWED_IPS/);
   });
 
+  it('reads CONTROL_PLANE_TRUST_PROXY as a hop count, 0 (the connecting address) by default', () => {
+    expect(loadConfig(base).CONTROL_PLANE_TRUST_PROXY).toBe(0);
+    expect(loadConfig({ ...base, CONTROL_PLANE_TRUST_PROXY: '' }).CONTROL_PLANE_TRUST_PROXY).toBe(0);
+    expect(loadConfig({ ...base, CONTROL_PLANE_TRUST_PROXY: '1' }).CONTROL_PLANE_TRUST_PROXY).toBe(1);
+    expect(() => loadConfig({ ...base, CONTROL_PLANE_TRUST_PROXY: 'true' })).toThrow(/CONTROL_PLANE_TRUST_PROXY/);
+    expect(() => loadConfig({ ...base, CONTROL_PLANE_TRUST_PROXY: '-1' })).toThrow(/CONTROL_PLANE_TRUST_PROXY/);
+  });
+
   it('reads KINOTE_DEPLOY_ID', () => {
     expect(loadConfig({ ...base, KINOTE_DEPLOY_ID: 'dep-1' }).KINOTE_DEPLOY_ID).toBe('dep-1');
     expect(loadConfig(base).KINOTE_DEPLOY_ID).toBeUndefined();

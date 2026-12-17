@@ -198,14 +198,27 @@ export const ConfigSchema = z.object({
     .optional(),
   /**
    * Addresses allowed to call the control-plane API (comma-separated IPv4/IPv6
-   * addresses or CIDRs), checked against the client address as TRUST_PROXY
-   * resolves it, before the token. Unset or empty: any address.
+   * addresses or CIDRs), checked against the client address as
+   * CONTROL_PLANE_TRUST_PROXY resolves it, before the token. Unset or empty:
+   * any address.
    */
   CONTROL_PLANE_ALLOWED_IPS: z
     .string()
     .optional()
     .transform((v) => (v ?? '').split(',').map((t) => t.trim()).filter((t) => t.length > 0))
     .pipe(z.array(z.string().refine(isAddressOrCidr, (v) => ({ message: `${v} is not an IP address or CIDR` })))),
+  /**
+   * How many proxies sit between the control plane and the api, for the
+   * allowlist only (TRUST_PROXY counts the public routes' proxies). 0, the
+   * default: the address that connected is checked and X-Forwarded-For is
+   * ignored, since the control plane calls the api directly. 1: a proxy that
+   * sets X-Forwarded-For itself (a dedicated instance's cp- domain).
+   */
+  CONTROL_PLANE_TRUST_PROXY: z
+    .string()
+    .default('0')
+    .refine((v) => /^(0|[1-9][0-9]?)$/.test(v), { message: 'must be a hop count from 0 to 99' })
+    .transform(Number),
   /** The release version, baked into release images (vX.Y.Z → X.Y.Z). Unset: the api package's version. */
   KINOTE_VERSION: z.string().optional(),
   /**
