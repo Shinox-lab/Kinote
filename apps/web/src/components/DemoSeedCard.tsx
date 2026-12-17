@@ -27,8 +27,11 @@ export function DemoSeedCard() {
   });
   const reset = useMutation({
     mutationFn: () => api.resetDemoSeed(),
-    onSuccess: () => status.refetch(),
-    onSettled: () => setConfirmReset(false),
+    // Refused too: the status then says why reset is unavailable.
+    onSettled: () => {
+      setConfirmReset(false);
+      void status.refetch();
+    },
   });
   const state = status.data?.state;
 
@@ -89,8 +92,8 @@ export function DemoSeedCard() {
         {state === 'done'
           ? 'Northwind Studio is in this workspace: open Home to look around.'
           : 'This workspace holds the Northwind Studio demo.'}{' '}
-        Reset it to put the demo back as it started: every page, file, comment and change made here since is deleted,
-        for everyone. Members stay.
+        Reset it to put the demo back as it started: every change made to its pages and files, every comment and
+        everything in the trash is deleted, for everyone. Members stay.
       </p>
       <ErrorNote error={reset.error} />
       {state === 'failed' && <p role="alert" className="mb-3 text-sm text-danger">It did not finish: {error}</p>}

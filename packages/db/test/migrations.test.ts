@@ -330,6 +330,29 @@ describe('migration chain', () => {
     }
   });
 
+  test('0055 takes what a demo workspace held when last marked to be the demo\'s', async () => {
+    const legacy = new PGlite({ extensions: { vector, pg_trgm } });
+    try {
+      const files = fs.readdirSync(MIGRATIONS_DIR).filter((file) => file.endsWith('.sql')).sort();
+      const apply = async (file: string) =>
+        legacy.exec(fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8').replaceAll('--> statement-breakpoint', ''));
+      for (const file of files.filter((file) => file < '0055')) await apply(file);
+      const [demo, space, user, seeded, mine] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      await legacy.exec(`
+        INSERT INTO tenants (id, name, slug, demo_seeded_at) VALUES ('${demo}', 'Northwind', 'northwind', '2026-12-01T10:00:00Z');
+        INSERT INTO spaces (id, tenant_id, name, slug, created_by) VALUES ('${space}', '${demo}', 'Docs', 'docs', '${user}');
+        INSERT INTO documents (id, tenant_id, space_id, kind, title, created_by_type, created_by, created_at) VALUES
+          ('${seeded}', '${demo}', '${space}', 'page', 'Roadmap', 'user', '${user}', '2026-12-01T09:59:00Z'),
+          ('${mine}', '${demo}', '${space}', 'page', 'Real page', 'user', '${user}', '2026-12-02T09:00:00Z');
+      `);
+      await apply(files.find((file) => file.startsWith('0055'))!);
+      const flags = await legacy.query<{ id: string; demo: boolean }>(`SELECT id, demo FROM documents`);
+      assert.deepEqual(Object.fromEntries(flags.rows.map((r) => [r.id, r.demo])), { [seeded]: true, [mine]: false });
+    } finally {
+      await legacy.close();
+    }
+  });
+
   test('no migration file contains a password', () => {
     for (const file of fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql'))) {
       const sqlText = fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8');

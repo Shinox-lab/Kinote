@@ -76,6 +76,8 @@ export const documents = pgTable('documents', {
   publishedVersionId: uuid('published_version_id'),
   sourceDeletedAt: timestamp('source_deleted_at', { withTimezone: true }),
   archivedAt: timestamp('archived_at', { withTimezone: true }),
+  /** Made by the demo seed (migration 0055): any other page or file in a demo workspace is someone's own. */
+  demo: boolean('demo').notNull().default(false),
   createdByType: text('created_by_type', { enum: ['user', 'agent', 'connector'] }).notNull(),
   createdBy: uuid('created_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

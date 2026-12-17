@@ -56,9 +56,17 @@ function resetRefusal(g: { demo: boolean; paid: boolean; ownDocs: boolean }) {
   return undefined;
 }
 
-/** Marks the workspace as holding the demo content as of now. */
+/** Marks the workspace as holding the demo content as of now (the database's clock, which dates its rows). */
 async function markDemo(tenantId: string): Promise<void> {
-  await withTenantTx(tenantId, (tx) => tx.update(tenants).set({ demoSeededAt: new Date() }).where(eq(tenants.id, tenantId)));
+  await withTenantTx(tenantId, (tx) => tx.update(tenants).set({ demoSeededAt: sql`now()` }).where(eq(tenants.id, tenantId)));
+}
+
+/** Flags a page or file the seed just made as the demo's, not someone's own (documents.demo, migration 0055). */
+async function flagDemoDocument(tenantId: string, documentId: unknown): Promise<void> {
+  if (typeof documentId !== 'string') return;
+  await withTenantTx(tenantId, (tx) =>
+    tx.update(documents).set({ demo: true }).where(and(eq(documents.tenantId, tenantId), eq(documents.id, documentId)))
+  );
 }
 
 export async function demoSeedStatus(actor: Actor): Promise<DemoSeedStatus> {
@@ -108,7 +116,9 @@ function injectHttp(app: FastifyInstance): DemoHttp {
         payload: o.data as object | undefined,
       });
       if (res.statusCode >= 400) throw new Error(`${method} ${path} -> ${res.statusCode} ${res.body}`);
-      return (res.body ? res.json() : null) as never;
+      const out = res.body ? res.json() : null;
+      if (method === 'POST' && path === '/pages' && o.tenantId) await flagDemoDocument(o.tenantId, out?.id);
+      return out as never;
     },
     async upload({ account, tenantId, spaceId, file }) {
       const body = multipart({ space_id: spaceId }, file);
@@ -119,7 +129,9 @@ function injectHttp(app: FastifyInstance): DemoHttp {
         payload: body.payload,
       });
       if (res.statusCode >= 400) throw new Error(`upload ${file.name} -> ${res.statusCode} ${res.body}`);
-      return res.json().document.id as string;
+      const id = res.json().document.id as string;
+      await flagDemoDocument(tenantId, id);
+      return id;
     },
   };
 }

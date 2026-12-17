@@ -114,7 +114,7 @@ describe('leaving a workspace, and the demo content', () => {
       const page = await app.inject({ method: 'POST', url: '/api/v1/pages', headers: w.headers, payload: { space_id: docs.id, title: 'Plan', slug: 'plan', markdown: 'Text.' } });
       assert.equal(page.statusCode, 201, page.body);
       // The page came with the demo.
-      await withTenantTx(w.tenant.id, (tx) => tx.update(tenants).set({ demoSeededAt: new Date() }).where(eq(tenants.id, w.tenant.id)));
+      await withTenantTx(w.tenant.id, (tx) => tx.update(documents).set({ demo: true }));
       const visitor = await signUp(app);
       const [mei] = await getDb().insert(users).values({ email: 'mei-x1@demo.example', name: 'Mei', passwordHash: '!' }).returning();
       await withTenantTx(w.tenant.id, (tx) =>
@@ -191,7 +191,7 @@ describe('leaving a workspace, and the demo content', () => {
       assert.equal(page.statusCode, 201, page.body);
       // A demo page, edited since the demo went in: work a reset may throw away, but a delete keeps.
       await withTenantTx(w.tenant.id, async (tx) => {
-        await tx.update(documents).set({ createdAt: new Date(Date.now() - 120_000) });
+        await tx.update(documents).set({ demo: true });
         await tx.update(tenants).set({ demoSeededAt: new Date(Date.now() - 60_000) }).where(eq(tenants.id, w.tenant.id));
       });
       const snap = await app.inject({ method: 'POST', url: `/api/v1/pages/${page.json().id}/snapshot`, headers: w.headers, payload: {} });
@@ -246,6 +246,21 @@ describe('leaving a workspace, and the demo content', () => {
       assert.equal(later.resetRefusal, undefined);
     });
 
+    test('a page someone wrote while the demo was going in is theirs, not the demo\'s', async () => {
+      const w = await demoWorld({ ago: 60_000 });
+      const docs = (await app.inject({ method: 'POST', url: '/api/v1/spaces', headers: w.headers, payload: { name: 'Handbook', slug: 'handbook' } })).json();
+      const page = await app.inject({ method: 'POST', url: '/api/v1/pages', headers: w.headers, payload: { space_id: docs.id, title: 'Real page', slug: 'real', markdown: 'Mine.' } });
+      assert.equal(page.statusCode, 201, page.body);
+      // The run ends after the page was written, and marks the workspace then.
+      await withTenantTx(w.tenant.id, (tx) => tx.update(tenants).set({ demoSeededAt: new Date(Date.now() + 1_000) }).where(eq(tenants.id, w.tenant.id)));
+
+      const status = await statusOf(w);
+      assert.equal(status.resetRefusal, 'demo_reset_own_pages');
+      assert.equal(status.purgeOnDelete, false);
+      await refused(withTenantTx(w.tenant.id, (tx) => tx.execute(sql`SELECT reset_demo_workspace(${w.tenant.id}::uuid)`)), /pages of its own/);
+      await refused(withTenantTx(w.tenant.id, (tx) => tx.execute(sql`SELECT purge_demo_workspace(${w.tenant.id}::uuid)`)), /content of its own/);
+    });
+
     test('edits to the demo\'s own pages do not stop a reset (but do stop a purge)', async () => {
       const w = await demoWorld({ demo: false });
       const docs = (await app.inject({ method: 'POST', url: '/api/v1/spaces', headers: w.headers, payload: { name: 'Handbook', slug: 'handbook' } })).json();
@@ -253,7 +268,7 @@ describe('leaving a workspace, and the demo content', () => {
       assert.equal(page.statusCode, 201, page.body);
       // The page came with the demo; its latest version is an edit made since.
       await withTenantTx(w.tenant.id, async (tx) => {
-        await tx.update(documents).set({ createdAt: new Date(Date.now() - 120_000) });
+        await tx.update(documents).set({ demo: true });
         await tx.update(tenants).set({ demoSeededAt: new Date(Date.now() - 60_000) }).where(eq(tenants.id, w.tenant.id));
       });
       const snap = await app.inject({ method: 'POST', url: `/api/v1/pages/${page.json().id}/snapshot`, headers: w.headers, payload: {} });

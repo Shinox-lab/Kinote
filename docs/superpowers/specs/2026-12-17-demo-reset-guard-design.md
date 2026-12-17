@@ -27,15 +27,23 @@ email when mail is on.
 
 ## Design
 
-- **SQL (migration 0055):** `public.demo_own_documents(uuid) RETURNS boolean`: a `documents` row of the tenant with
-  `created_at > demo_seeded_at` and `archived_at IS NULL`. `wipe_demo_workspace` raises `has pages of its own` on a
-  reset when it is true (the purge check is unchanged).
+- **Which pages are the demo's (migration 0055):** a flag, `documents.demo`, set on each page or file the seed makes
+  as it makes it. Time can't tell: a page written while a seed or reset runs (up to ~6 min) predates its end mark. A
+  seed only starts in an empty workspace, so any unflagged document is someone's own. Backfill: documents created no
+  later than an existing demo workspace's marker are flagged.
+- **SQL:** `public.demo_own_documents(uuid)`: a live (not archived) unflagged document. `demo_own_content` (purge)
+  becomes: any unflagged document, archived included, or a version after the marker. `wipe_demo_workspace` locks the
+  tenant row first (waits for in-flight page inserts, blocks new ones) and raises `has pages of its own` on a reset
+  when `demo_own_documents` is true. The marker uses the database's clock.
 - **Api:** `demoGuard` gains `ownDocs`. Status: `canReset` false when paid or ownDocs; new optional `resetRefusal`
   (`demo_reset_paid_plan` | `demo_reset_own_pages`) on a demo workspace that cannot be reset. Reset start throws the
   same codes.
 - **Web:** the demo card shows the refusal's sentence instead of the reset button.
 - **Seed:** demo colleagues are created with `email_verified_at` set: synthetic `@demo.example` accounts with no
   password, which cannot sign in.
+
+- **Not protected by reset (option A's scope):** comments, connectors, agents, captures waiting in Needs a home, and
+  empty spaces made since; deleted pages in the trash (the refusal says a reset empties it).
 
 ## Left to the builder
 

@@ -181,7 +181,7 @@ export const ERROR_SENTENCES: Record<ErrorCode, string> = {
   not_demo_workspace: 'Only a workspace the demo content was added to can be reset.',
   demo_reset_paid_plan: 'This workspace is on a paid plan, so it cannot be reset: that would delete its pages for good.',
   demo_reset_own_pages:
-    'Pages or files were added here since the demo content went in. Move or delete them first: a reset would delete them for good.',
+    'This workspace has pages or files that are not part of the demo. A reset would delete them for good: delete them first if they can go (a reset also empties the trash).',
   group_name_taken: 'A group with this name already exists in your organisation.',
   version_not_failed: 'Only a failed version can be retried.',
   not_removed: 'This file has not been removed at its source.',
