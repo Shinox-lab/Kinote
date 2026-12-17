@@ -33,17 +33,27 @@ async function isEmpty(actor: Actor): Promise<boolean> {
 /**
  * What the demo marker allows (migration 0054): `demo`, the demo content went in (only such a workspace can be reset);
  * `paid`, it is on a plan other than the default (Free) one, so it is never wiped; `own`, something was made in it
- * since the demo went in, so deleting it keeps it.
+ * since the demo went in, so deleting it keeps it; `ownDocs`, a live page or file was added since, so it is not reset
+ * (migration 0055).
  */
-export async function demoGuard(tenantId: string): Promise<{ demo: boolean; paid: boolean; own: boolean }> {
+export async function demoGuard(tenantId: string): Promise<{ demo: boolean; paid: boolean; own: boolean; ownDocs: boolean }> {
   return withTenantTx(tenantId, async (tx) => {
-    const [row] = rowsOf<{ demo: boolean; paid: boolean; own: boolean }>(
+    const [row] = rowsOf<{ demo: boolean; paid: boolean; own: boolean; own_docs: boolean }>(
       await tx.execute(sql`
-        SELECT demo_seeded_at IS NOT NULL AS demo, public.demo_on_paid_plan(id) AS paid, public.demo_own_content(id) AS own
+        SELECT demo_seeded_at IS NOT NULL AS demo, public.demo_on_paid_plan(id) AS paid, public.demo_own_content(id) AS own,
+          public.demo_own_documents(id) AS own_docs
         FROM tenants WHERE id = ${tenantId}::uuid`)
     );
-    return { demo: row?.demo === true, paid: row?.paid === true, own: row?.own === true };
+    return { demo: row?.demo === true, paid: row?.paid === true, own: row?.own === true, ownDocs: row?.own_docs === true };
   });
+}
+
+/** Why a demo workspace cannot be reset now, if it cannot. */
+function resetRefusal(g: { demo: boolean; paid: boolean; ownDocs: boolean }) {
+  if (!g.demo) return undefined;
+  if (g.paid) return 'demo_reset_paid_plan' as const;
+  if (g.ownDocs) return 'demo_reset_own_pages' as const;
+  return undefined;
 }
 
 /** Marks the workspace as holding the demo content as of now. */
@@ -56,11 +66,13 @@ export async function demoSeedStatus(actor: Actor): Promise<DemoSeedStatus> {
   const run = runs.get(actor.tenantId);
   const idle = run?.state !== 'running';
   const g = await demoGuard(actor.tenantId);
+  const refusal = resetRefusal(g);
   return {
     state: run?.state ?? 'idle',
     canSeed: idle && (await isEmpty(actor)),
-    canReset: idle && g.demo && !g.paid,
+    canReset: idle && g.demo && !refusal,
     purgeOnDelete: g.demo && !g.paid && !g.own,
+    ...(refusal ? { resetRefusal: refusal } : {}),
     ...(run?.error ? { error: run.error } : {}),
   };
 }
@@ -117,7 +129,12 @@ async function colleagues(suffix: string): Promise<Record<'tomas' | 'mei' | 'jon
   const out = {} as Record<'tomas' | 'mei' | 'jonah', DemoAccount>;
   for (const key of ['tomas', 'mei', 'jonah'] as const) {
     const email = `${key}-${suffix}@demo.example`;
-    const [user] = await getDb().insert(users).values({ email, name: demoPeople[key].name, passwordHash: '!' }).returning();
+    // Confirmed: with mail on, only a confirmed account may accept an invitation. Made-up @demo.example addresses with
+    // no password, so nobody can sign in as them.
+    const [user] = await getDb()
+      .insert(users)
+      .values({ email, name: demoPeople[key].name, passwordHash: '!', emailVerifiedAt: new Date() })
+      .returning();
     out[key] = { token: (await createSession(user.id)).token, user: { id: user.id, name: user.name, email } };
   }
   return out;
@@ -165,7 +182,8 @@ export async function startDemoSeed(
   if (o.reset) {
     const g = await demoGuard(actor.tenantId);
     if (!g.demo) throw new AppError('not_demo_workspace');
-    if (g.paid) throw new AppError('demo_reset_paid_plan');
+    const refusal = resetRefusal(g);
+    if (refusal) throw new AppError(refusal);
   } else if (!(await isEmpty(actor))) {
     throw new AppError('workspace_not_empty');
   }

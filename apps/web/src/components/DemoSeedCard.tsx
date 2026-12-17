@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { ERROR_SENTENCES } from '@kinote/contracts';
 import { api } from '../lib/api.js';
 import { useRefresh, useWorkspace } from '../lib/queries.js';
 import { Button, Card, ErrorNote } from './ui.js';
@@ -40,9 +41,9 @@ export function DemoSeedCard() {
   }, [state]);
 
   if (!status.data) return null;
-  const { canSeed, canReset, error } = status.data;
+  const { canSeed, canReset, resetRefusal, error } = status.data;
   const running = state === 'running';
-  if (!running && !canSeed && !canReset) return null;
+  if (!running && !canSeed && !canReset && !resetRefusal) return null;
 
   if (running) {
     return (
@@ -67,6 +68,17 @@ export function DemoSeedCard() {
         <Button onClick={() => start.mutate()} disabled={start.isPending}>
           Seed demo workspace
         </Button>
+      </Card>
+    );
+  }
+
+  if (!canReset && resetRefusal) {
+    return (
+      <Card title="Demo workspace">
+        <p className="text-sm text-muted">
+          This workspace holds the Northwind Studio demo. {ERROR_SENTENCES[resetRefusal]}
+        </p>
+        {state === 'failed' && <p role="alert" className="mt-3 text-sm text-danger">It did not finish: {error}</p>}
       </Card>
     );
   }

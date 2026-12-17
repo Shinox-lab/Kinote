@@ -288,6 +288,7 @@ describe('error model', () => {
       'demo_seed_running',
       'not_demo_workspace',
       'demo_reset_paid_plan',
+      'demo_reset_own_pages',
       'block_recently_edited',
       'managed_by_source',
       'whatsapp_not_linked',

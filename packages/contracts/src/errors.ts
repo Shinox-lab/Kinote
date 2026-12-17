@@ -85,6 +85,7 @@ export const ErrorCodeSchema = z.enum([
   'demo_seed_running',
   'not_demo_workspace',
   'demo_reset_paid_plan',
+  'demo_reset_own_pages',
   'group_name_taken',
   'version_not_failed',
   'not_removed',
@@ -179,6 +180,8 @@ export const ERROR_SENTENCES: Record<ErrorCode, string> = {
   demo_seed_running: 'The demo content is already being added.',
   not_demo_workspace: 'Only a workspace the demo content was added to can be reset.',
   demo_reset_paid_plan: 'This workspace is on a paid plan, so it cannot be reset: that would delete its pages for good.',
+  demo_reset_own_pages:
+    'Pages or files were added here since the demo content went in. Move or delete them first: a reset would delete them for good.',
   group_name_taken: 'A group with this name already exists in your organisation.',
   version_not_failed: 'Only a failed version can be retried.',
   not_removed: 'This file has not been removed at its source.',

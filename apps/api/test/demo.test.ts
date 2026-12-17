@@ -2,7 +2,7 @@ import { describe, test } from 'vitest';
 import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
-import { auditEvents, getDb, memberships, pages, sessions, spaceGrants, spaces, tenantDefaults, tenants, users, withTenantTx } from '@kinote/db';
+import { auditEvents, documents, getDb, memberships, pages, sessions, spaceGrants, spaces, tenantDefaults, tenants, users, withTenantTx } from '@kinote/db';
 import { asUser, bootstrapTenant, buildTestApp, signUp, useTestDb } from './support/testkit.js';
 
 describe('leaving a workspace, and the demo content', () => {
@@ -113,6 +113,8 @@ describe('leaving a workspace, and the demo content', () => {
       const docs = (await app.inject({ method: 'POST', url: '/api/v1/spaces', headers: w.headers, payload: { name: 'Docs', slug: 'docs' } })).json();
       const page = await app.inject({ method: 'POST', url: '/api/v1/pages', headers: w.headers, payload: { space_id: docs.id, title: 'Plan', slug: 'plan', markdown: 'Text.' } });
       assert.equal(page.statusCode, 201, page.body);
+      // The page came with the demo.
+      await withTenantTx(w.tenant.id, (tx) => tx.update(tenants).set({ demoSeededAt: new Date() }).where(eq(tenants.id, w.tenant.id)));
       const visitor = await signUp(app);
       const [mei] = await getDb().insert(users).values({ email: 'mei-x1@demo.example', name: 'Mei', passwordHash: '!' }).returning();
       await withTenantTx(w.tenant.id, (tx) =>
@@ -183,10 +185,18 @@ describe('leaving a workspace, and the demo content', () => {
     });
 
     test('a reset that fails while wiping leaves the marker, so the work since is still kept on delete', async () => {
-      const w = await demoWorld({ ago: 60_000 });
+      const w = await demoWorld({ demo: false });
       const docs = (await app.inject({ method: 'POST', url: '/api/v1/spaces', headers: w.headers, payload: { name: 'Mine', slug: 'mine' } })).json();
       const page = await app.inject({ method: 'POST', url: '/api/v1/pages', headers: w.headers, payload: { space_id: docs.id, title: 'Ours', slug: 'ours', markdown: 'Ours.' } });
       assert.equal(page.statusCode, 201, page.body);
+      // A demo page, edited since the demo went in: work a reset may throw away, but a delete keeps.
+      await withTenantTx(w.tenant.id, async (tx) => {
+        await tx.update(documents).set({ createdAt: new Date(Date.now() - 120_000) });
+        await tx.update(tenants).set({ demoSeededAt: new Date(Date.now() - 60_000) }).where(eq(tenants.id, w.tenant.id));
+      });
+      const snap = await app.inject({ method: 'POST', url: `/api/v1/pages/${page.json().id}/snapshot`, headers: w.headers, payload: {} });
+      assert.ok(snap.statusCode < 300, snap.body);
+      assert.equal((await statusOf(w)).purgeOnDelete, false);
       const markerOf = async () => (await withTenantTx(w.tenant.id, (tx) => tx.select().from(tenants)))[0].demoSeededAt;
       const before = await markerOf();
       // The test database runs as the app role; replacing a function needs its owner (packages/db/src/testing.ts).
@@ -215,10 +225,51 @@ describe('leaving a workspace, and the demo content', () => {
       assert.deepEqual(await markerOf(), before);
     });
 
+    test('reset is refused while a page added since the demo is live; once it is deleted, reset may go', async () => {
+      const w = await demoWorld({ ago: 60_000 });
+      const docs = (await app.inject({ method: 'POST', url: '/api/v1/spaces', headers: w.headers, payload: { name: 'Handbook', slug: 'handbook' } })).json();
+      const page = await app.inject({ method: 'POST', url: '/api/v1/pages', headers: w.headers, payload: { space_id: docs.id, title: 'Real page after seeding', slug: 'real', markdown: 'Mine.' } });
+      assert.equal(page.statusCode, 201, page.body);
+
+      const status = await statusOf(w);
+      assert.equal(status.canReset, false);
+      assert.equal(status.resetRefusal, 'demo_reset_own_pages');
+      const res = await app.inject({ method: 'POST', url: '/api/v1/demo-seed/reset', headers: w.headers });
+      assert.equal(res.statusCode, 409, res.body);
+      assert.equal(res.json().error, 'demo_reset_own_pages');
+      await refused(withTenantTx(w.tenant.id, (tx) => tx.execute(sql`SELECT reset_demo_workspace(${w.tenant.id}::uuid)`)), /pages of its own/);
+      assert.equal((await withTenantTx(w.tenant.id, (tx) => tx.select().from(pages))).length, 1);
+
+      await withTenantTx(w.tenant.id, (tx) => tx.update(documents).set({ archivedAt: new Date() }));
+      const later = await statusOf(w);
+      assert.equal(later.canReset, true);
+      assert.equal(later.resetRefusal, undefined);
+    });
+
+    test('edits to the demo\'s own pages do not stop a reset (but do stop a purge)', async () => {
+      const w = await demoWorld({ demo: false });
+      const docs = (await app.inject({ method: 'POST', url: '/api/v1/spaces', headers: w.headers, payload: { name: 'Handbook', slug: 'handbook' } })).json();
+      const page = await app.inject({ method: 'POST', url: '/api/v1/pages', headers: w.headers, payload: { space_id: docs.id, title: 'Onboarding', slug: 'onboarding', markdown: 'Demo text.' } });
+      assert.equal(page.statusCode, 201, page.body);
+      // The page came with the demo; its latest version is an edit made since.
+      await withTenantTx(w.tenant.id, async (tx) => {
+        await tx.update(documents).set({ createdAt: new Date(Date.now() - 120_000) });
+        await tx.update(tenants).set({ demoSeededAt: new Date(Date.now() - 60_000) }).where(eq(tenants.id, w.tenant.id));
+      });
+      const snap = await app.inject({ method: 'POST', url: `/api/v1/pages/${page.json().id}/snapshot`, headers: w.headers, payload: {} });
+      assert.ok(snap.statusCode < 300, snap.body);
+      const status = await statusOf(w);
+      assert.equal(status.canReset, true);
+      assert.equal(status.purgeOnDelete, false);
+      await withTenantTx(w.tenant.id, (tx) => tx.execute(sql`SELECT reset_demo_workspace(${w.tenant.id}::uuid)`));
+      assert.equal((await withTenantTx(w.tenant.id, (tx) => tx.select().from(pages))).length, 0);
+    });
+
     test('a demo workspace on a paid plan cannot be reset', async () => {
       const w = await demoWorld();
       await onPaidPlan(w.tenant.id);
       assert.equal((await statusOf(w)).canReset, false);
+      assert.equal((await statusOf(w)).resetRefusal, 'demo_reset_paid_plan');
       const res = await app.inject({ method: 'POST', url: '/api/v1/demo-seed/reset', headers: w.headers });
       assert.equal(res.statusCode, 409, res.body);
       assert.equal(res.json().error, 'demo_reset_paid_plan');

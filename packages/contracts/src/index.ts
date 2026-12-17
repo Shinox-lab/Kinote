@@ -1865,6 +1865,8 @@ export const DemoSeedStatusSchema = z.object({
   canReset: z.boolean(),
   /** Deleting the workspace removes it for good at once (a demo workspace on Free with nothing added since). */
   purgeOnDelete: z.boolean(),
+  /** Why a demo workspace cannot be reset now (absent when it can, or when it holds no demo). */
+  resetRefusal: z.enum(['demo_reset_paid_plan', 'demo_reset_own_pages']).optional(),
   error: z.string().optional(),
 });
 export type DemoSeedStatus = z.infer<typeof DemoSeedStatusSchema>;
