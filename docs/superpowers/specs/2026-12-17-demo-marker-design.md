@@ -43,8 +43,11 @@ column and stop the instant purge from destroying real work.
 - **Status (`GET /api/v1/demo-seed`):** `canReset` is false on a paid plan; new `purgeOnDelete` tells the Workspace
   settings page which delete wording to show.
 - **Migration 0054:** add the column; for `plan = 'demo'` rows set `demo_seeded_at` to the latest document created by a
-  demo colleague (an `@demo.example` user), else the earliest document, else now(); set `plan` to the defaults' plan
-  (else `standard`) — the control plane re-pushes the real plan at its next sync. Recreate `wipe_demo_workspace`.
+  demo colleague (an `@demo.example` user), else the earliest document, else now(); set `plan` to a label other than
+  the default (Free) one (`standard`, or `unsynced` where the default is `standard`), so a paying workspace is treated
+  as paid until the control plane re-pushes its real plan at the next sync. Recreate `wipe_demo_workspace`.
+- **A failed run** marks the workspace again only if it had marked it: a reset whose wipe failed leaves the marker,
+  so the work made since stays the workspace's own.
 
 ## Left to the builder
 

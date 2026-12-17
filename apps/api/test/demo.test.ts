@@ -182,6 +182,39 @@ describe('leaving a workspace, and the demo content', () => {
       assert.deepEqual(await afterDelete(w.tenant.id), { deleted: [true], pages: 0 });
     });
 
+    test('a reset that fails while wiping leaves the marker, so the work since is still kept on delete', async () => {
+      const w = await demoWorld({ ago: 60_000 });
+      const docs = (await app.inject({ method: 'POST', url: '/api/v1/spaces', headers: w.headers, payload: { name: 'Mine', slug: 'mine' } })).json();
+      const page = await app.inject({ method: 'POST', url: '/api/v1/pages', headers: w.headers, payload: { space_id: docs.id, title: 'Ours', slug: 'ours', markdown: 'Ours.' } });
+      assert.equal(page.statusCode, 201, page.body);
+      const markerOf = async () => (await withTenantTx(w.tenant.id, (tx) => tx.select().from(tenants)))[0].demoSeededAt;
+      const before = await markerOf();
+      // The test database runs as the app role; replacing a function needs its owner (packages/db/src/testing.ts).
+      const asOwner = async (stmt: ReturnType<typeof sql>) => {
+        await getDb().execute(sql`RESET ROLE`);
+        try {
+          await getDb().execute(stmt);
+        } finally {
+          await getDb().execute(sql`SET ROLE kinote_app`);
+        }
+      };
+      await asOwner(sql`CREATE OR REPLACE FUNCTION public.reset_demo_workspace(p_tenant uuid) RETURNS void
+        LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'canceling statement due to statement timeout'; END; $$`);
+      try {
+        const res = await app.inject({ method: 'POST', url: '/api/v1/demo-seed/reset', headers: w.headers });
+        assert.ok(res.statusCode < 300, res.body);
+        for (let i = 0; i < 100 && (await statusOf(w)).state === 'running'; i++) await new Promise((r) => setTimeout(r, 20));
+      } finally {
+        await asOwner(sql`CREATE OR REPLACE FUNCTION public.reset_demo_workspace(p_tenant uuid) RETURNS void
+          LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp
+          AS $$ SELECT public.wipe_demo_workspace(p_tenant, false) $$`);
+      }
+      const status = await statusOf(w);
+      assert.equal(status.state, 'failed');
+      assert.equal(status.purgeOnDelete, false);
+      assert.deepEqual(await markerOf(), before);
+    });
+
     test('a demo workspace on a paid plan cannot be reset', async () => {
       const w = await demoWorld();
       await onPaidPlan(w.tenant.id);

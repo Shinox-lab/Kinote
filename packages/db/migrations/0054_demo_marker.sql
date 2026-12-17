@@ -17,8 +17,11 @@ UPDATE public.tenants t SET demo_seeded_at = coalesce(
 )
 WHERE t.plan = 'demo';
 --> statement-breakpoint
--- Their plan becomes the default one; the control plane pushes the real plan at its next sync.
-UPDATE public.tenants SET plan = coalesce((SELECT plan FROM public.tenant_defaults), 'standard') WHERE plan = 'demo';
+-- Their plan becomes one other than the default (Free) one, so a paying workspace is never wiped before the control
+-- plane pushes its real plan at the next sync: 'standard', or 'unsynced' where the default plan is called 'standard'.
+UPDATE public.tenants SET plan = CASE
+  WHEN EXISTS (SELECT 1 FROM public.tenant_defaults WHERE plan = 'standard') THEN 'unsynced' ELSE 'standard' END
+WHERE plan = 'demo';
 --> statement-breakpoint
 -- Whether anything was made in the workspace after the demo went in (false when it is not a demo workspace).
 CREATE OR REPLACE FUNCTION public.demo_own_content(p_tenant uuid)

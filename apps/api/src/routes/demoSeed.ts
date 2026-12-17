@@ -176,6 +176,9 @@ export async function startDemoSeed(
   runs.set(tenantId, { state: 'running' });
   const log = req.log;
   void (async () => {
+    // Whether this run has marked the workspace. A reset whose wipe failed must not mark it: the marker would move past
+    // the work made since the demo went in, and deleting the workspace would then purge that work.
+    let marked = false;
     try {
       if (o.reset) {
         await withTenantTx(tenantId, (tx) => tx.execute(sql`SELECT reset_demo_workspace(${tenantId}::uuid)`));
@@ -184,6 +187,7 @@ export async function startDemoSeed(
       // Marked first, so a run that stops half way can still be reset; marked again when it ends (below), so what the
       // run made does not count as the workspace's own content.
       await markDemo(tenantId);
+      marked = true;
       const [me] = await getDb().select().from(users).where(eq(users.id, actor.principalId));
       const owner: DemoAccount = { token, user: { id: me.id, name: me.name, email: me.email } };
       const others = await colleagues(uniqueSuffix());
@@ -198,7 +202,7 @@ export async function startDemoSeed(
       runs.set(tenantId, { state: 'done' });
     } catch (err) {
       log.error({ err }, 'demo seed failed');
-      await markDemo(tenantId).catch((e: unknown) => log.error({ err: e }, 'demo seed: marking failed'));
+      if (marked) await markDemo(tenantId).catch((e: unknown) => log.error({ err: e }, 'demo seed: marking failed'));
       runs.set(tenantId, { state: 'failed', error: err instanceof Error ? err.message.slice(0, 300) : 'failed' });
     }
   })();
