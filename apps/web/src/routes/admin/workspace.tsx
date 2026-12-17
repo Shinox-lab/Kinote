@@ -11,14 +11,14 @@ export function WorkspaceSettingsPage() {
   const { tenant, role } = useWorkspace();
   const router = useRouter();
   const [confirmName, setConfirmName] = useState('');
-  // A workspace the demo content went into can be reset; it is also the one that is purged on delete.
+  // A demo workspace on the default plan with nothing added since is purged on delete; any other is only hidden.
   const demo = useQuery({
     queryKey: ['t', tenant.id, 'demo-seed'],
     queryFn: () => api.demoSeedStatus(),
     enabled: role === 'owner',
     staleTime: 0,
   });
-  const isDemo = demo.data?.canReset === true;
+  const purges = demo.data?.purgeOnDelete === true;
   const remove = useMutation({
     mutationFn: () => api.deleteWorkspace(),
     onSuccess: async () => {
@@ -45,7 +45,7 @@ export function WorkspaceSettingsPage() {
     <Card title="Delete workspace">
       <form className="flex flex-col gap-3" onSubmit={submit}>
         <p className="text-sm text-muted">
-          {isDemo
+          {purges
             ? `${tenant.name} holds the demo content. Deleting it removes it for good, at once: every page, file and comment, and the three demo colleagues.`
             : `${tenant.name} disappears for every member at once: nobody can open its spaces, pages or files any more, and pending invitations stop working.`}{' '}
           Members keep their accounts and their other workspaces.

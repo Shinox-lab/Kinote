@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
-import { documents, getDb, memberships, spaceGrants, spaces, tenants, users, withTenantTx } from '@kinote/db';
+import { documents, getDb, memberships, rowsOf, spaceGrants, spaces, tenants, users, withTenantTx } from '@kinote/db';
 import { AppError, type DemoSeedStatus } from '@kinote/contracts';
 import {
   demoPeople,
@@ -17,9 +17,6 @@ import { requireTenantAdmin } from './admin.js';
 
 const runs = new Map<string, { state: 'running' | 'done' | 'failed'; error?: string }>();
 
-/** Marks a workspace the demo content went into; only such a workspace can be reset (reset_demo_workspace, 0036). */
-const DEMO_PLAN = 'demo';
-
 /** Whether demo content is being added to (or reset in) the workspace right now. */
 export function demoSeedRunning(tenantId: string): boolean {
   return runs.get(tenantId)?.state === 'running';
@@ -33,21 +30,37 @@ async function isEmpty(actor: Actor): Promise<boolean> {
   });
 }
 
-async function isDemo(tenantId: string): Promise<boolean> {
+/**
+ * What the demo marker allows (migration 0054): `demo`, the demo content went in (only such a workspace can be reset);
+ * `paid`, it is on a plan other than the default (Free) one, so it is never wiped; `own`, something was made in it
+ * since the demo went in, so deleting it keeps it.
+ */
+export async function demoGuard(tenantId: string): Promise<{ demo: boolean; paid: boolean; own: boolean }> {
   return withTenantTx(tenantId, async (tx) => {
-    const [t] = await tx.select({ plan: tenants.plan }).from(tenants).where(eq(tenants.id, tenantId));
-    return t?.plan === DEMO_PLAN;
+    const [row] = rowsOf<{ demo: boolean; paid: boolean; own: boolean }>(
+      await tx.execute(sql`
+        SELECT demo_seeded_at IS NOT NULL AS demo, public.demo_on_paid_plan(id) AS paid, public.demo_own_content(id) AS own
+        FROM tenants WHERE id = ${tenantId}::uuid`)
+    );
+    return { demo: row?.demo === true, paid: row?.paid === true, own: row?.own === true };
   });
+}
+
+/** Marks the workspace as holding the demo content as of now. */
+async function markDemo(tenantId: string): Promise<void> {
+  await withTenantTx(tenantId, (tx) => tx.update(tenants).set({ demoSeededAt: new Date() }).where(eq(tenants.id, tenantId)));
 }
 
 export async function demoSeedStatus(actor: Actor): Promise<DemoSeedStatus> {
   requireTenantAdmin(actor);
   const run = runs.get(actor.tenantId);
   const idle = run?.state !== 'running';
+  const g = await demoGuard(actor.tenantId);
   return {
     state: run?.state ?? 'idle',
     canSeed: idle && (await isEmpty(actor)),
-    canReset: idle && (await isDemo(actor.tenantId)),
+    canReset: idle && g.demo && !g.paid,
+    purgeOnDelete: g.demo && !g.paid && !g.own,
     ...(run?.error ? { error: run.error } : {}),
   };
 }
@@ -149,8 +162,12 @@ export async function startDemoSeed(
 ): Promise<void> {
   requireTenantAdmin(actor);
   if (runs.get(actor.tenantId)?.state === 'running') throw new AppError('demo_seed_running');
-  if (o.reset ? !(await isDemo(actor.tenantId)) : !(await isEmpty(actor))) {
-    throw new AppError(o.reset ? 'not_demo_workspace' : 'workspace_not_empty');
+  if (o.reset) {
+    const g = await demoGuard(actor.tenantId);
+    if (!g.demo) throw new AppError('not_demo_workspace');
+    if (g.paid) throw new AppError('demo_reset_paid_plan');
+  } else if (!(await isEmpty(actor))) {
+    throw new AppError('workspace_not_empty');
   }
   const token = /^Bearer (.+)$/i.exec(req.headers.authorization ?? '')?.[1];
   if (!token) throw new AppError('unauthenticated');
@@ -163,10 +180,10 @@ export async function startDemoSeed(
       if (o.reset) {
         await withTenantTx(tenantId, (tx) => tx.execute(sql`SELECT reset_demo_workspace(${tenantId}::uuid)`));
         await o.afterWipe?.();
-      } else {
-        // Marked first, so a run that stops half way can still be reset.
-        await withTenantTx(tenantId, (tx) => tx.update(tenants).set({ plan: DEMO_PLAN }).where(eq(tenants.id, tenantId)));
       }
+      // Marked first, so a run that stops half way can still be reset; marked again when it ends (below), so what the
+      // run made does not count as the workspace's own content.
+      await markDemo(tenantId);
       const [me] = await getDb().select().from(users).where(eq(users.id, actor.principalId));
       const owner: DemoAccount = { token, user: { id: me.id, name: me.name, email: me.email } };
       const others = await colleagues(uniqueSuffix());
@@ -177,9 +194,11 @@ export async function startDemoSeed(
       });
       await uploadDemoFiles(http, demo, readDemoFiles());
       if (o.reset) await grantMembers(tenantId, [me.id, ...Object.values(others).map((a) => a.user.id)]);
+      await markDemo(tenantId);
       runs.set(tenantId, { state: 'done' });
     } catch (err) {
       log.error({ err }, 'demo seed failed');
+      await markDemo(tenantId).catch((e: unknown) => log.error({ err: e }, 'demo seed: marking failed'));
       runs.set(tenantId, { state: 'failed', error: err instanceof Error ? err.message.slice(0, 300) : 'failed' });
     }
   })();

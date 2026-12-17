@@ -1863,6 +1863,8 @@ export const DemoSeedStatusSchema = z.object({
   state: z.enum(['idle', 'running', 'done', 'failed']),
   canSeed: z.boolean(),
   canReset: z.boolean(),
+  /** Deleting the workspace removes it for good at once (a demo workspace on Free with nothing added since). */
+  purgeOnDelete: z.boolean(),
   error: z.string().optional(),
 });
 export type DemoSeedStatus = z.infer<typeof DemoSeedStatusSchema>;

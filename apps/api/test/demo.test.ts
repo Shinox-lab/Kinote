@@ -79,7 +79,7 @@ describe('leaving a workspace, and the demo content', () => {
       const w = await bootstrapTenant(app, { name: 'Blank', slug: 'blank' });
       const status = await app.inject({ method: 'GET', url: '/api/v1/demo-seed', headers: w.headers });
       assert.equal(status.statusCode, 200, status.body);
-      assert.deepEqual(status.json(), { state: 'idle', canSeed: true, canReset: false });
+      assert.deepEqual(status.json(), { state: 'idle', canSeed: true, canReset: false, purgeOnDelete: false });
 
       const member = await signUp(app);
       await withTenantTx(w.tenant.id, (tx) => tx.insert(memberships).values({ tenantId: w.tenant.id, userId: member.userId, role: 'member' }));
@@ -140,11 +140,58 @@ describe('leaving a workspace, and the demo content', () => {
       assert.equal(elsewhere.length, 1);
 
       const status = (await app.inject({ method: 'GET', url: '/api/v1/demo-seed', headers: w.headers })).json();
-      assert.deepEqual(status, { state: 'idle', canSeed: true, canReset: true });
+      assert.deepEqual(status, { state: 'idle', canSeed: true, canReset: true, purgeOnDelete: true });
     });
   });
 
+  const statusOf = async (w: { headers: Record<string, string> }) =>
+    (await app.inject({ method: 'GET', url: '/api/v1/demo-seed', headers: w.headers })).json();
+
+  /** Puts the workspace on a paid plan: one other than the default (Free) plan. */
+  async function onPaidPlan(tenantId: string) {
+    await getDb().insert(tenantDefaults).values({ plan: 'free' });
+    await withTenantTx(tenantId, (tx) => tx.update(tenants).set({ plan: 'team' }).where(eq(tenants.id, tenantId)));
+  }
+
+  /** The tenant row as delete left it (deleted, or gone), and its pages. */
+  const afterDelete = (tenantId: string) =>
+    withTenantTx(tenantId, async (tx) => ({
+      deleted: (await tx.select().from(tenants)).map((t) => t.deletedAt !== null),
+      pages: (await tx.select().from(pages)).length,
+    }));
+
   describe('the wipe guard', () => {
+    test('deleting a demo workspace with a page added since keeps it, hidden', async () => {
+      const w = await demoWorld({ ago: 60_000 });
+      const docs = (await app.inject({ method: 'POST', url: '/api/v1/spaces', headers: w.headers, payload: { name: 'Mine', slug: 'mine' } })).json();
+      const page = await app.inject({ method: 'POST', url: '/api/v1/pages', headers: w.headers, payload: { space_id: docs.id, title: 'Ours', slug: 'ours', markdown: 'Ours.' } });
+      assert.equal(page.statusCode, 201, page.body);
+      assert.equal((await statusOf(w)).purgeOnDelete, false);
+
+      const res = await app.inject({ method: 'DELETE', url: '/api/v1/tenant', headers: w.headers });
+      assert.equal(res.statusCode, 204, res.body);
+      assert.deepEqual(await afterDelete(w.tenant.id), { deleted: [true], pages: 1 });
+    });
+
+    test('deleting a demo workspace on a paid plan keeps it, hidden', async () => {
+      const w = await demoWorld();
+      await onPaidPlan(w.tenant.id);
+      assert.equal((await statusOf(w)).purgeOnDelete, false);
+      const res = await app.inject({ method: 'DELETE', url: '/api/v1/tenant', headers: w.headers });
+      assert.equal(res.statusCode, 204, res.body);
+      assert.deepEqual(await afterDelete(w.tenant.id), { deleted: [true], pages: 0 });
+    });
+
+    test('a demo workspace on a paid plan cannot be reset', async () => {
+      const w = await demoWorld();
+      await onPaidPlan(w.tenant.id);
+      assert.equal((await statusOf(w)).canReset, false);
+      const res = await app.inject({ method: 'POST', url: '/api/v1/demo-seed/reset', headers: w.headers });
+      assert.equal(res.statusCode, 409, res.body);
+      assert.equal(res.json().error, 'demo_reset_paid_plan');
+      assert.equal((await withTenantTx(w.tenant.id, (tx) => tx.select().from(spaces))).length, 3);
+    });
+
     test('purge refuses a demo workspace with a page added since the demo went in', async () => {
       const w = await demoWorld({ ago: 60_000 });
       const docs = (await app.inject({ method: 'POST', url: '/api/v1/spaces', headers: w.headers, payload: { name: 'Mine', slug: 'mine' } })).json();
@@ -156,8 +203,7 @@ describe('leaving a workspace, and the demo content', () => {
 
     test('reset and purge refuse a demo workspace on a paid plan', async () => {
       const w = await demoWorld();
-      await getDb().insert(tenantDefaults).values({ plan: 'free' });
-      await withTenantTx(w.tenant.id, (tx) => tx.update(tenants).set({ plan: 'team' }).where(eq(tenants.id, w.tenant.id)));
+      await onPaidPlan(w.tenant.id);
       for (const fn of ['reset_demo_workspace', 'purge_demo_workspace']) {
         await refused(withTenantTx(w.tenant.id, (tx) => tx.execute(sql`SELECT ${sql.raw(fn)}(${w.tenant.id}::uuid)`)), /paid plan/);
       }
@@ -212,6 +258,7 @@ describe('leaving a workspace, and the demo content', () => {
       const other = await bootstrapTenant(app, { name: 'Elsewhere', slug: 'elsewhere' });
       const [mei] = await getDb().insert(users).values({ email: 'mei-x2@demo.example', name: 'Mei', passwordHash: '!' }).returning();
       await withTenantTx(w.tenant.id, (tx) => tx.insert(memberships).values({ tenantId: w.tenant.id, userId: mei.id, role: 'member' }));
+      assert.equal((await statusOf(w)).purgeOnDelete, true);
 
       const res = await app.inject({ method: 'DELETE', url: '/api/v1/tenant', headers: w.headers });
       assert.equal(res.statusCode, 204, res.body);
