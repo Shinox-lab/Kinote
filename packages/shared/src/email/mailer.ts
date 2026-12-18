@@ -55,11 +55,17 @@ export interface SmtpMailerOptions {
   publicUrl: string;
   replyTo?: string;
   brand?: EmailBrand;
+  /** How long connecting, the server's greeting and each reply may take (default 10 s; nodemailer's is minutes). */
+  timeoutMs?: number;
 }
+
+/** Emails are sent inside requests: a mail server that hangs fails within this, not after nodemailer's 2 minutes. */
+const SMTP_TIMEOUT_MS = 10_000;
 
 /** A Mailer on an SMTP server (SMTP_URL, MAIL_FROM, PUBLIC_URL; MAIL_REPLY_TO and the footer optional). */
 export function createSmtpMailer(o: SmtpMailerOptions): Mailer {
-  const transport = nodemailer.createTransport(o.smtpUrl);
+  const timeout = o.timeoutMs ?? SMTP_TIMEOUT_MS;
+  const transport = nodemailer.createTransport({ url: o.smtpUrl, connectionTimeout: timeout, greetingTimeout: timeout, socketTimeout: timeout });
   return {
     publicUrl: o.publicUrl.replace(/\/+$/, ''),
     brand: o.brand ?? { companyLine: null, supportAddress: null },

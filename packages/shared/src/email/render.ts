@@ -9,6 +9,19 @@ export interface EmailFact {
   value: string;
 }
 
+/** A link written by the email's own wording (never parsed out of text, so a typed name can't become one). */
+export interface EmailLink {
+  label: string;
+  url: string;
+}
+
+/** A paragraph: plain text, or text and links in order. Plain text is always shown as written. */
+export type EmailParagraph = string | (string | EmailLink)[];
+
+export function link(label: string, url: string): EmailLink {
+  return { label, url };
+}
+
 export interface EmailContent {
   /** Says what happened ("Surf studio is now on Starter"). Kept on one line. */
   subject: string;
@@ -19,13 +32,13 @@ export interface EmailContent {
   heading: string;
   /** Shown top right when the email is about one workspace. */
   workspaceName?: string;
-  /** Short paragraphs; `[label](https://…)` becomes a link. */
-  paragraphs: string[];
+  /** Short paragraphs; links only through `link()`. */
+  paragraphs: EmailParagraph[];
   facts?: EmailFact[];
   /** The one primary button; its URL is also written out under it. */
   button?: { label: string; url: string };
   /** Paragraphs after the button; links as in `paragraphs`. */
-  outro?: string[];
+  outro?: EmailParagraph[];
   /** Why they got it ("You're receiving this because you're a billing contact for Surf studio."). */
   reason: string;
   /** Notification emails only: their email settings. */
@@ -68,21 +81,23 @@ function escape(s: string): string {
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
-/** `[label](url)` with an http(s) or mailto URL; anything else stays literal text. */
-const LINK_RE = /\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g;
+/** Only http(s) and mailto links become anchors; any other link is shown as its label. */
+const SAFE_URL = /^(?:https?:\/\/|mailto:)/;
 
-function inlineHtml(s: string): string {
-  let out = '';
-  let last = 0;
-  for (const m of s.matchAll(LINK_RE)) {
-    out += escape(s.slice(last, m.index));
-    out += `<a href="${escape(m[2]!)}" style="color:${LINK};">${escape(m[1]!)}</a>`;
-    last = m.index! + m[0].length;
-  }
-  return out + escape(s.slice(last));
+const parts = (p: EmailParagraph) => (typeof p === 'string' ? [p] : p);
+
+function inlineHtml(p: EmailParagraph): string {
+  return parts(p)
+    .map((x) =>
+      typeof x === 'string' ? escape(x) : SAFE_URL.test(x.url) ? `<a href="${escape(x.url)}" style="color:${LINK};">${escape(x.label)}</a>` : escape(x.label)
+    )
+    .join('');
 }
 
-const inlineText = (s: string) => s.replace(LINK_RE, (_all, label: string, url: string) => `${label} (${url})`);
+const inlineText = (p: EmailParagraph) =>
+  parts(p)
+    .map((x) => (typeof x === 'string' ? x : SAFE_URL.test(x.url) ? `${x.label} (${x.url})` : x.label))
+    .join('');
 
 const pad = (top: number, bottom: number) => `padding:${top}px 40px ${bottom}px 40px; font-family:${FONT};`;
 
@@ -136,7 +151,7 @@ function footerLines(c: EmailContent, brand: EmailBrand): { html: string[]; text
 }
 
 function renderHtml(c: EmailContent, subject: string, brand: EmailBrand): string {
-  const para = (s: string) =>
+  const para = (s: EmailParagraph) =>
     `<p style="margin:0 0 16px 0; font-size:16px; line-height:24px; color:#3b3642;" class="t-main">${inlineHtml(s)}</p>`;
   const outro = c.outro?.length
     ? `<tr><td class="pad" style="${pad(20, 0)}">` +

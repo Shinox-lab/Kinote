@@ -111,9 +111,11 @@ export function mailWorkspaceDeleted(
 ): Promise<void> {
   return quietly(log, 'workspace deleted', async () => {
     const when = new Date();
-    for (const email of audience.emails) {
-      const content = emails.workspaceDeleted({ workspaceName: audience.workspaceName, byName: audience.byName, when, email });
-      await trySend(mailer, composeMail(mailer, email, content), log);
-    }
+    // In parallel: the delete request waits for these, and a slow mail server shouldn't cost it once per member.
+    await Promise.all(
+      audience.emails.map((email) =>
+        trySend(mailer, composeMail(mailer, email, emails.workspaceDeleted({ workspaceName: audience.workspaceName, byName: audience.byName, when, email })), log)
+      )
+    );
   });
 }

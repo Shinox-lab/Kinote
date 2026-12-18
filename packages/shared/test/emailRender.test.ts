@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { day, money, renderEmail, type EmailBrand, type EmailContent } from '../src/email/render.js';
+import { day, link, money, renderEmail, type EmailBrand, type EmailContent } from '../src/email/render.js';
 
 const brand: EmailBrand = { companyLine: 'Kinote by Shinox Solutions · Kuala Lumpur, Malaysia', supportAddress: 'support@getkinote.app' };
 
@@ -15,7 +15,7 @@ const planStarted: EmailContent = {
     { label: 'Next renewal', value: '17 Jan 2027' },
   ],
   button: { label: 'Open Surf studio', url: 'https://app.getkinote.app/w/surf-studio' },
-  outro: ['Stripe emails your receipt separately. Manage it in [Kinote billing](https://console.getkinote.app/portal).'],
+  outro: [['Stripe emails your receipt separately. Manage it in ', link('Kinote billing', 'https://console.getkinote.app/portal'), '.']],
   reason: "You're receiving this because you're a billing contact for Surf studio.",
 };
 
@@ -45,7 +45,7 @@ describe('renderEmail', () => {
     expect(text).not.toContain('<');
   });
 
-  it('turns [label](url) into a link in html and "label (url)" in text', () => {
+  it('turns a link() into a link in html and "label (url)" in text', () => {
     const { html, text } = renderEmail(planStarted, brand);
     expect(html).toMatch(/<a href="https:\/\/console\.getkinote\.app\/portal"[^>]*>Kinote billing<\/a>/);
     expect(text).toContain('Kinote billing (https://console.getkinote.app/portal)');
@@ -61,8 +61,16 @@ describe('renderEmail', () => {
     expect(html).toContain('&lt;b&gt;Acme&lt;/b&gt; &amp; &quot;Co&quot;');
   });
 
+  it('never turns link markup in a typed name into a link', () => {
+    const name = '[Reset your password](https://evil.example/login)';
+    const { html, text } = renderEmail({ ...planStarted, paragraphs: [`${name} invited you.`], outro: [`From ${name}.`] }, brand);
+    expect(html).not.toContain('href="https://evil.example');
+    expect(html).toContain('[Reset your password](https://evil.example/login) invited you.');
+    expect(text).toContain('[Reset your password](https://evil.example/login) invited you.');
+  });
+
   it('does not turn a javascript: link into an anchor', () => {
-    const { html } = renderEmail({ ...planStarted, paragraphs: ['[click](javascript:alert(1))'] }, brand);
+    const { html } = renderEmail({ ...planStarted, paragraphs: [[link('click', 'javascript:alert(1)')]] }, brand);
     expect(html).not.toContain('href="javascript:');
   });
 
