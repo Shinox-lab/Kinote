@@ -56,7 +56,7 @@ describe('export jobs', () => {
     expect(w.mailer.sent).toHaveLength(1);
     expect(w.mailer.sent[0]).toMatchObject({ to: ADMIN_EMAIL, subject: 'Your Kinote export is ready' });
     expect(w.mailer.sent[0]!.text).toBe(
-      'Your export of Acme Co is ready. Download it from workspace settings within 7 days: https://wiki.example/admin/workspace'
+      'Your export of Acme Co is ready. Download it from workspace settings within 7 days: https://wiki.example/w/acme-co/admin/workspace'
     );
     expect(await w.job('export.expire')).toMatchObject({ status: 'queued', runAt: row.expiresAt });
   });

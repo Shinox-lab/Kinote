@@ -144,7 +144,7 @@ export async function runBuild(tenantId: string, exportId: string, attempt: numb
 async function sendReadyMail(tenantId: string, userId: string, mailer: Mailer) {
   const [who] = await withTenantTx(tenantId, (tx) =>
     tx
-      .select({ email: users.email, workspace: tenants.name })
+      .select({ email: users.email, workspace: tenants.name, slug: tenants.slug })
       .from(users)
       .innerJoin(tenants, eq(tenants.id, tenantId))
       .where(eq(users.id, userId))
@@ -155,7 +155,7 @@ async function sendReadyMail(tenantId: string, userId: string, mailer: Mailer) {
     {
       to: who.email,
       subject: 'Your Kinote export is ready',
-      text: `Your export of ${who.workspace} is ready. Download it from workspace settings within ${EXPORT_TTL_DAYS} days: ${mailer.publicUrl}/admin/workspace`,
+      text: `Your export of ${who.workspace} is ready. Download it from workspace settings within ${EXPORT_TTL_DAYS} days: ${mailer.publicUrl}/w/${encodeURIComponent(who.slug)}/admin/workspace`,
     },
     log
   );
