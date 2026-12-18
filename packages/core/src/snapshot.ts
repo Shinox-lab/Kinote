@@ -84,6 +84,8 @@ export async function takePageSnapshot(
     manual: boolean;
     /** Hold this version for review even in a space without review (an "always review" agent's capture). */
     forceReview?: boolean;
+    /** Never hold this version (Stop and undo putting back what was already approved, done by a person). */
+    skipReview?: boolean;
   },
   hooks: TakePageSnapshotHooks = {}
 ) {
@@ -215,7 +217,7 @@ export async function takePageSnapshot(
 
     const nextNumber = (latestVersion?.number ?? 0) + 1;
     // R1: review follows the space for every edit, an agent's included; an "always review" agent's always waits.
-    const needsReview = spaceRow.reviewRequired || params.forceReview === true;
+    const needsReview = params.skipReview === true ? false : spaceRow.reviewRequired || params.forceReview === true;
     const initialStatus = needsReview ? 'pending_review' : 'indexing';
 
     const [newVersion] = await tx

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray } from 'drizzle-orm';
 import {
   agents,
   acquireRoutingLease,
@@ -25,6 +25,7 @@ import {
   UpdateAgentSettingsRequestSchema,
   StopAgentRequestSchema,
   type StopAgentResponse,
+  type StopPreview,
   type Agent,
   type AgentSettings,
   type AgentScope,
@@ -36,6 +37,7 @@ import { mintAgentToken } from '../auth/agentTokens.js';
 import { requireTenantAdmin } from './admin.js';
 import { undoCapture } from './captureChanges.js';
 import { agentStatuses } from './agentStatus.js';
+import { applyAgentUndo, countsOf, planAgentUndo } from './agentUndo.js';
 import type { CollabClient } from '@kinote/shared';
 
 type AgentRow = typeof agents.$inferSelect;
@@ -319,17 +321,55 @@ export async function stopAgent(actor: Actor, agentId: string, input: unknown, c
     await new Promise((r) => setTimeout(r, 250));
   }
   try {
-    return await undoAgentCaptures(actor, agent, since, collab);
+    const fromCaptures = await undoAgentCaptures(actor, agent, since, collab);
+    // Then what it changed directly, planned now that it is disabled and its captures are undone.
+    const done = await applyAgentUndo(actor, await planAgentUndo(actor, agent.id, since), collab);
+    await withTenantTx(actor.tenantId, (tx) =>
+      writeAuditEvent(tx, {
+        tenantId: actor.tenantId,
+        type: 'agent.undone',
+        actorType: actor.principalType,
+        actorId: actor.principalId,
+        subjectType: 'agent',
+        subjectId: agent.id,
+        payload: { since: since.toISOString(), via: 'stop_and_undo', ...done },
+      })
+    );
+    return { ...fromCaptures, agent: (await listAgents(actor)).find((a) => a.id === agent.id) ?? fromCaptures.agent, ...done };
   } finally {
     await withTenantTx(actor.tenantId, (tx) => releaseRoutingLease(tx, actor.tenantId, holder));
   }
+}
+
+/**
+ * GET /api/v1/agents/:id/stop-preview?since=: what Stop and undo would reverse from `since`, by kind, changing
+ * nothing. Its captures are counted as captures sent since then.
+ */
+export async function previewStopAgent(actor: Actor, agentId: string, query: unknown): Promise<StopPreview> {
+  requireTenantAdmin(actor);
+  const parsed = StopAgentRequestSchema.safeParse(query);
+  if (!parsed.success) throw new AppError('validation_failed');
+  const since = new Date(parsed.data.since);
+  const agent = await withTenantTx(actor.tenantId, (tx) => loadAgent(tx, actor.tenantId, agentId));
+  const [{ n }] = (await withTenantTx(actor.tenantId, (tx) =>
+    tx
+      .select({ n: count() })
+      .from(captures)
+      .where(and(eq(captures.tenantId, actor.tenantId), eq(captures.senderType, 'agent'), eq(captures.senderId, agent.id), gte(captures.createdAt, since)))
+  )) as [{ n: number }];
+  return { captures: Number(n), ...countsOf(await planAgentUndo(actor, agent.id, since)) };
 }
 
 /** Waiting for a routing run to finish before stopping an agent, at most. */
 const STOP_WAIT_MS = 60_000;
 const STOP_LEASE_SECONDS = 120;
 
-async function undoAgentCaptures(actor: Actor, agent: Agent, since: Date, collab?: CollabClient): Promise<StopAgentResponse> {
+async function undoAgentCaptures(
+  actor: Actor,
+  agent: Agent,
+  since: Date,
+  collab?: CollabClient
+): Promise<Pick<StopAgentResponse, 'agent' | 'undone' | 'changedSince' | 'captures'>> {
   const rows = await withTenantTx(actor.tenantId, (tx) =>
     tx
       .select({ id: captures.id, status: captures.status })

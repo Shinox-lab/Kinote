@@ -746,7 +746,8 @@ export async function restorePageVersion(
   actor: Actor,
   pageId: string,
   params: unknown,
-  collab?: CollabClient
+  collab?: CollabClient,
+  opts: { review?: 'skip' | 'force' } = {}
 ): Promise<VersionSummary> {
   assertValidUuid(pageId, 'page_not_found');
   const parsed = RestoreVersionParamsSchema.safeParse(params);
@@ -837,6 +838,7 @@ export async function restorePageVersion(
     actorType: actor.principalType,
     actorId: actor.principalId,
     manual: true,
+    ...(opts.review === 'skip' ? { skipReview: true } : opts.review === 'force' ? { forceReview: true } : {}),
   });
   // A manual snapshot either makes a version or throws; null is the quiet path.
   if (!created) {
@@ -1434,6 +1436,7 @@ export async function movePage(
       subjectId: pageId,
       payload: {
         fromSpaceId: doc.spaceId,
+        fromParentId: doc.parentId,
         toSpaceId: parsed.target_space_id,
         parentId: parsed.target_parent_id,
       },
@@ -1496,6 +1499,8 @@ export async function archivePageTx(tx: DbTransaction, actor: Actor, doc: Docume
     actorId: actor.principalId,
     subjectType: 'page',
     subjectId: pageId,
+    // What Stop and undo needs to bring it back as it was.
+    payload: { wasSearchable: doc.indexedVersionId !== null },
   });
 
   return updated!;

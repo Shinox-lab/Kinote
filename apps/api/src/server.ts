@@ -40,6 +40,7 @@ import {
   AgentListSchema,
   AgentSchema,
   StopAgentResponseSchema,
+  StopPreviewSchema,
   AgentTokenSchema,
   IssueAgentTokenResponseSchema,
   SourceSchema,
@@ -140,6 +141,7 @@ import {
   listAgents,
   revokeAgentToken,
   stopAgent,
+  previewStopAgent,
   updateAgent,
   updateAgentSettings,
 } from './routes/agents.js';
@@ -817,6 +819,10 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
 
   // Stopping an agent (disable, revoke) works while the workspace is suspended: a leaked token keeps reading.
   // Stopping a leaking agent must work while the workspace is suspended.
+  app.get('/api/v1/agents/:id/stop-preview', { config: { whenSuspended: 'allow' } }, async (req, reply) => {
+    const res = await previewStopAgent(actorOf(req), (req.params as { id: string }).id, req.query);
+    return reply.send(parseReply(StopPreviewSchema, res));
+  });
   app.post('/api/v1/agents/:id/stop', { config: { whenSuspended: 'allow' } }, async (req, reply) => {
     const res = await stopAgent(actorOf(req), (req.params as { id: string }).id, req.body, opts.collab);
     return reply.send(parseReply(StopAgentResponseSchema, res));

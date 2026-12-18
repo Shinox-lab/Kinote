@@ -61,6 +61,7 @@ export const AuditEventTypeSchema = z.enum([
   'agent.created',
   'agent.updated',
   'agent.stopped',
+  'agent.undone',
   'agent.edit',
   'agent.token_issued',
   'agent.token_revoked',
@@ -1419,11 +1420,27 @@ export type UpdateAgentRequest = z.input<typeof UpdateAgentRequestSchema>;
 
 /** Stop an agent: disable it and undo what it captured since `since`. */
 export const StopAgentRequestSchema = z.object({ since: z.string().datetime() });
+/** What Stop and undo reverses besides captures, by kind (GET .../stop-preview, and the stop's result). */
+const UndoCountsShape = {
+  created: z.number().int(),
+  edited: z.number().int(),
+  deleted: z.number().int(),
+  moved: z.number().int(),
+  restored: z.number().int(),
+  suggestions: z.number().int(),
+  /** Left because someone else changed the page after the agent. */
+  kept: z.number().int(),
+  /** Files it replaced: not undone. */
+  filesNotUndone: z.array(z.object({ id: z.string().uuid(), title: z.string() })),
+};
+export const StopPreviewSchema = z.object({ captures: z.number().int(), ...UndoCountsShape });
+export type StopPreview = z.infer<typeof StopPreviewSchema>;
 export const StopAgentResponseSchema = z.object({
   agent: AgentSchema,
   undone: z.number().int(),
   changedSince: z.number().int(),
   captures: z.number().int(),
+  ...UndoCountsShape,
 });
 export type StopAgentResponse = z.infer<typeof StopAgentResponseSchema>;
 
