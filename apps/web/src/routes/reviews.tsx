@@ -6,8 +6,8 @@ import { api, errorMessage } from '../lib/api.js';
 import { diffSummary } from '../lib/diff.js';
 import { relativeTime } from '../lib/updates.js';
 import { useMediaQuery } from '../lib/useMediaQuery.js';
-import { useRefresh, useReviews, useSpaces, useVersionDiff, useWorkspace } from '../lib/queries.js';
-import { REJECT_NOTE_MAX, approveBlockedReason, fileMeta, rejectNoteState } from '../lib/review.js';
+import { useAgents, useRefresh, useReviewRequests, useReviews, useSpaces, useVersionDiff, useWorkspace } from '../lib/queries.js';
+import { REJECT_NOTE_MAX, agentFilterText, approveBlockedReason, fileMeta, rejectNoteState } from '../lib/review.js';
 import { AppTopBar } from '../components/AppTopBar.js';
 import { DiffView } from '../components/DiffView.js';
 import { DocumentLink } from '../components/DocumentLink.js';
@@ -16,6 +16,7 @@ import { FileTypeTile } from '../components/FileTypeTile.js';
 import { PageIcon } from '../components/icons.js';
 import { isKnownIcon } from '../lib/emoji.js';
 import { ReviewDocument } from '../components/ReviewDocument.js';
+import { ReviewRequest } from '../components/ReviewRequest.js';
 import { BundleHeader } from '../components/capture/BundleHeader.js';
 import { SuggestionEntry } from '../components/capture/SuggestionsPanel.js';
 import { Button, ErrorNote, Loading } from '../components/ui.js';
@@ -304,7 +305,13 @@ export function ReviewsPage() {
   const navigate = useNavigate();
   const wide = useMediaQuery('(min-width: 1200px)');
   const [spaceId, setSpaceId] = useState(ALL_SPACES);
-  const { data: items, error, isPending } = useReviews(spaceId === ALL_SPACES ? undefined : spaceId);
+  const agentId = params.agent;
+  const scope = spaceId === ALL_SPACES ? undefined : spaceId;
+  const { data: items, error, isPending } = useReviews(scope, agentId);
+  const { data: requests = [], error: requestsError } = useReviewRequests(scope, agentId);
+  // Only to name the agent in the filter bar; a person who can't list agents still sees the filter, unnamed.
+  const { data: agents } = useAgents(agentId !== undefined);
+  const agentName = agentId ? (agents?.find((a) => a.id === agentId)?.name ?? null) : null;
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const now = new Date();
@@ -323,10 +330,10 @@ export function ReviewsPage() {
     navigate({
       to: '/w/$tenantSlug/reviews',
       params: { tenantSlug: tenant.slug },
-      search: next ? { review: next.version.id } : {},
+      search: { ...(agentId ? { agent: agentId } : {}), ...(next ? { review: next.version.id } : {}) },
       replace: true,
     });
-  }, [wide, reviewId, items, navigate, tenant.slug]);
+  }, [wide, reviewId, items, navigate, tenant.slug, agentId]);
 
   const options = [
     { value: ALL_SPACES, label: 'All spaces' },
@@ -334,7 +341,7 @@ export function ReviewsPage() {
   ];
   const selectedId = wide ? selected : reviewId;
   const current = items?.find((item) => item.version.id === selectedId) ?? null;
-  const waiting = items?.length ?? 0;
+  const waiting = (items?.length ?? 0) + requests.length;
 
   function select(item: ReviewItem) {
     setNotice(null);
@@ -345,11 +352,16 @@ export function ReviewsPage() {
     navigate({
       to: '/w/$tenantSlug/reviews',
       params: { tenantSlug: tenant.slug },
-      search: { review: item.version.id },
+      search: { ...(agentId ? { agent: agentId } : {}), review: item.version.id },
     });
   }
 
   function backToQueue() {
+    navigate({ to: '/w/$tenantSlug/reviews', params: { tenantSlug: tenant.slug }, search: agentId ? { agent: agentId } : {} });
+  }
+
+  function showAll() {
+    setNotice(null);
     navigate({ to: '/w/$tenantSlug/reviews', params: { tenantSlug: tenant.slug }, search: {} });
   }
 
@@ -382,7 +394,25 @@ export function ReviewsPage() {
           </label>
         </header>
 
-        <ErrorNote error={error} />
+        {agentId && (
+          <p role="status" className="flex flex-wrap items-baseline gap-x-2 rounded-md border border-line bg-hover px-3 py-2 text-sm text-fg">
+            {agentFilterText(agentName)} ·
+            <button type="button" onClick={showAll} className="font-medium text-accent-text hover:underline">
+              Show all
+            </button>
+          </p>
+        )}
+        <ErrorNote error={error ?? requestsError} />
+        {requests.length > 0 && (!reviewId || wide) && (
+          <section aria-label="Requests" className="flex flex-col gap-2">
+            <h2 className="text-sm font-semibold text-fg">Requests</h2>
+            <ul className="flex flex-col gap-2">
+              {requests.map((r) => (
+                <ReviewRequest key={r.suggestion.id} item={r} now={now} />
+              ))}
+            </ul>
+          </section>
+        )}
         {notice && (
           <p
             role={notice.tone === 'bad' ? 'alert' : 'status'}
@@ -396,7 +426,7 @@ export function ReviewsPage() {
 
         {isPending ? (
           <Loading what="reviews" />
-        ) : items && items.length === 0 ? (
+        ) : items && items.length === 0 && requests.length > 0 ? null : items && items.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
             <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-full bg-hover text-lg text-muted">
               ✓

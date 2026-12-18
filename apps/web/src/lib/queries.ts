@@ -160,13 +160,24 @@ export function useUpdates(limit: number) {
 /** How often the review queue (and so the sidebar's count) asks again while the tab is visible. */
 export const REVIEWS_POLL_MS = 60_000;
 
-/** The review queue (optionally one space's): what the actor can review, empty for anyone who cannot. */
-export function useReviews(spaceId?: string) {
+/** The review queue (optionally one space's, or one agent's): what the actor can review, empty for anyone who cannot. */
+export function useReviews(spaceId?: string, agentId?: string) {
   return useQuery({
-    queryKey: useTenantKey('reviews', spaceId ?? 'all'),
-    queryFn: () => api.reviewQueue(spaceId),
+    queryKey: useTenantKey('reviews', spaceId ?? 'all', agentId ?? 'everyone'),
+    queryFn: () => api.reviewQueue(spaceId, agentId),
     staleTime: 0,
     // The sidebar shows this count all day: look again on focus and every minute, not only after one's own actions.
+    refetchOnWindowFocus: true,
+    refetchInterval: REVIEWS_POLL_MS,
+  });
+}
+
+/** Requests on pages with nothing else waiting (a delete request, a viewer's change), polled with the queue. */
+export function useReviewRequests(spaceId?: string, agentId?: string) {
+  return useQuery({
+    queryKey: useTenantKey('reviews', 'requests', spaceId ?? 'all', agentId ?? 'everyone'),
+    queryFn: () => api.reviewRequests(spaceId, agentId),
+    staleTime: 0,
     refetchOnWindowFocus: true,
     refetchInterval: REVIEWS_POLL_MS,
   });

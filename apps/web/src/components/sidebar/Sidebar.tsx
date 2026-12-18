@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { useNotifications, useReviews, useWorkspace } from '../../lib/queries.js';
+import { useNotifications, useReviewRequests, useReviews, useWorkspace } from '../../lib/queries.js';
 import { BellIcon, CaptureIcon, HomeIcon, SearchIcon, SidebarIcon, ReviewsIcon } from '../icons.js';
 import { AccountRow } from './AccountRow.js';
 import { ROW, ROW_ACTIVE, RowContent } from './NavRow.js';
@@ -15,6 +15,7 @@ import { WorkspaceMenu } from './WorkspaceMenu.js';
 export function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
   const { tenant } = useWorkspace();
   const { data: waiting } = useReviews();
+  const { data: requests } = useReviewRequests();
   const { data: notes } = useNotifications();
 
   return (
@@ -76,7 +77,7 @@ export function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
               className={ROW}
               activeProps={{ className: ROW_ACTIVE, 'aria-current': 'page' }}
             >
-              <RowContent icon={<ReviewsIcon />} label="Reviews" count={waiting?.length ?? 0} countLabel="waiting" />
+              <RowContent icon={<ReviewsIcon />} label="Reviews" count={(waiting?.length ?? 0) + (requests?.length ?? 0)} countLabel="waiting" />
             </Link>
           </li>
           <li>
