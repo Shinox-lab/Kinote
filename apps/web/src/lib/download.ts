@@ -2,11 +2,10 @@ import { api } from './api.js';
 import { downloadFileName } from './fileUi.js';
 
 /**
- * Saves a file version through the browser: the bytes are fetched with the session
- * (a link would need the token in the address), then handed to a temporary link.
+ * Saves bytes through the browser as `fileName`: the bytes were fetched with the
+ * session (a link would need the token in the address), then handed to a temporary link.
  */
-export async function saveVersion(versionId: string, fileName: string): Promise<void> {
-  const { bytes, mimeType } = await api.versionFile(versionId);
+export function saveBytes(bytes: ArrayBuffer, mimeType: string, fileName: string): void {
   const url = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
   try {
     const link = document.createElement('a');
@@ -19,4 +18,10 @@ export async function saveVersion(versionId: string, fileName: string): Promise<
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
+}
+
+/** Saves a file version through the browser. */
+export async function saveVersion(versionId: string, fileName: string): Promise<void> {
+  const { bytes, mimeType } = await api.versionFile(versionId);
+  saveBytes(bytes, mimeType, fileName);
 }

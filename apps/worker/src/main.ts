@@ -1,6 +1,7 @@
 import { assertEmbeddingDimensions, closeDb, initDb, readModelSettings } from '@kinote/db';
 import { createExtractor, EMBEDDING_DIMENSIONS, modelFactoriesFrom, ModelProviders, ModelSettingsCache } from '@kinote/core';
 import { HttpCollabClient, createObjectStorage, createSmtpMailer, loadConfig, routerProviderProblem } from '@kinote/shared';
+import { renderDrawingSvg } from './export/drawingSvg.js';
 import { runWorkerLoop } from './runner.js';
 import { LIMIT_SWEEP_INTERVAL_MS, runLimitNotices, scheduleLimitNotices } from './limitNotices.js';
 
@@ -33,7 +34,8 @@ async function main(): Promise<void> {
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
 
-  // Limit emails (nearing a limit, limit reached): the same SMTP settings as the api. Without SMTP_URL, none.
+  // Limit emails and the export-ready email: the same SMTP settings as the api. Without SMTP_URL, none
+  // (exports still finish, unannounced).
   const mailer = config.SMTP_URL
     ? createSmtpMailer({
         smtpUrl: config.SMTP_URL,
@@ -64,6 +66,8 @@ async function main(): Promise<void> {
       maxExtractedChars: config.MAX_EXTRACTED_CHARS,
       placementModel: models.routing(),
       collab: new HttpCollabClient(config.COLLAB_INTERNAL_URL, config.INTERNAL_SECRET),
+      renderDrawingSvg,
+      ...(mailer ? { mailer } : {}),
       aiDailyLimit: config.TENANT_DAILY_AI_ACTIONS,
       creditRates: () => modelCache.current().creditRates,
       models,

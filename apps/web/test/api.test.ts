@@ -260,4 +260,41 @@ describe('web api client', () => {
     expect(generic.length).toBeGreaterThan(0);
     expect(generic).not.toContain('nope');
   });
+
+  describe('workspace exports', () => {
+    const view = {
+      id: '0e000000-0000-4000-8000-000000000001',
+      status: 'queued',
+      requested_by: { id: '8d1c2b0e-6d2c-4a52-9c83-8f1f7c2b1a33', name: 'Ada' },
+      progress: { done: 0, total: 0 },
+      size_bytes: null,
+      error: null,
+      created_at: '2026-12-18T10:00:00.000Z',
+      finished_at: null,
+      expires_at: null,
+    };
+
+    test('startExport POSTs /api/v1/exports', async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse(view, 202));
+      await expect(api.startExport()).resolves.toMatchObject({ id: view.id, status: 'queued' });
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(url).toBe('/api/v1/exports');
+      expect(init?.method).toBe('POST');
+    });
+
+    test('listExports returns the list', async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse({ exports: [view] }));
+      await expect(api.listExports()).resolves.toEqual([view]);
+      expect(fetchMock.mock.calls[0]![0]).toBe('/api/v1/exports');
+    });
+
+    test('exportLink POSTs for a signed download link', async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse({ url: '/api/v1/export-files/abc.def', expires_at: '2026-12-18T10:05:00.000Z' }));
+      await expect(api.exportLink(view.id)).resolves.toEqual({ url: '/api/v1/export-files/abc.def', expires_at: '2026-12-18T10:05:00.000Z' });
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(url).toBe(`/api/v1/exports/${view.id}/link`);
+      expect(init?.method).toBe('POST');
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer tok-123');
+    });
+  });
 });

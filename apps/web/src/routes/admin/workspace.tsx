@@ -5,9 +5,21 @@ import { api } from '../../lib/api.js';
 import { queryClient } from '../../lib/queryClient.js';
 import { useWorkspace } from '../../lib/queries.js';
 import { Button, Card, ErrorNote, TextField } from '../../components/ui.js';
+import { ExportSection } from '../../components/ExportSection.js';
 
-/** Settings -> Workspace (owners only): delete the workspace, after typing its name. */
+/** Settings -> Workspace: export the workspace (admins and owners), and delete it (owners only). */
 export function WorkspaceSettingsPage() {
+  const { tenant } = useWorkspace();
+  return (
+    <div className="flex flex-col gap-4">
+      <ExportSection tenantId={tenant.id} />
+      <DeleteWorkspaceCard />
+    </div>
+  );
+}
+
+/** Deleting the workspace, after typing its name (owners only). */
+function DeleteWorkspaceCard() {
   const { tenant, role } = useWorkspace();
   const router = useRouter();
   const [confirmName, setConfirmName] = useState('');

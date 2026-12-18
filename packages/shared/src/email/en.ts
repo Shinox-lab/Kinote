@@ -186,6 +186,23 @@ export function workspaceDeleted(o: { workspaceName: string; byName: string; whe
   };
 }
 
+export function exportReady(o: { workspaceName: string; email: string; url: string; days: number }): EmailContent {
+  const workspace = oneLine(o.workspaceName);
+  return {
+    subject: `Your export of ${workspace} is ready`,
+    preheader: `Download it from workspace settings within ${o.days} days.`,
+    eyebrow: 'Export ready',
+    heading: 'Your export is ready',
+    workspaceName: workspace,
+    paragraphs: [
+      `The export of ${workspace} you started has finished: every space's pages, files and drawings in one zip, with your own Inbox.`,
+      `Download it from workspace settings within ${o.days} days. After that it is deleted, and you can start a new one.`,
+    ],
+    button: { label: 'Open workspace settings', url: o.url },
+    reason: `You're receiving this because you started an export of ${workspace} with ${o.email}.`,
+  };
+}
+
 export type LimitKind = 'credits_nearing' | 'credits_reached' | 'indexing_reached' | 'storage_nearing' | 'storage_reached' | 'seats_reached';
 
 const count = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });

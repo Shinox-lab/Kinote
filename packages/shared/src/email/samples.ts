@@ -26,6 +26,7 @@ export const EMAIL_SAMPLES: Record<string, EmailContent> = {
     manageUrl: `${app}/w/surf-studio/admin/agents`,
     resetUrl: `${app}/forgot-password`,
   }),
+  'export-ready': en.exportReady({ workspaceName: 'Surf studio', email: 'mira@example.com', url: `${app}/w/surf-studio/admin/workspace`, days: 7 }),
   'workspace-deleted': en.workspaceDeleted({ workspaceName: 'Surf studio', byName: 'Mira Tan', when: new Date('2027-01-17T09:30:00Z'), email: 'sam@example.com' }),
   'new-connection-app': en.newConnection({
     email: 'mira@example.com',

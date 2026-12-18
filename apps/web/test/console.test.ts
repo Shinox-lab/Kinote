@@ -20,7 +20,7 @@ describe('role gating', () => {
     expect(canAdminister('viewer')).toBe(false);
   });
 
-  test('adminScreens lists members, groups, spaces, sources, agents and roles for admins, Workspace too for owners, and nothing for others', () => {
+  test('adminScreens lists members, groups, spaces, sources, agents, roles, usage and Workspace (export) for admins and owners, and nothing for others', () => {
     expect(adminScreens('admin').map((s) => s.to)).toEqual([
       '/w/$tenantSlug/admin/members',
       '/w/$tenantSlug/admin/groups',
@@ -29,11 +29,9 @@ describe('role gating', () => {
       '/w/$tenantSlug/admin/agents',
       '/w/$tenantSlug/admin/roles',
       '/w/$tenantSlug/admin/usage',
-    ]);
-    expect(adminScreens('owner').map((s) => s.to)).toEqual([
-      ...adminScreens('admin').map((s) => s.to),
       '/w/$tenantSlug/admin/workspace',
     ]);
+    expect(adminScreens('owner')).toEqual(adminScreens('admin'));
     expect(adminScreens('member')).toEqual([]);
     expect(adminScreens('viewer')).toEqual([]);
   });

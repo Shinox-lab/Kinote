@@ -2,7 +2,7 @@ import { assertEmbeddingDimensions, closeDb, initDb, readModelSettings } from '@
 import { EMBEDDING_DIMENSIONS, modelFactoriesFrom, ModelProviders, ModelSettingsCache } from '@kinote/core';
 import { createObjectStorage, loadConfig, usageLimitsOf } from '@kinote/shared';
 import { buildApiServer } from './server.js';
-import { createSmtpMailer } from './mail.js';
+import { createSmtpMailer } from '@kinote/shared';
 import { HttpCollabClient } from '@kinote/shared';
 
 async function main(): Promise<void> {

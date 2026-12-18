@@ -14,6 +14,7 @@ export {
   verifyMediaToken,
   type MediaClaims,
 } from './mediaToken.js';
+export { EXPORT_TOKEN_TTL_SECONDS, signExportToken, verifyExportToken, type ExportClaims } from './exportToken.js';
 export {
   AGENT_LINK_TTL_SECONDS,
   signAgentLink,

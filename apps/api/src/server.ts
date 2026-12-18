@@ -236,7 +236,7 @@ import { mailNewAgentToken, mailNewConnection, mailWorkspaceDeleted, workspaceAu
 import type { EmailBrand } from '@kinote/shared';
 import { authRoutes, type AuthRateLimit, type SignUpModeSetting } from './routes/auth.js';
 import { PgRateLimitStore } from './rateLimitStore.js';
-import type { Mailer } from './mail.js';
+import type { Mailer } from '@kinote/shared';
 import { aiActionsLeftOrUnknown, assertNotSuspended, chargeAi, refuseWhenSuspended, requestLimit, requireCredits, uploadSlots } from './usageLimits.js';
 import { demoSeedRunning, demoSeedStatus, startDemoSeed } from './routes/demoSeed.js';
 import {
@@ -251,6 +251,8 @@ import {
 } from './auth/actor.js';
 import { registerErrorHandler } from './errors.js';
 import { parseReply } from './reply.js';
+import { startExport, listExports, downloadExport, createExportLink, downloadExportByToken } from './routes/exports.js';
+import { ExportSchema, ExportListSchema } from '@kinote/contracts';
 import { invalidateTreeCache } from './treeCache.js';
 
 import { answerPassages } from './search/ask.js';
@@ -674,6 +676,28 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     invalidateTreeCache(actor.tenantId);
     await revokeLiveSessions(req, { tenantId: actor.tenantId });
     return reply.status(204).send();
+  });
+
+  // Whole-workspace exports (Settings -> Workspace, tenant admins). Starting one works while suspended, so a
+  // workspace that stopped paying can still take its content away.
+  app.post('/api/v1/exports', { config: { whenSuspended: 'allow' } }, async (req, reply) => {
+    const res = await startExport(actorOf(req));
+    return reply.status(res.created ? 202 : 200).send(parseReply(ExportSchema, res.export));
+  });
+  app.get('/api/v1/exports', async (req, reply) =>
+    reply.send(parseReply(ExportListSchema, { exports: await listExports(actorOf(req)) }))
+  );
+  app.get('/api/v1/exports/:id/download', async (req, reply) => {
+    const { stream, headers } = await downloadExport(actorOf(req), String((req.params as any).id), fileDeps().storage);
+    return reply.headers(headers).send(stream);
+  });
+  app.post('/api/v1/exports/:id/link', { config: { whenSuspended: 'allow' } }, async (req, reply) =>
+    reply.send(await createExportLink(actorOf(req), String((req.params as any).id), getCollabTokenSecret()))
+  );
+  // The signed link is the credential: the console navigates to it so the browser streams the zip to disk.
+  app.get('/api/v1/export-files/:token', { config: { auth: 'public', whenSuspended: 'allow' } }, async (req, reply) => {
+    const { stream, headers } = await downloadExportByToken(String((req.params as any).token), getCollabTokenSecret(), fileDeps().storage);
+    return reply.headers(headers).send(stream);
   });
 
   // The demo content (Settings -> Spaces): add it to an empty workspace, or reset a demo workspace back to it.

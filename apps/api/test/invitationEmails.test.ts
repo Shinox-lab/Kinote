@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { InviteMemberResponseSchema } from '@kinote/contracts';
-import { MemoryMailer, type Mail, type Mailer } from '../src/mail.js';
+import { MemoryMailer, type Mail, type Mailer } from '@kinote/shared';
 import { INVITATION_EMAILS_PER_HOUR } from '../src/invitationMail.js';
 import { eq } from 'drizzle-orm';
 import { tenants, withTenantTx } from '@kinote/db';

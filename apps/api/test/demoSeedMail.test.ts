@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { and, eq, like } from 'drizzle-orm';
 import { documents, getDb, memberships, spaces, users, withTenantTx } from '@kinote/db';
-import { MemoryMailer } from '../src/mail.js';
+import { MemoryMailer } from '@kinote/shared';
 import { bootstrapTenant, buildTestApp, useTestDb } from './support/testkit.js';
 
 // With mail configured, accepting an invitation needs a confirmed email (server.ts): the demo colleagues must have one.

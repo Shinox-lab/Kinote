@@ -14,7 +14,7 @@ import {
   NonRetryableError,
   type Job,
 } from '@kinote/db';
-import { AppError } from '@kinote/contracts';
+import { AppError, type DrawingElement } from '@kinote/contracts';
 import {
   defaultEmbeddingProvider,
   defaultPlacementModel,
@@ -26,7 +26,7 @@ import {
   type ModelProviders,
   type RoutingModel,
 } from '@kinote/core';
-import { InMemoryObjectStorage, type CollabClient, type CreditRates, type ObjectStorage } from '@kinote/shared';
+import { InMemoryObjectStorage, type CollabClient, type CreditRates, type Mailer, type ObjectStorage } from '@kinote/shared';
 import { handlers as defaultHandlers, type JobContext, type JobHandler } from './registry.js';
 
 /** The collab client when none is configured: every call fails, so a routing job retries. */
@@ -78,6 +78,10 @@ export interface RunnerOptions {
   placementModel?: RoutingModel;
   /** Default: a client that refuses every call (routing captures needs a real one). */
   collab?: CollabClient;
+  /** Draws drawings as SVG for exports. Default: none drawn (each drawing exports as .excalidraw only). */
+  renderDrawingSvg?: (elements: DrawingElement[]) => Promise<string | null>;
+  /** Sends the export-ready email. Default: none sent. */
+  mailer?: Mailer;
   /** Overrides the queue registry (tests). */
   handlers?: Record<string, JobHandler>;
   /** Stops between jobs and passes; claimed jobs not yet started are released. */
@@ -141,6 +145,8 @@ export async function runPendingJobsForTenant(
     maxExtractedChars: o.maxExtractedChars ?? DEFAULT_MAX_EXTRACTED_CHARS,
     placementModel: o.placementModel ?? defaultPlacementModel,
     collab: o.collab ?? unavailableCollab,
+    ...(o.renderDrawingSvg ? { renderDrawingSvg: o.renderDrawingSvg } : {}),
+    ...(o.mailer ? { mailer: o.mailer } : {}),
   };
   const limit = o.limit ?? DEFAULT_LIMIT;
   const fixedNow = o.now;
@@ -414,6 +420,8 @@ export async function runWorkerLoop(o: {
   maxExtractedChars?: number;
   placementModel?: RoutingModel;
   collab?: CollabClient;
+  renderDrawingSvg?: (elements: DrawingElement[]) => Promise<string | null>;
+  mailer?: Mailer;
   handlers?: Record<string, JobHandler>;
   aiDailyLimit?: number;
   /** The rate table, or a getter read as each job runs (the live model settings). */
@@ -448,6 +456,8 @@ export async function runWorkerLoop(o: {
           maxExtractedChars: o.maxExtractedChars,
           placementModel: o.placementModel,
           collab: o.collab,
+          renderDrawingSvg: o.renderDrawingSvg,
+          mailer: o.mailer,
           handlers: o.handlers,
           signal: o.signal,
           aiDailyLimit: o.aiDailyLimit,

@@ -31,14 +31,12 @@ const ADMIN_SCREENS: AdminScreen[] = [
   { to: '/w/$tenantSlug/admin/agents', label: 'Agents' },
   { to: '/w/$tenantSlug/admin/roles', label: 'Roles' },
   { to: '/w/$tenantSlug/admin/usage', label: 'Usage' },
+  // Export for admins and owners; deleting the workspace, on the same screen, for owners only.
+  { to: '/w/$tenantSlug/admin/workspace', label: 'Workspace' },
 ];
 
-/** Deleting the workspace is for owners only. */
-const OWNER_SCREENS: AdminScreen[] = [{ to: '/w/$tenantSlug/admin/workspace', label: 'Workspace' }];
-
-/** The admin screens a role may open: all of them for owners, all but Workspace for admins, none otherwise. */
+/** The admin screens a role may open: all of them for owners and admins, none otherwise. */
 export function adminScreens(role: TenantRole): AdminScreen[] {
-  if (role === 'owner') return [...ADMIN_SCREENS, ...OWNER_SCREENS];
   return canAdminister(role) ? ADMIN_SCREENS : [];
 }
 
