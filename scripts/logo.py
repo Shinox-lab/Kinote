@@ -4,7 +4,11 @@ from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.boundsPen import BoundsPen
 
-f = TTFont('node_modules/vitepress/dist/client/theme-default/fonts/inter-roman-latin.woff2')
+import sys
+# Pass the Inter variable font (roman, e.g. inter-roman-latin.woff2 from https://rsms.me/inter/): python3 scripts/logo.py <font>
+if len(sys.argv) != 2:
+    sys.exit('usage: python3 scripts/logo.py <path to the Inter variable font>')
+f = TTFont(sys.argv[1])
 f = instantiateVariableFont(f, {'wght': 650, 'opsz': 32})
 gs, cmap, upm = f.getGlyphSet(), f.getBestCmap(), f['head'].unitsPerEm
 H = 32.0            # logo height in user units; mark is H x H

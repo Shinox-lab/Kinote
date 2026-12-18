@@ -37,6 +37,7 @@
     "@types/node": "^24.10.1",
     "drizzle-kit": "^0.31.11",
     "exceljs": "4.4.0",
+    "marked": "18.1.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^3.2.7",
