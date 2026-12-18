@@ -20,8 +20,13 @@ const agent = (grants: Array<'viewer' | 'editor'>, tokenScopes: Array<Array<'rea
     prefix: 'abcdefgh',
     lastUsedAt: null,
     revokedAt: null,
+    lastRefusedAt: null,
+    lastRefusedReason: null,
     scopes,
   })),
+  waiting: { versions: 0, suggestions: 0, captures: 0, total: 0 },
+  refusals: { last24h: 0, recent: [] },
+  review: [],
 });
 
 describe('agents page helpers', () => {

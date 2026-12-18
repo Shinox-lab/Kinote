@@ -35,6 +35,7 @@ import { assertValidUuid, type Actor } from '@kinote/core';
 import { mintAgentToken } from '../auth/agentTokens.js';
 import { requireTenantAdmin } from './admin.js';
 import { undoCapture } from './captureChanges.js';
+import { agentStatuses } from './agentStatus.js';
 import type { CollabClient } from '@kinote/shared';
 
 type AgentRow = typeof agents.$inferSelect;
@@ -52,6 +53,8 @@ const toToken = (r: TokenRow): AgentToken => ({
   // A browser sign-in's access token lasts an hour and renews itself; the sign-in ends when its refresh does.
   expiresAt: (r.refreshExpiresAt ?? r.expiresAt)?.toISOString() ?? null,
   revokedAt: r.revokedAt?.toISOString() ?? null,
+  lastRefusedAt: r.lastRefusedAt?.toISOString() ?? null,
+  lastRefusedReason: r.lastRefusedReason ?? null,
 });
 
 async function loadAgent(tx: DbTransaction, tenantId: string, agentId: string, lock = false): Promise<AgentRow> {
@@ -84,7 +87,13 @@ async function viewAgents(tx: DbTransaction, tenantId: string, only?: string): P
   const owners = new Map(people.map((p) => [p.id, { id: p.id, name: p.name, role: p.role ?? null }]));
 
   const grants = await tx
-    .select({ principalId: spaceGrants.principalId, spaceId: spaceGrants.spaceId, role: spaceGrants.role, spaceName: spaces.name })
+    .select({
+      principalId: spaceGrants.principalId,
+      spaceId: spaceGrants.spaceId,
+      role: spaceGrants.role,
+      spaceName: spaces.name,
+      reviewRequired: spaces.reviewRequired,
+    })
     .from(spaceGrants)
     .innerJoin(spaces, and(eq(spaces.tenantId, spaceGrants.tenantId), eq(spaces.id, spaceGrants.spaceId)))
     .where(
@@ -97,6 +106,9 @@ async function viewAgents(tx: DbTransaction, tenantId: string, only?: string): P
     .from(agentTokens)
     .where(and(eq(agentTokens.tenantId, tenantId), inArray(agentTokens.agentId, ids)))
     .orderBy(desc(agentTokens.createdAt), desc(agentTokens.id));
+
+  const granted = grants.filter((g) => g.role === 'viewer' || g.role === 'editor');
+  const statuses = await agentStatuses(tx, tenantId, rows, granted, tokens);
 
   return rows.map((a) => ({
     id: a.id,
@@ -111,6 +123,7 @@ async function viewAgents(tx: DbTransaction, tenantId: string, only?: string): P
       .filter((g) => g.principalId === a.id && (g.role === 'viewer' || g.role === 'editor'))
       .map((g) => ({ spaceId: g.spaceId, spaceName: g.spaceName, role: g.role as 'viewer' | 'editor' })),
     tokens: tokens.filter((t) => t.agentId === a.id).map(toToken),
+    ...statuses.get(a.id)!,
   }));
 }
 
@@ -133,6 +146,8 @@ export async function createAgent(actor: Actor, input: unknown): Promise<Agent> 
         kind: 'external',
         createdBy: actor.principalId,
         dailyAiLimit: body.daily_ai_limit ?? null,
+        // Made here, it follows each space's own review setting; browser sign-in keeps the column default (on).
+        alwaysReview: false,
       })
       .returning();
     await writeAuditEvent(tx, {

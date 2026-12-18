@@ -1344,6 +1344,9 @@ export const AgentTokenSchema = z.object({
   lastUsedAt: z.string().datetime().nullable(),
   expiresAt: z.string().datetime().nullable(),
   revokedAt: z.string().datetime().nullable(),
+  /** When the key was last turned away at sign-in, and why. */
+  lastRefusedAt: z.string().datetime().nullable(),
+  lastRefusedReason: z.enum(['expired', 'revoked', 'agent_disabled', 'owner_left']).nullable(),
 });
 export type AgentToken = z.infer<typeof AgentTokenSchema>;
 
@@ -1361,6 +1364,17 @@ export const AgentSchema = z.object({
   approveInClient: z.boolean(),
   grants: z.array(z.object({ spaceId: z.string().uuid(), spaceName: z.string(), role: z.enum(['viewer', 'editor']) })),
   tokens: z.array(AgentTokenSchema),
+  /** What waits for a person because of it, as Reviews page items (the Reviews page's agent filter lists the same). */
+  waiting: z.object({ versions: z.number().int(), suggestions: z.number().int(), captures: z.number().int(), total: z.number().int() }),
+  /** Refused tool calls and sign-ins in the last 24 hours, and up to five of the most recent. */
+  refusals: z.object({
+    last24h: z.number().int(),
+    recent: z.array(
+      z.object({ at: z.string().datetime(), source: z.enum(['sign_in', 'tool']), tool: z.string().nullable(), reason: z.string() })
+    ),
+  }),
+  /** For each space it has a grant on: whether its changes wait for review there. */
+  review: z.array(z.object({ spaceId: z.string().uuid(), spaceName: z.string(), spaceRequiresReview: z.boolean(), changesWait: z.boolean() })),
 });
 export type Agent = z.infer<typeof AgentSchema>;
 export const AgentListSchema = z.array(AgentSchema);
