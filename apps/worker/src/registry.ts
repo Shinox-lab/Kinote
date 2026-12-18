@@ -18,7 +18,9 @@ import {
   type RoutingModel,
 } from '@kinote/core';
 import { enqueueJob } from '@kinote/db';
-import type { CollabClient, ObjectStorage } from '@kinote/shared';
+import type { CollabClient, Mailer, ObjectStorage } from '@kinote/shared';
+import type { DrawingElement } from '@kinote/contracts';
+import { watchExport, expireExport, RECHECK_MS } from './export/run.js';
 
 /** Longest `versions.error` stored for a failed version. */
 const MAX_VERSION_ERROR_LENGTH = 500;
@@ -83,6 +85,10 @@ export interface JobContext {
   placementModel: RoutingModel;
   /** Changes live pages (routed edits go through collab). */
   collab: CollabClient;
+  /** Draws a drawing's scene as SVG for exports (null when it cannot). Absent: no SVGs. */
+  renderDrawingSvg?: (elements: DrawingElement[]) => Promise<string | null>;
+  /** Sends Kinote's emails; absent when SMTP_URL is not set. */
+  mailer?: Mailer;
 }
 
 /** How long a capture waits before trying again when another is being routed (R13). */
@@ -97,15 +103,15 @@ function holderOf(job: Job): string {
   return `job:${job.id}:${job.lockedAt?.toISOString() ?? 'unclaimed'}`;
 }
 
-/** Puts a running routing job back for CAPTURE_BUSY_RETRY_MS later (a rerun, not a failure). */
-async function requeueLater(job: Job) {
+/** Puts a running job back for `delayMs` after `from` (a rerun, not a failure). Default: a routing retry. */
+async function requeueLater(job: Job, delayMs = CAPTURE_BUSY_RETRY_MS, from = new Date()) {
   await withTenantTx(job.tenantId, (tx) =>
     enqueueJob(tx, {
       tenantId: job.tenantId,
       queue: job.queue,
       idempotencyKey: job.idempotencyKey,
       payload: job.payload as Record<string, unknown>,
-      runAt: new Date(Date.now() + CAPTURE_BUSY_RETRY_MS),
+      runAt: new Date(from.getTime() + delayMs),
     })
   );
 }
@@ -140,6 +146,18 @@ export interface JobHandler {
 }
 
 export const handlers: Record<string, JobHandler> = {
+  /** The export watchdog: starts, restarts or gives up the build, which runs beside the job loop (export/run.ts). */
+  'export.build': {
+    async run(job, ctx) {
+      if ((await watchExport(job, ctx.now, ctx)) === 'recheck') await requeueLater(job, RECHECK_MS, ctx.now);
+    },
+  },
+  /** Deletes a ready export's zip when its 7-day link lapses. */
+  'export.expire': {
+    async run(job, ctx) {
+      await expireExport(job, ctx.now, ctx.storage);
+    },
+  },
   /**
    * Routes one capture into edits. One capture of a tenant at a time: when
    * another holds the tenant's routing lease the job is put back for

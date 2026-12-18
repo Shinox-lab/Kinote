@@ -1,6 +1,7 @@
 import { assertEmbeddingDimensions, closeDb, initDb, readModelSettings } from '@kinote/db';
 import { createExtractor, EMBEDDING_DIMENSIONS, modelFactoriesFrom, ModelProviders, ModelSettingsCache } from '@kinote/core';
-import { HttpCollabClient, createObjectStorage, loadConfig, routerProviderProblem } from '@kinote/shared';
+import { HttpCollabClient, createObjectStorage, createSmtpMailer, loadConfig, routerProviderProblem } from '@kinote/shared';
+import { renderDrawingSvg } from './export/drawingSvg.js';
 import { runWorkerLoop } from './runner.js';
 
 const POLL_INTERVAL_MS = 1000;
@@ -26,6 +27,10 @@ async function main(): Promise<void> {
   const storage = createObjectStorage(config);
   await storage.ensureBucket();
   const extractor = createExtractor(config);
+  // The export-ready email; without SMTP_URL exports still finish, unannounced.
+  const mailer = config.SMTP_URL
+    ? createSmtpMailer({ smtpUrl: config.SMTP_URL, from: config.MAIL_FROM!, publicUrl: config.PUBLIC_URL! })
+    : undefined;
 
   const controller = new AbortController();
   const stop = () => controller.abort();
@@ -43,6 +48,8 @@ async function main(): Promise<void> {
       maxExtractedChars: config.MAX_EXTRACTED_CHARS,
       placementModel: models.routing(),
       collab: new HttpCollabClient(config.COLLAB_INTERNAL_URL, config.INTERNAL_SECRET),
+      renderDrawingSvg,
+      mailer,
       aiDailyLimit: config.TENANT_DAILY_AI_ACTIONS,
       creditRates: () => modelCache.current().creditRates,
       models,
