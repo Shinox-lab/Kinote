@@ -20,13 +20,22 @@ export interface UsagePeriod {
   end: Date;
 }
 
-/** The UTC period containing `now` for a workspace whose periods start on `anchorDay` (1–28). */
+/** The anchor day in a month, clamped to the month's length (31 becomes 28 in a non-leap February). */
+function anchorIn(year: number, month: number, anchorDay: number): Date {
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month, Math.min(anchorDay, daysInMonth)));
+}
+
+/**
+ * The UTC period containing `now` for a workspace whose periods start on `anchorDay` (1–31). Days past the end of a
+ * short month start on its last day; the next period goes back to the anchor day (31 Jan, 28 Feb, 31 Mar).
+ */
 export function periodOf(anchorDay: number, now: Date): UsagePeriod {
   const year = now.getUTCFullYear();
-  let month = now.getUTCMonth();
-  if (now.getUTCDate() < anchorDay) month -= 1;
-  const start = new Date(Date.UTC(year, month, anchorDay));
-  const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, anchorDay));
+  const month = now.getUTCMonth();
+  let start = anchorIn(year, month, anchorDay);
+  if (now < start) start = anchorIn(year, month - 1, anchorDay);
+  const end = anchorIn(start.getUTCFullYear(), start.getUTCMonth() + 1, anchorDay);
   return { key: start.toISOString().slice(0, 10), start, end };
 }
 
