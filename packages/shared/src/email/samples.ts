@@ -35,4 +35,19 @@ export const EMAIL_SAMPLES: Record<string, EmailContent> = {
     manageUrl: `${app}/w/surf-studio/admin/agents`,
     resetUrl: `${app}/forgot-password`,
   }),
+  ...Object.fromEntries(
+    (
+      [
+        ['credits_nearing', 1000, 1000],
+        ['credits_reached', 1100, 1000],
+        ['indexing_reached', 220, 200],
+        ['storage_nearing', 8.6 * 1024 ** 3, 10 * 1024 ** 3],
+        ['storage_reached', 10 * 1024 ** 3, 10 * 1024 ** 3],
+        ['seats_reached', 5, 5],
+      ] as const
+    ).map(([kind, used, limit]) => [
+      `limit-${kind.replace('_', '-')}`,
+      en.limitNotice({ kind, workspaceName: 'Surf studio', used, limit, resetsOn: new Date('2026-12-17T00:00:00Z'), upgradeUrl: 'https://console.getkinote.app/portal' }),
+    ])
+  ),
 };

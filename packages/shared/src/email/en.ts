@@ -185,3 +185,107 @@ export function workspaceDeleted(o: { workspaceName: string; byName: string; whe
     reason: `You're receiving this because you were a member of ${workspace}.`,
   };
 }
+
+export type LimitKind = 'credits_nearing' | 'credits_reached' | 'indexing_reached' | 'storage_nearing' | 'storage_reached' | 'seats_reached';
+
+const count = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+/** "850 bytes", "12.5 MB", "10 GB" (powers of 1024, as the app shows storage). */
+export function bytes(n: number): string {
+  const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
+  let v = n;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${i === 0 ? v : count(Math.round(v * 10) / 10)} ${units[i]}`;
+}
+
+/**
+ * Nearing a limit, or reached one. `used` and `limit` are AI or index credits, bytes, or seats by kind; `resetsOn`
+ * is the next period's start (credits and indexing only: storage and seats don't reset).
+ */
+export function limitNotice(o: {
+  kind: LimitKind;
+  workspaceName: string;
+  used: number;
+  limit: number;
+  resetsOn: Date;
+  upgradeUrl: string;
+}): EmailContent {
+  const ws = oneLine(o.workspaceName);
+  const resets = day(o.resetsOn);
+  const credits = (n: number) => `${count(n)} AI credits`;
+  const index = (n: number) => `${count(n)} indexing credits`;
+  const seats = (n: number) => `${count(n)} ${n === 1 ? 'seat' : 'seats'}`;
+  const copy: Record<LimitKind, { subject: string; eyebrow: string; paragraphs: string[]; unit: (n: number) => string; resets: boolean }> = {
+    credits_nearing: {
+      subject: `${ws} is close to its AI credit limit`,
+      eyebrow: 'Nearing a limit',
+      paragraphs: [
+        `${ws} has used this month's AI credits. Ask and Capture keep working for a little longer, then pause until ${resets}.`,
+        'Upgrade the plan or add credits to keep going without a pause.',
+      ],
+      unit: credits,
+      resets: true,
+    },
+    credits_reached: {
+      subject: `${ws} has used its AI credits for this month`,
+      eyebrow: 'Limit reached',
+      paragraphs: [
+        `Ask and Capture are paused in ${ws} until the credits reset on ${resets}. Pages, search and editing work as usual.`,
+        'Upgrade the plan or add credits to turn them back on now.',
+      ],
+      unit: credits,
+      resets: true,
+    },
+    indexing_reached: {
+      subject: `${ws} has paused indexing for this month`,
+      eyebrow: 'Limit reached',
+      paragraphs: [
+        `${ws} has used this month's indexing credits. New and changed pages wait to be indexed until ${resets}, so search and Ask won't find them until then.`,
+        'Upgrade the plan to index them now.',
+      ],
+      unit: index,
+      resets: true,
+    },
+    storage_nearing: {
+      subject: `${ws} is close to its storage limit`,
+      eyebrow: 'Nearing a limit',
+      paragraphs: [`${ws} has used most of its storage. Uploads stop once it's full.`, 'Upgrade the plan for more room, or delete files you no longer need.'],
+      unit: bytes,
+      resets: false,
+    },
+    storage_reached: {
+      subject: `${ws} is out of storage`,
+      eyebrow: 'Limit reached',
+      paragraphs: [`${ws} has used all its storage, so new uploads are refused. Everything already there stays as it is.`, 'Upgrade the plan for more room, or delete files you no longer need.'],
+      unit: bytes,
+      resets: false,
+    },
+    seats_reached: {
+      subject: `${ws} is using all its seats`,
+      eyebrow: 'Limit reached',
+      paragraphs: [`Every seat in ${ws} is taken, so nobody else can be invited as a member or admin. Viewers don't take a seat.`, 'Upgrade the plan to invite more people.'],
+      unit: seats,
+      resets: false,
+    },
+  };
+  const c = copy[o.kind];
+  return {
+    subject: c.subject,
+    preheader: c.paragraphs[0]!,
+    eyebrow: c.eyebrow,
+    heading: c.subject,
+    workspaceName: ws,
+    paragraphs: c.paragraphs,
+    facts: [
+      { label: 'Used', value: c.unit(o.used) },
+      { label: 'Limit', value: c.unit(o.limit) },
+      ...(c.resets ? [{ label: 'Resets on', value: resets }] : []),
+    ],
+    button: { label: 'Upgrade', url: o.upgradeUrl },
+    reason: `You're receiving this because you're an owner or admin of ${ws}.`,
+  };
+}

@@ -407,6 +407,13 @@
       "when": 1796400000000,
       "tag": "0057_period_day_31",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796486400000,
+      "tag": "0058_limit_notices",
+      "breakpoints": true
     }
   ]
 }

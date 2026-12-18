@@ -1,7 +1,8 @@
 import { assertEmbeddingDimensions, closeDb, initDb, readModelSettings } from '@kinote/db';
 import { createExtractor, EMBEDDING_DIMENSIONS, modelFactoriesFrom, ModelProviders, ModelSettingsCache } from '@kinote/core';
-import { HttpCollabClient, createObjectStorage, loadConfig, routerProviderProblem } from '@kinote/shared';
+import { HttpCollabClient, createObjectStorage, createSmtpMailer, loadConfig, routerProviderProblem } from '@kinote/shared';
 import { runWorkerLoop } from './runner.js';
+import { LIMIT_SWEEP_INTERVAL_MS, runLimitNotices, scheduleLimitNotices } from './limitNotices.js';
 
 const POLL_INTERVAL_MS = 1000;
 
@@ -32,6 +33,26 @@ async function main(): Promise<void> {
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
 
+  // Limit emails (nearing a limit, limit reached): the same SMTP settings as the api. Without SMTP_URL, none.
+  const mailer = config.SMTP_URL
+    ? createSmtpMailer({
+        smtpUrl: config.SMTP_URL,
+        from: config.MAIL_FROM!,
+        publicUrl: config.PUBLIC_URL!,
+        ...(config.MAIL_REPLY_TO ? { replyTo: config.MAIL_REPLY_TO } : {}),
+        brand: { companyLine: config.MAIL_COMPANY_LINE ?? null, supportAddress: config.MAIL_SUPPORT_ADDRESS ?? null },
+      })
+    : null;
+  const sweepLog = { error: (obj: object, msg: string) => console.error(`[worker] ${msg}`, obj) };
+  const limitSweep = mailer
+    ? scheduleLimitNotices({
+        intervalMs: LIMIT_SWEEP_INTERVAL_MS,
+        signal: controller.signal,
+        run: () => runLimitNotices({ mailer, now: new Date(), log: sweepLog }),
+        log: sweepLog,
+      })
+    : Promise.resolve();
+
   console.log(`[worker] started (router: ${config.ROUTER_PROVIDER} ${modelCache.current().routerModel ?? ''})`.trimEnd());
   try {
     await runWorkerLoop({
@@ -48,6 +69,8 @@ async function main(): Promise<void> {
       models,
     });
   } finally {
+    controller.abort();
+    await limitSweep;
     stopModelRefresh();
     await closeDb();
   }
