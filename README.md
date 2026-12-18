@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="site/public/logo-dark.svg">
-    <img alt="Kinote" src="site/public/logo-light.svg" height="56">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img alt="Kinote" src="docs/assets/logo-light.svg" height="56">
   </picture>
 </p>
 
@@ -12,10 +12,10 @@
 </p>
 
 <p align="center">
-  <a href="https://shinox-lab.github.io/Kinote/">Website</a> ·
-  <a href="https://shinox-lab.github.io/Kinote/guide/">Docs</a> ·
-  <a href="https://shinox-lab.github.io/Kinote/self-host/">Self-host</a> ·
-  <a href="https://shinox-lab.github.io/Kinote/#hosted">Try Kinote</a>
+  <a href="https://getkinote.app">Website</a> ·
+  <a href="https://getkinote.app/guide/">Guide</a> ·
+  <a href="docs/self-host/README.md">Self-host</a> ·
+  <a href="https://getkinote.app">Try Kinote</a>
 </p>
 
 <p align="center">
@@ -77,7 +77,7 @@ cd Kinote && cp .env.example .env   # then fill in the six secrets
 docker compose up -d
 ```
 
-Open `http://localhost:8081` and sign up. The [self-hosting guide](https://shinox-lab.github.io/Kinote/self-host/)
+Open `http://localhost:8081` and sign up. The [self-hosting guide](docs/self-host/README.md)
 covers the secrets, connecting models, reverse proxies, storage, upgrades and backups.
 
 ## Connect an agent
@@ -174,18 +174,30 @@ keeping (a contract, a report, a deck) or only carried facts, which leaves it in
 
 ## How it works
 
-<p align="center"><img src="site/public/architecture.svg" alt="Kinote's services" width="820"></p>
+<p align="center"><img src="docs/assets/architecture.svg" alt="Kinote's services" width="820"></p>
 
 The web app (React and BlockNote) talks to a Fastify API and a live-editing server (Hocuspocus and Yjs) through one
 nginx entry point. A worker runs indexing, file reading and routing as idempotent jobs from a queue in PostgreSQL, which
 also holds the pgvector search index and enforces row-level security per workspace. Files live in S3-compatible
 storage, and a Docling service reads them. More in the
-[contributing docs](https://shinox-lab.github.io/Kinote/contributing/).
+[contributing docs](docs/contributing/README.md).
+
+## Roadmap
+
+These are being worked on next. There are no dates; each ships when it's ready.
+
+- **Google Drive.** Bring a Drive folder's files into a space, previewed and searchable.
+- **Workspace export and import.** Download a whole workspace as Markdown and files, and bring one in from Notion,
+  Obsidian or Confluence.
+- **WhatsApp groups as a source.** File what your team says in a group chat the same way you file a note.
+- **Self-maintaining wiki.** Kinote follows the sources a page was built from, updates it when they change, and flags
+  broken links and contradictions.
 
 ## Contributing
 
-Contributions are welcome. Start with [Repo layout and services](https://shinox-lab.github.io/Kinote/contributing/)
-and [Development](https://shinox-lab.github.io/Kinote/contributing/development), then:
+Contributions are welcome. Start with [Repo layout and services](docs/contributing/README.md),
+[Development](docs/contributing/development.md), [How we work](docs/contributing/how-we-work.md) and
+[Conventions](docs/contributing/conventions.md), then:
 
 ```sh
 pnpm install
