@@ -4,9 +4,8 @@ dist
 playwright-report
 test-results
 .superpowers
-site/.vitepress/dist
-site/.vitepress/cache
-site/clips/.work
+scripts/clips/.work
+scripts/clips/out
 
 # Written by the web tests (Excalidraw copies its fonts here).
 apps/web/dummy-non-existing-folder/
