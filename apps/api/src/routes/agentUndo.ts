@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, or } from 'drizzle-orm';
 import {
   auditEvents,
   documents,
@@ -169,11 +169,12 @@ export async function planAgentUndo(actor: Actor, agentId: string, since: Date):
     }
     toArchive = new Set(created);
 
-    // Versions it wrote since, on pages and files it didn't create since.
+    // Versions it wrote since, on pages and files it didn't create since: deleted ones too, since a page it edited
+    // and then deleted must come back with the text from before its edit.
     const written = await tx
       .select({ documentId: versions.documentId, number: versions.number, createdAt: versions.createdAt, kind: documents.kind, title: documents.title })
       .from(versions)
-      .innerJoin(documents, and(eq(documents.tenantId, versions.tenantId), eq(documents.id, versions.documentId), isNull(documents.archivedAt)))
+      .innerJoin(documents, and(eq(documents.tenantId, versions.tenantId), eq(documents.id, versions.documentId)))
       .where(
         and(eq(versions.tenantId, tenantId), eq(versions.createdByType, 'agent'), eq(versions.createdBy, agentId), gte(versions.createdAt, since))
       )
@@ -190,7 +191,6 @@ export async function planAgentUndo(actor: Actor, agentId: string, since: Date):
         filesNotUndone.push({ id: pageId, title: vs[0]!.title });
         continue;
       }
-      const last = vs[vs.length - 1]!;
       const [target] = await tx
         .select({ number: versions.number, indexedAt: versions.indexedAt, status: versions.status, contentHash: versions.contentHash })
         .from(versions)
@@ -212,7 +212,8 @@ export async function planAgentUndo(actor: Actor, agentId: string, since: Date):
           .limit(1);
         if (!liveOthers) continue;
       }
-      if (await othersChanged(tx, tenantId, agentId, pageId, new Date(last.createdAt.getTime() + 1))) {
+      // Anyone else's version after its first edit (also between two of its edits) keeps the page as it is.
+      if (await othersChanged(tx, tenantId, agentId, pageId, new Date(vs[0]!.createdAt.getTime() + 1))) {
         kept++;
         continue;
       }
@@ -235,19 +236,15 @@ export async function planAgentUndo(actor: Actor, agentId: string, since: Date):
         .from(documents)
         .where(and(eq(documents.tenantId, tenantId), eq(documents.id, row.subjectId)));
       if (!d || d.archivedAt === null || d.kind !== 'page') continue;
-      const was = (row.payload as { wasSearchable?: boolean } | null)?.wasSearchable;
-      let review: Review;
-      if (was !== undefined) review = was ? 'skip' : 'force';
-      else {
-        // Deleted before Kinote noted it: searchable if any version ever was.
-        const [ever] = await tx
-          .select({ id: versions.id })
-          .from(versions)
-          .where(and(eq(versions.tenantId, tenantId), eq(versions.documentId, row.subjectId), isNotNull(versions.indexedAt)))
-          .limit(1);
-        review = ever ? 'skip' : 'force';
-      }
-      deleted.push({ pageId: row.subjectId, review });
+      // It comes back in the status its last version had: searchable again, or waiting again if that was held.
+      // (Nothing edits a deleted page, so its last version is the one from before the delete.)
+      const [last] = await tx
+        .select({ indexedAt: versions.indexedAt, status: versions.status })
+        .from(versions)
+        .where(and(eq(versions.tenantId, tenantId), eq(versions.documentId, row.subjectId)))
+        .orderBy(desc(versions.number))
+        .limit(1);
+      deleted.push({ pageId: row.subjectId, review: last ? reviewOf(last) : 'force' });
     }
 
     // Pages it moved since: back to where they were before its first move, unless someone moved them after.
@@ -256,7 +253,7 @@ export async function planAgentUndo(actor: Actor, agentId: string, since: Date):
     const firstMove = new Map<string, (typeof moves)[number]>();
     for (const m of moves) if (!firstMove.has(m.subjectId)) firstMove.set(m.subjectId, m);
     for (const [pageId, m] of firstMove) {
-      if (madeByIt.has(pageId) || seenDeleted.has(pageId)) continue;
+      if (madeByIt.has(pageId)) continue;
       const payload = m.payload as { fromSpaceId?: string; fromParentId?: string | null };
       if (!payload.fromSpaceId) continue;
       const [here] = await tx
@@ -346,6 +343,25 @@ export async function applyAgentUndo(actor: Actor, plan: UndoPlan, collab?: Coll
   for (const id of plan.restored) {
     if (await attempt(() => withTenantTx(tenantId, async (tx) => archivePageTx(tx, actor, await lockPage(tx, tenantId, id))))) done.restored.push(id);
   }
+  // Deleted pages come back first, so an edit or a move it made before deleting one is undone on top of it. A page
+  // whose edit is also undone takes no snapshot here: the version restore below is the one that counts.
+  const reverted = new Set(plan.edited.map((e) => e.pageId));
+  for (const d of plan.deleted) {
+    const ok = await attempt(async () => {
+      await restorePage(actor, d.pageId);
+      if (reverted.has(d.pageId)) return;
+      await takePageSnapshot({
+        tenantId,
+        pageId: d.pageId,
+        reason: 'restore',
+        actorType: actor.principalType as 'user' | 'agent',
+        actorId: actor.principalId,
+        manual: true,
+        ...(d.review === 'skip' ? { skipReview: true } : { forceReview: true }),
+      });
+    });
+    if (ok) done.deleted.push(d);
+  }
   for (const e of plan.edited) {
     if (await attempt(() => restorePageVersion(actor, e.pageId, { n: String(e.versionNumber) }, collab, { review: e.review }))) done.edited.push(e);
   }
@@ -364,21 +380,6 @@ export async function applyAgentUndo(actor: Actor, plan: UndoPlan, collab?: Coll
   }
   for (const id of plan.created) {
     if (await attempt(() => withTenantTx(tenantId, async (tx) => archivePageTx(tx, actor, await lockPage(tx, tenantId, id))))) done.created.push(id);
-  }
-  for (const d of plan.deleted) {
-    const ok = await attempt(async () => {
-      await restorePage(actor, d.pageId);
-      await takePageSnapshot({
-        tenantId,
-        pageId: d.pageId,
-        reason: 'restore',
-        actorType: actor.principalType as 'user' | 'agent',
-        actorId: actor.principalId,
-        manual: true,
-        ...(d.review === 'skip' ? { skipReview: true } : { forceReview: true }),
-      });
-    });
-    if (ok) done.deleted.push(d);
   }
   return countsOf(done);
 }

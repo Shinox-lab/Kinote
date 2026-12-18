@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, count, desc, eq, gte, inArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, gte, inArray, or } from 'drizzle-orm';
 import {
   agents,
   acquireRoutingLease,
   agentTokens,
   releaseRoutingLease,
   captureFacts,
+  captureChanges,
   captures,
   memberships,
   spaceGrants,
@@ -355,7 +356,25 @@ export async function previewStopAgent(actor: Actor, agentId: string, query: unk
     tx
       .select({ n: count() })
       .from(captures)
-      .where(and(eq(captures.tenantId, actor.tenantId), eq(captures.senderType, 'agent'), eq(captures.senderId, agent.id), gte(captures.createdAt, since)))
+      .where(
+        and(
+          eq(captures.tenantId, actor.tenantId),
+          eq(captures.senderType, 'agent'),
+          eq(captures.senderId, agent.id),
+          gte(captures.createdAt, since),
+          // Only captures with something left to undo: not yet filed, or with a change still applied. An undone
+          // capture stays 'done' (its changes become 'undone'), so a second preview counts it no more.
+          or(
+            inArray(captures.status, ['queued', 'previewed', 'routing']),
+            exists(
+              tx
+                .select({ id: captureChanges.id })
+                .from(captureChanges)
+                .where(and(eq(captureChanges.tenantId, actor.tenantId), eq(captureChanges.captureId, captures.id), eq(captureChanges.status, 'applied')))
+            )
+          )
+        )
+      )
   )) as [{ n: number }];
   return { captures: Number(n), ...countsOf(await planAgentUndo(actor, agent.id, since)) };
 }

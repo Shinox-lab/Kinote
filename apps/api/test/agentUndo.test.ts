@@ -12,8 +12,8 @@ const HOUR = 3_600_000;
 describe('stop and undo: direct changes', () => {
   const k = useCaptureKit();
 
-  async function setup(w: CaptureWorld, alwaysReview = false) {
-    const agentId = await createAgent(w.tenant.id, w.owner.userId, { name: 'Booking bot' });
+  async function setup(w: CaptureWorld, alwaysReview = false, name = 'Booking bot') {
+    const agentId = await createAgent(w.tenant.id, w.owner.userId, { name });
     await withTenantTx(w.tenant.id, (tx) => tx.update(agents).set({ alwaysReview }).where(eq(agents.id, agentId)));
     await k.post(w.headers, `/api/v1/spaces/${w.clients}/grants`, { principal_type: 'agent', principal_id: agentId, role: 'editor' });
     const { token } = await issueAgentToken(w.tenant.id, agentId, { scopes: ['read', 'capture', 'edit'] });
@@ -152,5 +152,75 @@ describe('stop and undo: direct changes', () => {
     expect(first).toMatchObject({ created: 1, edited: 1, moved: 1 });
     expect(await s.stop()).toMatchObject({ created: first.created, edited: first.edited, deleted: first.deleted, kept: first.kept });
     expect(await s.preview()).toMatchObject({ captures: 0, created: 0, edited: 0, deleted: 0, moved: 0, restored: 0, suggestions: 0, kept: 0, filesNotUndone: [] });
+  });
+
+  const personEdit = async (w: CaptureWorld, pageId: string, text: string) => {
+    await k.collab.replaceBlocks({
+      tenantId: w.tenant.id,
+      pageId,
+      blocks: [{ id: 'p1', type: 'paragraph', props: {}, content: [{ type: 'text', text, styles: {} }], children: [] }] as never,
+      title: 'George',
+      actor: { type: 'user', id: w.owner.userId },
+      source: 'restore',
+    } as never);
+    expect((await k.post(w.headers, `/api/v1/pages/${pageId}/snapshot`)).statusCode).toBeLessThan(300);
+  };
+
+  test('a page it edited and then deleted comes back with the earlier text', async () => {
+    const w = await k.world();
+    const s = await setup(w);
+    const before = await k.pageText(w.tenant.id, w.sep29);
+    await s.call('kinote_edit', { page_id: short(w.sep29), edits: [{ after_block_id: null, markdown: 'Wrong prices.' }] });
+    await s.call('kinote_delete', { page_id: short(w.sep29), reason: 'Tidying' });
+    expect(await s.preview()).toMatchObject({ edited: 1, deleted: 1, kept: 0 });
+    expect(await s.stop()).toMatchObject({ edited: 1, deleted: 1, kept: 0 });
+    expect((await doc(w, w.sep29)).archivedAt).toBeNull();
+    expect(await k.pageText(w.tenant.id, w.sep29)).toBe(before);
+    await w.run();
+    expect((await latest(w, w.sep29)).status).toBe('indexed');
+  });
+
+  test('a page it moved and then deleted comes back where it was', async () => {
+    const w = await k.world();
+    const s = await setup(w);
+    await s.call('kinote_move', { page_id: short(w.sep29), under: 'Clients' });
+    await s.call('kinote_delete', { page_id: short(w.sep29), reason: 'Tidying' });
+    expect(await s.stop()).toMatchObject({ moved: 1, deleted: 1 });
+    expect((await doc(w, w.sep29)).parentId).toBe(w.george);
+  });
+
+  test("a deleted page whose last version was waiting comes back waiting, not searchable", async () => {
+    const w = await k.world();
+    const held = await setup(w, true, 'Careful bot');
+    await held.call('kinote_edit', { page_id: short(w.sep29), edits: [{ after_block_id: null, markdown: 'Unapproved line.' }] });
+    expect((await latest(w, w.sep29)).status).toBe('pending_review');
+    const s = await setup(w, false, 'Booking bot');
+    await s.call('kinote_delete', { page_id: short(w.sep29), reason: 'Tidying' });
+    expect(await s.stop()).toMatchObject({ deleted: 1 });
+    expect((await doc(w, w.sep29)).archivedAt).toBeNull();
+    await w.run();
+    expect((await latest(w, w.sep29)).status).toBe('pending_review');
+  });
+
+  test("a person's change between two of its edits is kept", async () => {
+    const w = await k.world();
+    const s = await setup(w);
+    await s.call('kinote_edit', { page_id: short(w.george), edits: [{ after_block_id: null, markdown: 'Agent line one.' }] });
+    await w.run();
+    await personEdit(w, w.george, 'A person rewrote this.');
+    await s.call('kinote_edit', { page_id: short(w.george), edits: [{ after_block_id: null, markdown: 'Agent line two.' }] });
+    expect(await s.preview()).toMatchObject({ edited: 0, kept: 1 });
+    expect(await s.stop()).toMatchObject({ edited: 0, kept: 1 });
+    expect(await k.pageText(w.tenant.id, w.george)).toContain('A person rewrote this.');
+  });
+
+  test('after a stop, its captures are not counted again', async () => {
+    const w = await k.world();
+    const s = await setup(w);
+    await s.call('kinote_capture', { text: 'George launch moved to December.' });
+    await w.run();
+    expect((await s.preview()).captures).toBe(1);
+    await s.stop();
+    expect((await s.preview()).captures).toBe(0);
   });
 });
