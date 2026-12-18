@@ -42,11 +42,11 @@ Kinote's own importer (the next project) will read back, so the format is a cont
 
 - Only a tenant `owner` or `admin` can start an export or download one.
 - The export covers the whole workspace: every space that isn't archived, except Inbox spaces. Of the Inbox, the
-  export holds exactly what the exporting admin sees in their Inbox in the app, under a folder `My inbox/`: the items
-  they created themselves, plus the agent- and connector-filed items that the app already shows tenant admins *(my
-  call: it adds nothing the admin can't already open)*. Items other people created are never included. Inbox
-  ownership is the creator's principal key (`principalKey` in `packages/core/src/indexing/inboxOwner.ts`), so the
-  export filters with the same rule the app's Inbox listing uses: reuse that, don't write a second one. Archived spaces,
+  export holds, under a folder `My inbox/`, the items created by the exporting admin (`created_by_type = 'user'`), by
+  agents the admin created (`agents.created_by`), and by connectors. Items created by any other member, or by another
+  member's agent, are never included. Note that the app lets tenant admins open every Inbox item
+  (`packages/core/src/permissions.ts`, `apps/api/src/routes/foundations.ts`), so "what the admin sees" is not the rule:
+  the export is stricter on purpose, per the owner's "other members' private items stay out". Archived spaces,
   archived pages and archived files are left out.
 - Pages are exported as their **live content** (what people see now), not the indexed version. The page's review status
   goes in its front matter.
@@ -159,14 +159,19 @@ A worker job that streams the zip into object storage, then emails the requester
 
 - **Live content means saved live state.** The job reads `pages.ydoc_state` as stored. Edits the collab server hasn't
   saved yet (seconds' worth) are missed. That's accepted, and the job doesn't flush collab for each page *(my call)*.
-- **Jobs.** Add an `export` queue to the worker registry (`apps/worker/src/registry.ts`), with `JobContext.storage`
-  for reading files and writing the zip. The job runs for minutes, so it needs the runner's lease handling, or a
-  heartbeat that keeps it from being reclaimed while it runs. It writes progress to the export record every N items.
+- **Jobs.** The worker loop runs tenants and their jobs one after another, and a job's lease is 300 s
+  (`apps/worker/src/runner.ts`). An export that ran inside a job would hold up every other workspace's indexing for
+  minutes and be reclaimed mid-run. So *(my call)* the build runs **beside** the job loop, in the same worker process:
+  an `export.build` job is a watchdog. When no build of that export is alive (no heartbeat on the export record in the
+  last 90 s), it starts one in the background and requeues itself to check again in 60 s. When the export is `ready`
+  or `failed`, it completes. A worker process runs at most one build at a time. A crashed build is restarted from
+  scratch by the next watchdog run, up to 3 attempts, then the export is `failed`. The build writes progress and a
+  heartbeat to the export record.
 - **A record of exports.** A new `exports` table: `id`, `tenant_id`, `requested_by`, `status` (`queued`, `running`,
   `ready`, `failed`, `expired`), progress counts, `object_key`, `size_bytes`, `error`, `created_at`, `finished_at`,
-  `expires_at`. A sweep deletes expired zips and marks them `expired`. The codebase has no periodic jobs yet, so this adds the
-  first one: a small timer loop in the worker that runs the sweep hourly *(my call; idempotent, so several worker
-  processes running it is harmless)*.
+  `expires_at`. When an export becomes `ready`, an `export.expire` job is enqueued with `run_at = expires_at`. It deletes the zip and
+  marks the record `expired` *(my call: it uses the existing queue, and no cross-workspace sweep is needed)*. Reads
+  treat a past `expires_at` as expired even if that job hasn't run yet.
 - **Routes.** `POST /api/v1/exports` (admin; starts one, or returns the one running), `GET /api/v1/exports` (the recent
   ones), and `GET /api/v1/exports/:id/download` (admin; streams the zip from storage, or redirects to a signed URL if
   the storage driver offers one). The POST is marked `whenSuspended: 'allow'` (`apps/api/src/usageLimits.ts`), because
