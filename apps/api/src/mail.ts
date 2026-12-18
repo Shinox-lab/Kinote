@@ -1,10 +1,17 @@
 import nodemailer from 'nodemailer';
+import { renderEmail, type EmailBrand, type EmailContent } from '@kinote/shared';
 
-/** One plain-text email. */
+/** Which sender an email goes out as. Kinote sends only account and product mail. */
+export type MailKind = 'account' | 'billing';
+
+/** One email, with its plain-text and HTML parts rendered from the same content. */
 export interface Mail {
   to: string;
+  kind: MailKind;
   subject: string;
   text: string;
+  html: string;
+  headers?: Record<string, string>;
 }
 
 /**
@@ -14,7 +21,14 @@ export interface Mail {
 export interface Mailer {
   /** The console's public address, for links in emails (no trailing slash). */
   readonly publicUrl: string;
+  /** The footer's company line and support address. */
+  readonly brand: EmailBrand;
   send(mail: Mail): Promise<void>;
+}
+
+/** Renders `content` into a Mail to `to` with the mailer's footer. */
+export function composeMail(mailer: Mailer, to: string, content: EmailContent, kind: MailKind = 'account'): Mail {
+  return { to, kind, ...renderEmail(content, mailer.brand) };
 }
 
 /**
@@ -35,13 +49,30 @@ export async function trySend(
   }
 }
 
-/** A Mailer on an SMTP server (SMTP_URL, MAIL_FROM, PUBLIC_URL). */
-export function createSmtpMailer(o: { smtpUrl: string; from: string; publicUrl: string }): Mailer {
+export interface SmtpMailerOptions {
+  smtpUrl: string;
+  from: string;
+  publicUrl: string;
+  replyTo?: string;
+  brand?: EmailBrand;
+}
+
+/** A Mailer on an SMTP server (SMTP_URL, MAIL_FROM, PUBLIC_URL; MAIL_REPLY_TO and the footer optional). */
+export function createSmtpMailer(o: SmtpMailerOptions): Mailer {
   const transport = nodemailer.createTransport(o.smtpUrl);
   return {
     publicUrl: o.publicUrl.replace(/\/+$/, ''),
+    brand: o.brand ?? { companyLine: null, supportAddress: null },
     async send(mail) {
-      await transport.sendMail({ from: o.from, to: mail.to, subject: mail.subject, text: mail.text });
+      await transport.sendMail({
+        from: o.from,
+        ...(o.replyTo ? { replyTo: o.replyTo } : {}),
+        to: mail.to,
+        subject: mail.subject,
+        text: mail.text,
+        html: mail.html,
+        ...(mail.headers ? { headers: mail.headers } : {}),
+      });
     },
   };
 }
@@ -49,6 +80,7 @@ export function createSmtpMailer(o: { smtpUrl: string; from: string; publicUrl: 
 /** A Mailer that keeps what it would have sent (tests). */
 export class MemoryMailer implements Mailer {
   readonly sent: Mail[] = [];
+  readonly brand: EmailBrand = { companyLine: null, supportAddress: 'support@wiki.example' };
   constructor(readonly publicUrl = 'https://wiki.example') {}
   async send(mail: Mail): Promise<void> {
     this.sent.push(mail);
@@ -56,7 +88,7 @@ export class MemoryMailer implements Mailer {
   /** The link carrying a one-time token in the last email to `to` (else its first link). */
   lastLink(to: string): string | null {
     const mail = [...this.sent].reverse().find((m) => m.to === to);
-    const links = mail?.text.match(/https?:\/\/\S+/g) ?? [];
+    const links = mail?.text.match(/https?:\/\/[^\s)]+/g) ?? [];
     return links.find((l) => l.includes('/lwe_')) ?? links[0] ?? null;
   }
 }

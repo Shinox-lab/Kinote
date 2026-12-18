@@ -231,6 +231,8 @@ import {
   setPageFields,
   updateField,
 } from './routes/collections.js';
+import { devEmailRoutes } from './routes/devEmails.js';
+import type { EmailBrand } from '@kinote/shared';
 import { authRoutes, type AuthRateLimit, type SignUpModeSetting } from './routes/auth.js';
 import { PgRateLimitStore } from './rateLimitStore.js';
 import type { Mailer } from './mail.js';
@@ -273,6 +275,8 @@ export interface ApiServerOptions {
    * passwords can be reset by email; without it, neither.
    */
   mailer?: Mailer;
+  /** Serve the email preview page at /dev/emails, with this footer (main.ts: when NODE_ENV isn't production). Default off. */
+  devEmails?: { brand: EmailBrand };
   /** Per-person request limits and the daily AI allowance (DEFAULT_USAGE_LIMITS; usageLimitsOf(config) in main.ts). */
   limits?: UsageLimits;
   /** Uploads read at once in this process (MAX_CONCURRENT_UPLOADS; default 4). */
@@ -511,6 +515,9 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     signUpMode: opts.signUpMode ?? 'open',
     ...(opts.mailer ? { mailer: opts.mailer } : {}),
   });
+  if (opts.devEmails) {
+    app.register(devEmailRoutes, opts.devEmails);
+  }
   app.register(oauthRoutes, opts.publicUrl ? { publicUrl: opts.publicUrl } : {});
   // One file part per request, never buffered past the limit (the parser stops at it).
   app.register(multipart, {

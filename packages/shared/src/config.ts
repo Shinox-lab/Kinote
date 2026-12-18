@@ -119,6 +119,12 @@ export const ConfigSchema = z.object({
   MAIL_FROM: z.string().min(3).optional(),
   /** The console's public address (https://wiki.example.com), for links in emails; required with SMTP_URL. */
   PUBLIC_URL: z.string().url().optional(),
+  /** Where replies to Kinote's emails go (support@getkinote.app). Unset: replies go to MAIL_FROM. */
+  MAIL_REPLY_TO: z.string().min(3).optional(),
+  /** The email footer's company line ("Kinote by Shinox Solutions · Kuala Lumpur, Malaysia"). Unset: no line. */
+  MAIL_COMPANY_LINE: z.string().min(1).max(200).optional(),
+  /** The address the email footer gives for questions. Unset: no line. */
+  MAIL_SUPPORT_ADDRESS: z.string().min(3).optional(),
   /**
    * MCP passage search: a vector hit farther than this cosine distance from the query is dropped unless the
    * keyword branch also found it, so an off-topic question returns nothing rather than the nearest noise.
