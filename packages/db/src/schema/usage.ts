@@ -129,3 +129,20 @@ export const tenantStorage = pgTable('tenant_storage', {
     .references(() => tenants.id),
   bytes: bigint('bytes', { mode: 'number' }).notNull().default(0),
 });
+
+/** Limit emails sent: one per workspace, billing period and kind (migration 0058). The worker's sweep inserts first and sends only when the row is new. */
+export const LIMIT_NOTICE_KINDS = ['credits_nearing', 'credits_reached', 'indexing_reached', 'storage_nearing', 'storage_reached', 'seats_reached'] as const;
+export type LimitNoticeKind = (typeof LIMIT_NOTICE_KINDS)[number];
+
+export const limitNotices = pgTable(
+  'limit_notices',
+  {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    periodKey: text('period_key').notNull(),
+    kind: text('kind', { enum: LIMIT_NOTICE_KINDS }).notNull(),
+    sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.periodKey, t.kind] })]
+);

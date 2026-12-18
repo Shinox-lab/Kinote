@@ -22,10 +22,13 @@
     "apps/**/*.ts",
     "apps/**/*.tsx",
     "e2e/**/*.ts",
+    "scripts/**/*.ts",
     "playwright.config.ts"
   ],
   "exclude": [
     "dist/**",
-    "node_modules/**"
+    "node_modules/**",
+    "scripts/clips/.work/**",
+    "scripts/clips/out/**"
   ]
 }

@@ -195,6 +195,22 @@ describe('loadConfig: security settings', () => {
     expect(loadConfig({ ...base, SMTP_URL: '', MAIL_FROM: '', PUBLIC_URL: '' }).SMTP_URL).toBeUndefined();
   });
 
+  it('takes an optional Reply-To and email footer, empty meaning unset', () => {
+    const none = loadConfig({ ...base, MAIL_REPLY_TO: '', MAIL_COMPANY_LINE: '', MAIL_SUPPORT_ADDRESS: '' });
+    expect(none.MAIL_REPLY_TO).toBeUndefined();
+    expect(none.MAIL_COMPANY_LINE).toBeUndefined();
+    expect(none.MAIL_SUPPORT_ADDRESS).toBeUndefined();
+    const set = loadConfig({
+      ...base,
+      MAIL_REPLY_TO: 'support@getkinote.app',
+      MAIL_COMPANY_LINE: 'Kinote by Shinox Solutions · Kuala Lumpur, Malaysia',
+      MAIL_SUPPORT_ADDRESS: 'support@getkinote.app',
+    });
+    expect(set.MAIL_REPLY_TO).toBe('support@getkinote.app');
+    expect(set.MAIL_COMPANY_LINE).toBe('Kinote by Shinox Solutions · Kuala Lumpur, Malaysia');
+    expect(set.MAIL_SUPPORT_ADDRESS).toBe('support@getkinote.app');
+  });
+
   it('refuses a sign-up mode it does not know, and a message limit out of range', () => {
     expect(() => loadConfig({ ...base, SIGNUP_MODE: 'anyone' })).toThrow(/SIGNUP_MODE/);
     expect(() => loadConfig({ ...base, COLLAB_MAX_MESSAGE_BYTES: '1000' })).toThrow(/COLLAB_MAX_MESSAGE_BYTES/);

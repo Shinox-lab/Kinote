@@ -2,7 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { withTenantTx, exports, tenants, users, enqueueJob, NonRetryableError, type Job } from '@kinote/db';
 import { EXPORT_TTL_DAYS, type DrawingElement } from '@kinote/contracts';
 import { buildExport } from '@kinote/core';
-import { trySend, type Mailer, type ObjectStorage } from '@kinote/shared';
+import { composeMail, emails, trySend, type Mailer, type ObjectStorage } from '@kinote/shared';
 
 /** How often a running build proves it is alive. */
 export const HEARTBEAT_MS = 30_000;
@@ -192,13 +192,10 @@ async function sendReadyMail(tenantId: string, userId: string, mailer: Mailer) {
       .where(eq(users.id, userId))
   );
   if (!who) return;
+  const url = `${mailer.publicUrl}/w/${encodeURIComponent(who.slug)}/admin/workspace`;
   await trySend(
     mailer,
-    {
-      to: who.email,
-      subject: 'Your Kinote export is ready',
-      text: `Your export of ${who.workspace} is ready. Download it from workspace settings within ${EXPORT_TTL_DAYS} days: ${mailer.publicUrl}/w/${encodeURIComponent(who.slug)}/admin/workspace`,
-    },
+    composeMail(mailer, who.email, emails.exportReady({ workspaceName: who.workspace, email: who.email, url, days: EXPORT_TTL_DAYS })),
     log
   );
 }

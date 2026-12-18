@@ -77,7 +77,7 @@ async function seed() {
   const pageIds: Array<{ id: string; spaceId: string }> = [];
   const paragraph = 'The quick brown fox jumps over the lazy dog. '.repeat(12);
   for (let i = 0; i < PAGES; i += 100) {
-    const batch = [];
+    const batch: Array<{ id: string; spaceId: string; parentId: string | null; state: Buffer }> = [];
     for (let j = i; j < Math.min(i + 100, PAGES); j++) {
       const spaceId = spaceIds[j % SPACES]!;
       const siblings = pageIds.filter((p) => p.spaceId === spaceId);

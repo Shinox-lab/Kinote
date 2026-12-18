@@ -56,10 +56,10 @@ describe('export jobs', () => {
     const { bytes } = await w.storage.get(w.tenant.id, row.objectKey!);
     expect(bytes.byteLength).toBe(row.sizeBytes);
     expect(w.mailer.sent).toHaveLength(1);
-    expect(w.mailer.sent[0]).toMatchObject({ to: ADMIN_EMAIL, subject: 'Your Kinote export is ready' });
-    expect(w.mailer.sent[0]!.text).toBe(
-      'Your export of Acme Co is ready. Download it from workspace settings within 7 days: https://wiki.example/w/acme-co/admin/workspace'
-    );
+    const mail = w.mailer.sent[0]!;
+    expect(mail).toMatchObject({ to: ADMIN_EMAIL, kind: 'account', subject: 'Your export of Acme Co is ready' });
+    for (const part of [mail.text, mail.html]) expect(part).toContain('https://wiki.example/w/acme-co/admin/workspace');
+    expect(mail.text).toContain('7 days');
     expect(await w.job('export.expire')).toMatchObject({ status: 'queued', runAt: row.expiresAt });
   });
 

@@ -33,6 +33,9 @@ describe('invitation emails', () => {
     expect(mail!.subject).toBe("You're invited to a Kinote workspace");
     expect(mail!.text).toContain('owner-acme invited you to join the workspace "Acme Research" on Kinote as a member.');
     expect(mail!.text).toContain(`https://wiki.example/accept-invite/${encodeURIComponent(body.acceptToken)}`);
+    expect(mail!.kind).toBe('account');
+    expect(mail!.html).toContain(`href="https://wiki.example/accept-invite/${encodeURIComponent(body.acceptToken)}"`);
+    expect(mail!.html).toContain('Acme Research');
 
     // The emailed link signs the invitee up into the workspace.
     const token = decodeURIComponent(mailer.lastLink('new@example.test')!.split('/').at(-1)!);
@@ -92,6 +95,7 @@ describe('invitation emails', () => {
   test('a mail server failure is answered with emailed: false, not an error', async () => {
     const failing: Mailer = {
       publicUrl: 'https://wiki.example',
+      brand: { companyLine: null, supportAddress: null },
       async send(_mail: Mail) {
         throw new Error('smtp down');
       },
@@ -107,6 +111,8 @@ describe('invitation emails', () => {
     const { tenant, headers } = await workspace('two-lines');
     await withTenantTx(tenant.id, (tx) => tx.update(tenants).set({ name: 'Two\n\nLines' }).where(eq(tenants.id, tenant.id)));
     await invite(buildTestApp({ mailer }), headers, { email: 'e@example.test', role: 'member', send_email: true });
-    expect(mailer.sent[0]!.text.split('\n')[0]).toContain('the workspace "Two Lines" on Kinote as a member.');
+    const { text, html } = mailer.sent[0]!;
+    expect(text.split('\n').some((l) => l.includes('the workspace "Two Lines" on Kinote as a member.'))).toBe(true);
+    expect(html).toContain('Join Two Lines on Kinote');
   });
 });

@@ -3,6 +3,7 @@ import { createExtractor, EMBEDDING_DIMENSIONS, modelFactoriesFrom, ModelProvide
 import { HttpCollabClient, createObjectStorage, createSmtpMailer, loadConfig, routerProviderProblem } from '@kinote/shared';
 import { renderDrawingSvg } from './export/drawingSvg.js';
 import { runWorkerLoop } from './runner.js';
+import { LIMIT_SWEEP_INTERVAL_MS, runLimitNotices, scheduleLimitNotices } from './limitNotices.js';
 
 const POLL_INTERVAL_MS = 1000;
 
@@ -27,15 +28,32 @@ async function main(): Promise<void> {
   const storage = createObjectStorage(config);
   await storage.ensureBucket();
   const extractor = createExtractor(config);
-  // The export-ready email; without SMTP_URL exports still finish, unannounced.
-  const mailer = config.SMTP_URL
-    ? createSmtpMailer({ smtpUrl: config.SMTP_URL, from: config.MAIL_FROM!, publicUrl: config.PUBLIC_URL! })
-    : undefined;
 
   const controller = new AbortController();
   const stop = () => controller.abort();
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
+
+  // Limit emails and the export-ready email: the same SMTP settings as the api. Without SMTP_URL, none
+  // (exports still finish, unannounced).
+  const mailer = config.SMTP_URL
+    ? createSmtpMailer({
+        smtpUrl: config.SMTP_URL,
+        from: config.MAIL_FROM!,
+        publicUrl: config.PUBLIC_URL!,
+        ...(config.MAIL_REPLY_TO ? { replyTo: config.MAIL_REPLY_TO } : {}),
+        brand: { companyLine: config.MAIL_COMPANY_LINE ?? null, supportAddress: config.MAIL_SUPPORT_ADDRESS ?? null },
+      })
+    : null;
+  const sweepLog = { error: (obj: object, msg: string) => console.error(`[worker] ${msg}`, obj) };
+  const limitSweep = mailer
+    ? scheduleLimitNotices({
+        intervalMs: LIMIT_SWEEP_INTERVAL_MS,
+        signal: controller.signal,
+        run: () => runLimitNotices({ mailer, now: new Date(), log: sweepLog }),
+        log: sweepLog,
+      })
+    : Promise.resolve();
 
   console.log(`[worker] started (router: ${config.ROUTER_PROVIDER} ${modelCache.current().routerModel ?? ''})`.trimEnd());
   try {
@@ -49,12 +67,14 @@ async function main(): Promise<void> {
       placementModel: models.routing(),
       collab: new HttpCollabClient(config.COLLAB_INTERNAL_URL, config.INTERNAL_SECRET),
       renderDrawingSvg,
-      mailer,
+      ...(mailer ? { mailer } : {}),
       aiDailyLimit: config.TENANT_DAILY_AI_ACTIONS,
       creditRates: () => modelCache.current().creditRates,
       models,
     });
   } finally {
+    controller.abort();
+    await limitSweep;
     stopModelRefresh();
     await closeDb();
   }

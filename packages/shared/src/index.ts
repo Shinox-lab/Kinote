@@ -37,4 +37,4 @@ export { HttpCollabClient, COLLAB_CALL_TIMEOUT_MS, type CollabClient } from './c
 export { wikiSchema, createServerEditor, pageLinksOf, mentionsOf, groupMentionsOf, restorePageLinks } from './editorSchema.js';
 export { drawingBlockIds, liveElements } from './drawings.js';
 export { parseCreditRates, millicreditsFor, scaleMillicredits, type CreditRate, type CreditRates } from './creditRates.js';
-export * from './mail.js';
+export * from './email/index.js';

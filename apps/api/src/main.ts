@@ -13,8 +13,15 @@ async function main(): Promise<void> {
   const storage = createObjectStorage(config);
   await storage.ensureBucket();
 
+  const brand = { companyLine: config.MAIL_COMPANY_LINE ?? null, supportAddress: config.MAIL_SUPPORT_ADDRESS ?? null };
   const mailer = config.SMTP_URL
-    ? createSmtpMailer({ smtpUrl: config.SMTP_URL, from: config.MAIL_FROM!, publicUrl: config.PUBLIC_URL! })
+    ? createSmtpMailer({
+        smtpUrl: config.SMTP_URL,
+        from: config.MAIL_FROM!,
+        publicUrl: config.PUBLIC_URL!,
+        ...(config.MAIL_REPLY_TO ? { replyTo: config.MAIL_REPLY_TO } : {}),
+        brand,
+      })
     : undefined;
   if (!mailer && config.SIGNUP_MODE === 'open') {
     console.warn('api: SIGNUP_MODE=open without SMTP_URL: anyone can sign up with any email address, unverified');
@@ -26,6 +33,8 @@ async function main(): Promise<void> {
   const stopModelRefresh = modelCache.start();
   const models = new ModelProviders(modelCache, modelFactoriesFrom(config));
   const app = buildApiServer({
+    // The email preview page, only outside production.
+    ...(process.env.NODE_ENV !== 'production' ? { devEmails: { brand } } : {}),
     storage,
     models,
     billingUrl: config.BILLING_URL,
