@@ -623,7 +623,7 @@ export const SuggestionSummarySchema = z.object({
   blockedBy: z.enum(['removal', 'protection', 'conflict', 'no_edit_access']),
   /** What a conflicting citation's source is called, when `blockedBy` is `conflict`. */
   conflictWith: z.string().nullable(),
-  status: z.enum(['open', 'accepted', 'declined', 'stale']),
+  status: z.enum(['open', 'accepted', 'declined', 'stale', 'withdrawn']),
   captureId: z.string().uuid().nullable(),
   /** Who proposed it directly (an agent's kinote_edit); null for a capture's suggestions. */
   proposedBy: z.object({ type: z.enum(['user', 'agent']), id: z.string().uuid(), name: z.string() }).nullable(),
