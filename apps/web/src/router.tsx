@@ -279,7 +279,7 @@ const sourcesRoute = createRoute({
 const agentsRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: 'agents',
-  component: lazyRouteComponent(() => import('./routes/admin/agents.js'), 'AgentsPage'),
+  component: lazyRouteComponent(() => import('./routes/admin/agents/AgentsPage.js'), 'AgentsPage'),
 });
 
 const routeTree = rootRoute.addChildren([

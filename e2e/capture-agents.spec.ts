@@ -35,15 +35,16 @@ test("an agent's capture shows on its owner's Capture page; the agent switches s
   await page.goto(`/w/${world.slug}/admin/agents`);
   await page.getByRole('button', { name: /^Docs bot/ }).click();
   const panel = page.getByRole('region', { name: 'Agent Docs bot' });
-  const review = panel.getByLabel('Always review its changes');
-  await expect(review).toBeChecked();
-  await review.uncheck();
+  // An agent made on the Agents page follows each space's own review setting until Always review is turned on.
+  const review = panel.getByLabel("Always review this agent's changes");
+  await expect(review).not.toBeChecked();
+  await review.check();
   await expect
     .poll(async () => (await call<Array<{ id: string; alwaysReview: boolean }>>(request, '/agents', as)).find((a) => a.id === agent.id)?.alwaysReview)
-    .toBe(false);
+    .toBe(true);
   await page.reload();
   await page.getByRole('button', { name: /^Docs bot/ }).click();
-  await expect(page.getByRole('region', { name: 'Agent Docs bot' }).getByLabel('Always review its changes')).not.toBeChecked();
+  await expect(page.getByRole('region', { name: 'Agent Docs bot' }).getByLabel("Always review this agent's changes")).toBeChecked();
 
   await page.getByLabel('Agents may answer routing questions').check();
   await expect.poll(async () => (await call<{ agentsMayAnswer: boolean }>(request, '/agents/settings', as)).agentsMayAnswer).toBe(true);

@@ -26,7 +26,10 @@ export function fileMeta(item: Pick<ReviewItem, 'file'>): string | null {
   return item.file ? `${mimeLabel(item.file.mimeType)} · ${formatBytes(item.file.sizeBytes)}` : null;
 }
 
-/** The Reviews screen's phone detail param: `?review=<version id>`. */
-export function parseReviewSearch(search: Record<string, unknown>): { review?: string } {
-  return typeof search.review === 'string' && search.review !== '' ? { review: search.review } : {};
+/** The Reviews screen's params: `?review=<version id>` (phone detail) and `?agent=<agent id>` (only that agent's items). */
+export function parseReviewSearch(search: Record<string, unknown>): { review?: string; agent?: string } {
+  return {
+    ...(typeof search.review === 'string' && search.review !== '' ? { review: search.review } : {}),
+    ...(typeof search.agent === 'string' && search.agent !== '' ? { agent: search.agent } : {}),
+  };
 }

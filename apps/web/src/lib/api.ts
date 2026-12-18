@@ -62,6 +62,7 @@ import {
   AgentListSchema,
   AgentSettingsSchema,
   StopAgentResponseSchema,
+  StopPreviewSchema,
   AgentSchema,
   AgentTokenSchema,
   IssueAgentTokenResponseSchema,
@@ -475,6 +476,7 @@ export const api = {
   // Agents (admin)
   listAgents: () => request('/api/v1/agents', AgentListSchema),
   stopAgent: (id: string, since: string) => request(`/api/v1/agents/${e(id)}/stop`, StopAgentResponseSchema, send('POST', { since })),
+  stopPreview: (id: string, since: string) => request(`/api/v1/agents/${e(id)}/stop-preview?since=${e(since)}`, StopPreviewSchema),
   agentSettings: () => request('/api/v1/agents/settings', AgentSettingsSchema),
   updateAgentSettings: (body: { agents_may_answer: boolean }) =>
     request('/api/v1/agents/settings', AgentSettingsSchema, send('PATCH', body)),
