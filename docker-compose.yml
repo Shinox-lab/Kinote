@@ -47,6 +47,9 @@ x-app-env: &app-env
   SMTP_URL: ${SMTP_URL:-}
   MAIL_FROM: ${MAIL_FROM:-}
   PUBLIC_URL: ${PUBLIC_URL:-}
+  MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
+  MAIL_COMPANY_LINE: ${MAIL_COMPANY_LINE:-}
+  MAIL_SUPPORT_ADDRESS: ${MAIL_SUPPORT_ADDRESS:-}
   TENANT_DAILY_AI_ACTIONS: ${TENANT_DAILY_AI_ACTIONS:-2000}
   # Plans and usage (docs/operations.md): all optional; empty means unset. A file-path
   # MODEL_CREDIT_RATES must be mounted into every service (they all check it at startup);

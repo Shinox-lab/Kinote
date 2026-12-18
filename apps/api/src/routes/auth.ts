@@ -23,7 +23,9 @@ import {
 import { assertPasswordAllowed, getDummyHash, hashPassword, isUsableHash, verifyPassword } from '../auth/password.js';
 import { createSession, revokeAllSessions, revokeSession } from '../auth/sessions.js';
 import { consumeEmailToken, createEmailToken, peekEmailToken } from '../auth/emailTokens.js';
-import { trySend, type Mail, type Mailer } from '../mail.js';
+import { composeMail, trySend, type Mail, type Mailer } from '../mail.js';
+import { emails } from '@kinote/shared';
+import { mailPasswordChanged, mailWelcome } from '../accountMail.js';
 import { assertSignInAllowed, recordFailedSignIn, recordSuccessfulSignIn } from '../auth/signInThrottle.js';
 import type { AuthSession } from '../auth/actor.js';
 import { parseReply } from '../reply.js';
@@ -123,14 +125,15 @@ export async function authRoutes(
         // account is unverified (no invitations) until its link is opened.
         const [existing] = await getDb().select({ id: users.id }).from(users).where(eq(users.email, email));
         if (existing) {
-          await sendMail(req, mailer, {
-            to: email,
-            subject: 'Someone tried to create a Kinote account with your email',
-            text:
-              `Someone, maybe you, tried to create a Kinote account with ${email}, which already has one.\n\n` +
-              `Sign in at ${mailer.publicUrl}/sign-in, or set a new password at ${mailer.publicUrl}/forgot-password.\n\n` +
-              `If it wasn't you, you can ignore this email.`,
-          });
+          await sendMail(
+            req,
+            mailer,
+            composeMail(
+              mailer,
+              email,
+              emails.accountExists({ email, signInUrl: `${mailer.publicUrl}/sign-in`, resetUrl: `${mailer.publicUrl}/forgot-password` })
+            )
+          );
         } else {
           const [user] = await getDb().insert(users).values({ email, name: parsed.name, passwordHash }).returning();
           await sendVerification(req, mailer, user!);
@@ -206,6 +209,8 @@ export async function authRoutes(
       .returning();
     if (!user) throw new AppError('link_invalid');
     await recordSuccessfulSignIn(user.email);
+    // Welcome once: the first time the address is confirmed.
+    if (mailer && !owner.emailVerifiedAt) await mailWelcome(mailer, user, req.log);
     return reply.send(await authResponse(toAuthUser(user)));
   });
 
@@ -236,14 +241,11 @@ export async function authRoutes(
       const { allowed } = await hitLimit(`reset-request:${email}`, 3, 60 * 60 * 1000);
       if (user && isUsableHash(user.passwordHash) && allowed) {
         const token = await createEmailToken(user.id, 'reset');
-        await sendMail(req, mailer, {
-          to: user.email,
-          subject: 'Set a new Kinote password',
-          text:
-            `Open this link within an hour to set a new password for ${user.email}:\n\n` +
-            `${mailer.publicUrl}/reset-password/${token}\n\n` +
-            `Setting it signs you out everywhere else. If you didn't ask for this, you can ignore this email.`,
-        });
+        await sendMail(
+          req,
+          mailer,
+          composeMail(mailer, user.email, emails.passwordReset({ email: user.email, url: `${mailer.publicUrl}/reset-password/${token}` }))
+        );
       }
     }
     return reply.status(202).send();
@@ -274,6 +276,8 @@ export async function authRoutes(
     if (!user) throw new AppError('link_invalid');
     await revokeAllSessions(userId);
     await recordSuccessfulSignIn(user.email);
+    // A reset changed a password; a new instance's setup link set the first one, which needs no warning.
+    if (mailer && purpose === 'reset') await mailPasswordChanged(mailer, user.email, req.log);
     return reply.send(await authResponse(toAuthUser(user)));
   });
 
@@ -291,6 +295,7 @@ export async function authRoutes(
       .set({ passwordHash: await hashPassword(parsed.new_password) })
       .where(eq(users.id, user.id));
     await revokeAllSessions(user.id, { except: session.token });
+    if (mailer) await mailPasswordChanged(mailer, user.email, req.log);
     return reply.status(204).send();
   });
 
@@ -325,13 +330,13 @@ async function sendMail(req: FastifyRequest, mailer: Mailer, mail: Mail): Promis
 
 async function sendVerification(req: FastifyRequest, mailer: Mailer, user: { id: string; email: string }): Promise<void> {
   const token = await createEmailToken(user.id, 'verify');
-  await sendMail(req, mailer, {
-    to: user.email,
-    subject: 'Confirm your email for Kinote',
-    text:
-      `Open this link within a day to confirm ${user.email} and sign in to Kinote with the password you chose:\n\n` +
-      `${mailer.publicUrl}/verify-email/${token}\n\n` +
-      `If you didn't create an account, someone else may have used your address. You can ignore this email, ` +
-      `or take the account over by setting your own password at ${mailer.publicUrl}/forgot-password.`,
-  });
+  await sendMail(
+    req,
+    mailer,
+    composeMail(
+      mailer,
+      user.email,
+      emails.verifyEmail({ email: user.email, url: `${mailer.publicUrl}/verify-email/${token}`, forgotUrl: `${mailer.publicUrl}/forgot-password` })
+    )
+  );
 }
