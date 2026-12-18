@@ -144,8 +144,9 @@ Replaces the workspace's limits and sets its plan label. Idempotent. Answers the
 ```
 
 `plan` (1–40 characters) is a display label. `seats`, `storageBytes`, `creditsPerMonth` and `indexCreditsPerMonth` are
-required: an integer ≥ 0, or `null` for unlimited. `gracePercent` (0–100, default 10) and `periodAnchorDay` (1–28,
-default 1) are optional.
+required: an integer ≥ 0, or `null` for unlimited. `gracePercent` (0–100, default 10) and `periodAnchorDay` (1–31,
+default 1) are optional. A period starts on that day at 00:00 UTC; in a month without it, on the month's last day
+(day 31: 31 Jan, 28 Feb, 31 Mar).
 
 Optional, with feature `model_settings`: `askModel` (1–200 characters, or `null`: the deployment's model) is the model
 Ask answers this workspace with; `creditMultiplier` (0–10, default 1) multiplies every charge. Like the other fields
@@ -212,7 +213,7 @@ Limits every new workspace starts with, until the control plane sets its own. Fe
 ```
 
 The limit fields work as in `PUT /tenants/:id/limits` (`null` is unlimited; `gracePercent` defaults to 10; no
-`periodAnchorDay`: a new workspace's periods start on the day it was created, at most the 28th). `maxFreePerOwner`
+`periodAnchorDay`: a new workspace's periods start on the day it was created, 1–31, on the last day in shorter months). `maxFreePerOwner`
 (`null`: no cap) is how many live workspaces on `plan` one person may own: creating another answers
 `409 free_workspace_limit`; workspaces on other plans do not count. `askModel` and `creditMultiplier` are optional,
 as in the limits, and copied to each new workspace. `PUT` with `null` removes the defaults, and new
