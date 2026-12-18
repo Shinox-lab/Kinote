@@ -483,7 +483,30 @@ plan (more answers `free_workspace_limit`, with the Upgrade link). Nothing is se
 `TENANT_DAILY_AI_ACTIONS` stays as a safety net against runaway loops. It is
 not billing: plan limits are credits, set per workspace.
 
-## End-to-end specs
+## Emails
+
+Every email is one template (`packages/shared/src/email/render.ts`) with an HTML and a plain-text part; the
+wording of all of them is in `packages/shared/src/email/en.ts`. Outside production the api serves every email with
+sample data at `/dev/emails` (`?format=text` for the text part). With no `SMTP_URL`, none are sent.
+
+Settings (api and worker): `SMTP_URL`, `MAIL_FROM` (`Kinote <hello@getkinote.app>`), `PUBLIC_URL` (links), and,
+optional, `MAIL_REPLY_TO` (`support@getkinote.app`), `MAIL_COMPANY_LINE` (the footer's company line) and
+`MAIL_SUPPORT_ADDRESS` (the footer's "write to"). Until getkinote.app mail is set up, use `hello@shinox.com.my`
+for both addresses. A failed send is logged and never fails the request that caused it.
+
+| Email | To | When | Sent by |
+|---|---|---|---|
+| Confirm your email | the new account | sign-up with email on (link works for a day) | api |
+| Someone tried to create an account | the existing account | sign-up with a taken address | api |
+| Set a new password | the account | "Forgot your password?" (link works for an hour) | api |
+| Invitation | the invitee | an invitation with "send email" (20 an hour per workspace) | api |
+| Welcome | the person | the first time their address is confirmed | api |
+| Password changed | the person | change password, or a reset link used (not a new instance's setup link) | api |
+| New connection | the person who added it | an agent token issued, a source added, an app signed in with OAuth | api |
+| Workspace deleted | every member, owners included | an owner deletes the workspace | api |
+| Close to a limit / limit reached | owners and admins | the worker's sweep, every 10 minutes: credits over / exhausted, indexing paused (not for billing suspension), storage at 80% / full, every seat taken. Once per workspace, billing period and kind (`limit_notices`). | worker |
+
+
 
 `playwright.config.ts` runs the specs in `e2e/` (Chromium; install it once with
 `pnpm exec playwright install chromium`). Two ways to run them:

@@ -272,8 +272,16 @@ describe('control-plane API', () => {
   test('bad bodies are 400', async () => {
     const w = await world('bad-co');
     expect((await putLimits(w.tenant.id, { ...limitsBody, seats: -1 })).statusCode).toBe(400);
-    expect((await putLimits(w.tenant.id, { ...limitsBody, periodAnchorDay: 29 })).statusCode).toBe(400);
+    expect((await putLimits(w.tenant.id, { ...limitsBody, periodAnchorDay: 32 })).statusCode).toBe(400);
     expect((await topup(w.tenant.id, 0, 'k')).statusCode).toBe(400);
+  });
+
+  test('period day 31 is accepted and read back', async () => {
+    const w = await world('day-31');
+    const res = await putLimits(w.tenant.id, { ...limitsBody, periodAnchorDay: 31 });
+    expect(res.statusCode).toBeLessThan(300);
+    const detail = InternalTenantDetailSchema.parse((await get(`/internal/v1/tenants/${w.tenant.id}`)).json());
+    expect(detail.limits?.periodAnchorDay).toBe(31);
   });
 
   test('every response parses with its schema; usage pages like tenants and matches the detail', async () => {

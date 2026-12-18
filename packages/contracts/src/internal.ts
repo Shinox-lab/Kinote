@@ -37,7 +37,7 @@ export const LimitsInputSchema = z
     creditsPerMonth: limitNumber,
     indexCreditsPerMonth: limitNumber,
     gracePercent: z.number().int().min(0).max(100).optional(),
-    periodAnchorDay: z.number().int().min(1).max(28).optional(),
+    periodAnchorDay: z.number().int().min(1).max(31).optional(),
     askModel: askModelField,
     creditMultiplier: creditMultiplierField,
   })

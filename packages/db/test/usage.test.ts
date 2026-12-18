@@ -46,6 +46,17 @@ describe('periodOf', () => {
     expect(dec.end.toISOString()).toBe('2027-01-28T00:00:00.000Z');
     expect(periodOf(1, new Date('2026-12-15T00:00:00Z')).end.toISOString()).toBe('2027-01-01T00:00:00.000Z');
   });
+
+  it('clamps days 29–31 to short months', () => {
+    expect(periodOf(31, new Date('2027-02-10T00:00:00Z')).key).toBe('2027-01-31');
+    const feb = periodOf(31, new Date('2027-02-28T05:00:00Z'));
+    expect(feb.key).toBe('2027-02-28');
+    expect(feb.end.toISOString()).toBe('2027-03-31T00:00:00.000Z');
+    expect(periodOf(31, new Date('2027-03-30T00:00:00Z')).key).toBe('2027-02-28');
+    expect(periodOf(31, new Date('2027-04-30T00:00:00Z')).key).toBe('2027-04-30');
+    expect(periodOf(29, new Date('2028-02-29T00:00:00Z')).key).toBe('2028-02-29');
+    expect(periodOf(30, new Date('2027-03-01T00:00:00Z')).key).toBe('2027-02-28');
+  });
 });
 
 describe('usage ledger', () => {

@@ -1,4 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Mailer } from '../mail.js';
+import { mailNewConnection } from '../accountMail.js';
 import { and, eq, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -302,7 +304,7 @@ async function workspacesOf(userId: string) {
  * /oauth/authorize, since sessions live in the browser; it asks GET /api/v1/oauth/authorize what to show and
  * POSTs the member's answer. Must be registered after @fastify/rate-limit.
  */
-export async function oauthRoutes(app: FastifyInstance, opts: { publicUrl?: string }): Promise<void> {
+export async function oauthRoutes(app: FastifyInstance, opts: { publicUrl?: string; mailer?: Mailer }): Promise<void> {
   const baseOf = (req: FastifyRequest) => oauthBase(req, opts.publicUrl);
 
   // Token and revocation requests are form-encoded (RFC 6749); only in this plugin.
@@ -473,6 +475,7 @@ export async function oauthRoutes(app: FastifyInstance, opts: { publicUrl?: stri
         expiresAt: new Date(Date.now() + CODE_TTL_MS),
       });
     });
+    if (opts.mailer) await mailNewConnection(opts.mailer, actor, { kind: 'app', clientName: check.client.name }, req.log);
     const to = redirectWith(check.redirectUri, { code: code.token, state: check.state, iss: base });
     return reply.header('cache-control', 'no-store').send(parseReply(OAuthDecisionResponseSchema, { to }));
   });
