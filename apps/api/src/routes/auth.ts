@@ -23,7 +23,7 @@ import {
 import { assertPasswordAllowed, getDummyHash, hashPassword, isUsableHash, verifyPassword } from '../auth/password.js';
 import { createSession, revokeAllSessions, revokeSession } from '../auth/sessions.js';
 import { consumeEmailToken, createEmailToken, peekEmailToken } from '../auth/emailTokens.js';
-import { trySend, type Mail, type Mailer } from '../mail.js';
+import { trySend, type Mail, type Mailer } from '@kinote/shared';
 import { assertSignInAllowed, recordFailedSignIn, recordSuccessfulSignIn } from '../auth/signInThrottle.js';
 import type { AuthSession } from '../auth/actor.js';
 import { parseReply } from '../reply.js';

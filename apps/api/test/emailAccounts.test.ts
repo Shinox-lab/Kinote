@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { getDb, users } from '@kinote/db';
 import { AuthResponseSchema } from '@kinote/contracts';
-import { MemoryMailer } from '../src/mail.js';
+import { MemoryMailer } from '@kinote/shared';
 import { resetPasswordLink } from '../src/cli/resetPassword.js';
 import { TEST_PASSWORD, asUser, bootstrapTenant, buildTestApp, signUp as signUpOpen, useTestDb } from './support/testkit.js';
 

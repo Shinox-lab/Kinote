@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { getDb, hitLimit, tenants, users, withTenantTx } from '@kinote/db';
 import type { InviteMemberResponse } from '@kinote/contracts';
 import type { Actor } from '@kinote/core';
-import { trySend, type Mailer } from './mail.js';
+import { trySend, type Mailer } from '@kinote/shared';
 
 /**
  * Invitation emails one workspace can send an hour. Anyone may create a

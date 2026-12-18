@@ -233,7 +233,7 @@ import {
 } from './routes/collections.js';
 import { authRoutes, type AuthRateLimit, type SignUpModeSetting } from './routes/auth.js';
 import { PgRateLimitStore } from './rateLimitStore.js';
-import type { Mailer } from './mail.js';
+import type { Mailer } from '@kinote/shared';
 import { aiActionsLeftOrUnknown, assertNotSuspended, chargeAi, refuseWhenSuspended, requestLimit, requireCredits, uploadSlots } from './usageLimits.js';
 import { demoSeedRunning, demoSeedStatus, startDemoSeed } from './routes/demoSeed.js';
 import {
