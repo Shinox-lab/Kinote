@@ -34,7 +34,7 @@ describe('collectWorkspace', () => {
     expect(pathOf(w.acme)).toBe('Eng/Customers/Acme Ltd.md');
     const customers = plan.docs.find((d) => d.id === w.customers)!;
     expect(customers.isCollection).toBe(true);
-    expect(plan.collections.get(w.customers)!.map((f) => f.name)).toEqual(['Stage', 'Seats']);
+    expect(plan.collections.get(w.customers)!.map((f) => f.name)).toEqual(['Stage', 'Seats', 'Account']);
     const file = plan.docs.find((d) => d.id === w.png)!;
     expect(file.file).toMatchObject({ mimeType: 'image/png', fileName: 'shot.png' });
     expect(plan.workspace).toMatchObject({ name: 'Acme Co', slug: 'acme-co' });

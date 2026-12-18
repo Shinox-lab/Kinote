@@ -25,6 +25,9 @@ export type ExportView = z.infer<typeof ExportSchema>;
 
 export const ExportListSchema = z.object({ exports: z.array(ExportSchema) });
 
+/** A short-lived signed link to a ready export's zip (the admin who started it). */
+export const ExportLinkSchema = z.object({ url: z.string(), expires_at: z.string() });
+
 /**
  * `manifest.json` at the top of an export zip: every space and document with
  * its path in the zip, the collections' fields, and what was left out. Kinote's

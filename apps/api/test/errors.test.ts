@@ -264,6 +264,7 @@ describe('error model', () => {
       link_invalid: 404,
       export_expired: 410,
       export_not_ready: 409,
+      export_not_yours: 403,
       embedding_unavailable: 503,
       search_unavailable: 503,
       llm_unavailable: 503,

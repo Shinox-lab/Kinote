@@ -248,7 +248,7 @@ import {
 } from './auth/actor.js';
 import { registerErrorHandler } from './errors.js';
 import { parseReply } from './reply.js';
-import { startExport, listExports, downloadExport } from './routes/exports.js';
+import { startExport, listExports, downloadExport, createExportLink, downloadExportByToken } from './routes/exports.js';
 import { ExportSchema, ExportListSchema } from '@kinote/contracts';
 import { invalidateTreeCache } from './treeCache.js';
 
@@ -678,6 +678,14 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   );
   app.get('/api/v1/exports/:id/download', async (req, reply) => {
     const { stream, headers } = await downloadExport(actorOf(req), String((req.params as any).id), fileDeps().storage);
+    return reply.headers(headers).send(stream);
+  });
+  app.post('/api/v1/exports/:id/link', { config: { whenSuspended: 'allow' } }, async (req, reply) =>
+    reply.send(await createExportLink(actorOf(req), String((req.params as any).id), getCollabTokenSecret()))
+  );
+  // The signed link is the credential: the console navigates to it so the browser streams the zip to disk.
+  app.get('/api/v1/export-files/:token', { config: { auth: 'public', whenSuspended: 'allow' } }, async (req, reply) => {
+    const { stream, headers } = await downloadExportByToken(String((req.params as any).token), getCollabTokenSecret(), fileDeps().storage);
     return reply.headers(headers).send(stream);
   });
 

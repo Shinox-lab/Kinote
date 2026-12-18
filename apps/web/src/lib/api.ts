@@ -120,6 +120,7 @@ import {
   type OAuthDecision,
   ExportSchema,
   ExportListSchema,
+  ExportLinkSchema,
 } from '@kinote/contracts';
 import { z } from 'zod';
 import { loadSession } from './session.js';
@@ -182,6 +183,11 @@ export function isUnauthenticated(err: unknown): boolean {
 }
 
 let apiBase = '';
+
+/** `path` on the API's origin (for links the browser opens itself). */
+export function apiUrl(path: string): string {
+  return `${apiBase}${path}`;
+}
 
 /** Where the API lives; the default is the page's own origin. */
 export function setApiBase(base: string): void {
@@ -334,8 +340,8 @@ export const api = {
   /** Starts a whole-workspace export, or returns the one already queued or running. */
   startExport: () => request('/api/v1/exports', ExportSchema, send('POST')),
   listExports: () => request('/api/v1/exports', ExportListSchema).then((r) => r.exports),
-  /** A ready export's zip, fetched with the session (a link would need the token in the address). */
-  exportFile: (id: string) => fetchBytes(`/api/v1/exports/${e(id)}/download`),
+  /** A signed link to a ready export's zip: navigate to it, and the browser streams the zip to disk. */
+  exportLink: (id: string) => request(`/api/v1/exports/${e(id)}/link`, ExportLinkSchema, send('POST')),
   removeMember: (userId: string) => request(`/api/v1/members/${e(userId)}`, NO_CONTENT, del),
   listGroups: () => request('/api/v1/groups', GroupListSchema),
   groupMembers: (groupId: string) => request(`/api/v1/groups/${e(groupId)}/members`, GroupMemberListSchema),

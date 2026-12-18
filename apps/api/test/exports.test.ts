@@ -96,6 +96,44 @@ describe('workspace export routes', () => {
     expect(audit.map((a) => a.subjectId)).toEqual([id]);
   });
 
+  test("only the admin who started an export can download it", async () => {
+    const w = await world();
+    const admin = await signUpMember(app, w.tenant.id, 'admin');
+    const id = (await w.req('POST', '/api/v1/exports')).json().id as string;
+    await build(w.tenant.id);
+    const other = await w.req('GET', `/api/v1/exports/${id}/download`, admin.headers);
+    expect(other.statusCode).toBe(403);
+    expect(other.json().error).toBe('export_not_yours');
+    expect((await w.req('POST', `/api/v1/exports/${id}/link`, admin.headers)).json().error).toBe('export_not_yours');
+    // They still see it in the list, with who started it.
+    const list = ExportListSchema.parse((await w.req('GET', '/api/v1/exports', admin.headers)).json());
+    expect(list.exports[0]).toMatchObject({ id, requested_by: { id: w.owner.userId } });
+  });
+
+  test('a signed link downloads the zip without the bearer header', async () => {
+    const w = await world();
+    const id = (await w.req('POST', '/api/v1/exports')).json().id as string;
+    expect((await w.req('POST', `/api/v1/exports/${id}/link`)).json().error).toBe('export_not_ready');
+    await build(w.tenant.id);
+    const link = await w.req('POST', `/api/v1/exports/${id}/link`);
+    expect(link.statusCode, link.body).toBe(200);
+    const { url, expires_at } = link.json() as { url: string; expires_at: string };
+    expect(url).toMatch(/^\/api\/v1\/export-files\/[\w-]+\.[\w-]+$/);
+    expect(new Date(expires_at).getTime()).toBeGreaterThan(Date.now());
+    const res = await app.inject({ method: 'GET', url });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('application/zip');
+    expect(res.rawPayload.subarray(0, 2).toString('latin1')).toBe('PK');
+    // A forged or altered token is 404.
+    expect((await app.inject({ method: 'GET', url: url.slice(0, -2) + 'xx' })).statusCode).toBe(404);
+    // Demoted since the link was made: refused.
+    const { memberships } = await import('@kinote/db');
+    await withTenantTx(w.tenant.id, (tx) => tx.update(memberships).set({ role: 'member' }).where(eq(memberships.userId, w.owner.userId)));
+    const { invalidateActor } = await import('../src/auth/actor.js');
+    invalidateActor(w.tenant.id, w.owner.userId); // as the role-change route does
+    expect((await app.inject({ method: 'GET', url })).statusCode).toBe(403);
+  });
+
   test('expired export: list says expired, download 410', async () => {
     const w = await world();
     const id = (await w.req('POST', '/api/v1/exports')).json().id as string;

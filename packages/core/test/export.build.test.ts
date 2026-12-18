@@ -114,8 +114,8 @@ describe('buildExport', () => {
   test('collection csv has a header and two rows', async () => {
     const { file } = await run();
     const csv = file('Eng/Customers.csv')!.toString('utf8').trimEnd().split('\r\n');
-    expect(csv[0]).toBe('Title,Path,Stage,Seats');
-    expect(csv.slice(1).sort()).toEqual(['Acme Ltd,Eng/Customers/Acme Ltd.md,Signed,12', 'Globex,Eng/Customers/Globex.md,Lead,']);
+    expect(csv[0]).toBe('Title,Path,Stage,Seats,Account');
+    expect(csv.slice(1).sort()).toEqual(['Acme Ltd,Eng/Customers/Acme Ltd.md,Signed,12,Pricing', 'Globex,Eng/Customers/Globex.md,Lead,,']);
   });
 
   test('the png bytes equal the upload', async () => {
@@ -138,6 +138,34 @@ describe('buildExport', () => {
     expect(file('Eng/Onboarding/shot.png')).toBeUndefined();
     expect(result.manifest.warnings).toContainEqual(expect.objectContaining({ document_id: w.png }));
     expect(result.manifest.documents.some((d) => d.id === w.png)).toBe(false);
+  });
+
+  test('a storage error other than not-found fails the build instead of dropping the file', async () => {
+    const w = await exportWorld(app);
+    const flaky = new (class extends InMemoryObjectStorage {
+      override async getStream(): Promise<never> {
+        throw new Error('SlowDown: please reduce your request rate');
+      }
+      override put = storage.put.bind(storage);
+    })();
+    await expect(
+      buildExport({
+        tenantId: w.tenant.id,
+        exportId: '0e000000-0000-4000-8000-000000000002',
+        adminUserId: w.owner.userId,
+        storage: flaky,
+        renderDrawingSvg: async () => null,
+        onProgress: async () => undefined,
+        now: new Date(),
+      })
+    ).rejects.toThrow(/SlowDown/);
+  });
+
+  test('collection csv writes page fields as titles', async () => {
+    const { file } = await run();
+    const csv = file('Eng/Customers.csv')!.toString('utf8');
+    expect(csv).toContain('Acme Ltd,Eng/Customers/Acme Ltd.md,Signed,12,Pricing');
+    expect(csv).not.toContain('](');
   });
 
   test('onProgress ends at total', async () => {

@@ -20,7 +20,7 @@ import {
 import { enqueueJob } from '@kinote/db';
 import type { CollabClient, Mailer, ObjectStorage } from '@kinote/shared';
 import type { DrawingElement } from '@kinote/contracts';
-import { watchExport, expireExport, RECHECK_MS } from './export/run.js';
+import { watchExport, expireExport, failExport, RECHECK_MS } from './export/run.js';
 
 /** Longest `versions.error` stored for a failed version. */
 const MAX_VERSION_ERROR_LENGTH = 500;
@@ -150,6 +150,10 @@ export const handlers: Record<string, JobHandler> = {
   'export.build': {
     async run(job, ctx) {
       if ((await watchExport(job, ctx.now, ctx)) === 'recheck') await requeueLater(job, RECHECK_MS, ctx.now);
+    },
+    /** A watchdog that can no longer run leaves nothing to finish the export: end it, so a new one can start. */
+    async onDeadLetter(job) {
+      await failExport(job);
     },
   },
   /** Deletes a ready export's zip when its 7-day link lapses. */

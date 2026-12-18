@@ -50,6 +50,7 @@ export async function exportWorld(app: FastifyInstance) {
   const field = async (body: unknown) => (await req('POST', headers, `/api/v1/collections/${customers}/fields`, body)).json();
   const stage = await field({ name: 'Stage', type: 'select', options: { choices: [{ id: 'won', name: 'Signed', color: 'green' }, { id: 'lead', name: 'Lead', color: 'gray' }] } });
   const seats = await field({ name: 'Seats', type: 'number' });
+  const account = await field({ name: 'Account', type: 'page' });
   const acme = await page(eng, 'Acme Ltd', 'A customer.', customers);
   const globex = await page(eng, 'Globex', 'Another.', customers);
   // Live field values as collab mirrors them (the export reads this mirror; no collab server in these tests).
@@ -57,6 +58,7 @@ export async function exportWorld(app: FastifyInstance) {
     tx.insert(pageFieldValues).values([
       { tenantId: tenant.id, pageId: acme, fieldId: stage.id, value: 'won' },
       { tenantId: tenant.id, pageId: acme, fieldId: seats.id, value: 12 },
+      { tenantId: tenant.id, pageId: acme, fieldId: account.id, value: [pricing] },
       { tenantId: tenant.id, pageId: globex, fieldId: stage.id, value: 'lead' },
     ])
   );

@@ -3,7 +3,8 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { withTenantTx, exports, users, tenants, enqueueJob, writeAuditEvent, type DbTransaction } from '@kinote/db';
 import { AppError, type ExportView } from '@kinote/contracts';
 import type { Actor } from '@kinote/core';
-import type { ObjectStorage } from '@kinote/shared';
+import { signExportToken, verifyExportToken, type ObjectStorage } from '@kinote/shared';
+import { actorForUser } from '../auth/actor.js';
 import { requireTenantAdmin } from './admin.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -97,9 +98,60 @@ export async function listExports(actor: Actor): Promise<ExportView[]> {
 }
 
 /**
- * A ready export's zip, streamed from storage (tenant admins). Writes
- * `export.downloaded`. 404 for an unknown id (or another workspace's), 410
- * once its link has lapsed, 409 while it is not ready.
+ * The export, checked as downloadable by `actor`: 404 for an unknown id (or
+ * another workspace's), 403 for an export another admin started (it holds
+ * that admin's own Inbox items), 410 once its link has lapsed, 409 while it
+ * is not ready.
+ */
+async function downloadable(tx: DbTransaction, actor: Actor, rawId: string) {
+  if (!UUID_REGEX.test(rawId)) throw new AppError('export_not_found');
+  const id = rawId.toLowerCase();
+  const [found] = await tx
+    .select({ e: exports, slug: tenants.slug })
+    .from(exports)
+    .innerJoin(tenants, eq(tenants.id, exports.tenantId))
+    .where(and(eq(exports.tenantId, actor.tenantId), eq(exports.id, id)));
+  if (!found) throw new AppError('export_not_found');
+  const { e } = found;
+  if (e.requestedBy !== actor.principalId) throw new AppError('export_not_yours');
+  const lapsed = e.status === 'expired' || (e.status === 'ready' && e.expiresAt !== null && e.expiresAt.getTime() <= Date.now());
+  if (lapsed) throw new AppError('export_expired');
+  if (e.status !== 'ready' || !e.objectKey) throw new AppError('export_not_ready');
+  return found;
+}
+
+/**
+ * POST /api/v1/exports/:id/link (the admin who started it): a short-lived
+ * signed link for the zip, so the console can navigate to it and the browser
+ * streams it to disk (a bearer-header fetch would hold the whole zip in the tab).
+ */
+export async function createExportLink(actor: Actor, rawId: string, secret: string): Promise<{ url: string; expires_at: string }> {
+  requireTenantAdmin(actor);
+  const { e } = await withTenantTx(actor.tenantId, (tx) => downloadable(tx, actor, rawId));
+  const { token, expiresAt } = signExportToken({ tenantId: actor.tenantId, exportId: e.id, userId: actor.principalId }, secret);
+  return { url: `/api/v1/export-files/${token}`, expires_at: expiresAt.toISOString() };
+}
+
+/**
+ * GET /api/v1/export-files/:token (the signed link): the zip, with every check
+ * of the bearer route re-run for the person the link was issued to. A bad or
+ * expired token is 404.
+ */
+export async function downloadExportByToken(token: string, secret: string, storage: ObjectStorage) {
+  const claims = verifyExportToken(token, secret);
+  if (!claims) throw new AppError('export_not_found');
+  let actor: Actor;
+  try {
+    actor = await actorForUser(claims.tenantId, claims.userId);
+  } catch {
+    throw new AppError('export_not_found');
+  }
+  return downloadExport(actor, claims.exportId, storage);
+}
+
+/**
+ * A ready export's zip, streamed from storage (the tenant admin who started
+ * it). Writes `export.downloaded`. Refusals as `downloadable`.
  */
 export async function downloadExport(
   actor: Actor,
@@ -107,19 +159,9 @@ export async function downloadExport(
   storage: ObjectStorage
 ): Promise<{ stream: Readable; headers: Record<string, string> }> {
   requireTenantAdmin(actor);
-  if (!UUID_REGEX.test(rawId)) throw new AppError('export_not_found');
-  const id = rawId.toLowerCase();
   const row = await withTenantTx(actor.tenantId, async (tx) => {
-    const [found] = await tx
-      .select({ e: exports, slug: tenants.slug })
-      .from(exports)
-      .innerJoin(tenants, eq(tenants.id, exports.tenantId))
-      .where(and(eq(exports.tenantId, actor.tenantId), eq(exports.id, id)));
-    if (!found) throw new AppError('export_not_found');
+    const found = await downloadable(tx, actor, rawId);
     const { e } = found;
-    const lapsed = e.status === 'expired' || (e.status === 'ready' && e.expiresAt !== null && e.expiresAt.getTime() <= Date.now());
-    if (lapsed) throw new AppError('export_expired');
-    if (e.status !== 'ready' || !e.objectKey) throw new AppError('export_not_ready');
     await writeAuditEvent(tx, {
       tenantId: actor.tenantId,
       type: 'export.downloaded',

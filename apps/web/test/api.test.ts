@@ -288,13 +288,12 @@ describe('web api client', () => {
       expect(fetchMock.mock.calls[0]![0]).toBe('/api/v1/exports');
     });
 
-    test('exportFile fetches the zip with the session', async () => {
-      fetchMock.mockResolvedValueOnce(new Response(new Uint8Array([0x50, 0x4b]), { headers: { 'content-type': 'application/zip' } }));
-      const file = await api.exportFile(view.id);
-      expect(file.mimeType).toBe('application/zip');
-      expect(file.bytes.byteLength).toBe(2);
+    test('exportLink POSTs for a signed download link', async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse({ url: '/api/v1/export-files/abc.def', expires_at: '2026-12-18T10:05:00.000Z' }));
+      await expect(api.exportLink(view.id)).resolves.toEqual({ url: '/api/v1/export-files/abc.def', expires_at: '2026-12-18T10:05:00.000Z' });
       const [url, init] = fetchMock.mock.calls[0]!;
-      expect(url).toBe(`/api/v1/exports/${view.id}/download`);
+      expect(url).toBe(`/api/v1/exports/${view.id}/link`);
+      expect(init?.method).toBe('POST');
       expect(new Headers(init?.headers).get('authorization')).toBe('Bearer tok-123');
     });
   });

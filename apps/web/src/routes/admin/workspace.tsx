@@ -12,7 +12,7 @@ export function WorkspaceSettingsPage() {
   const { tenant } = useWorkspace();
   return (
     <div className="flex flex-col gap-4">
-      <ExportSection tenantId={tenant.id} tenantSlug={tenant.slug} />
+      <ExportSection tenantId={tenant.id} />
       <DeleteWorkspaceCard />
     </div>
   );

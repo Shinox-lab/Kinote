@@ -5,7 +5,7 @@ import yazl from 'yazl';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { withTenantTx, pages, pageFieldValues, commentThreads, comments } from '@kinote/db';
 import { createServerEditor, flattenBlocks, type BlockLike, type ObjectStorage } from '@kinote/shared';
-import { ExportManifestSchema, EXPORT_FORMAT_VERSION, type DrawingElement, type ExportManifest } from '@kinote/contracts';
+import { AppError, ExportManifestSchema, EXPORT_FORMAT_VERSION, type DrawingElement, type ExportManifest } from '@kinote/contracts';
 import { versionDrawings } from '../drawings.js';
 import { collectWorkspace, type ExportDoc, type ExportPlan } from './collect.js';
 import { pageToMarkdown, frontMatter, fieldValueForExport, type LinkContext } from './pageMarkdown.js';
@@ -27,6 +27,10 @@ export interface BuildExportOptions {
   /** SVG markup for a drawing's scene, or null when it cannot be drawn. */
   renderDrawingSvg: (elements: DrawingElement[]) => Promise<string | null>;
   onProgress: (done: number, total: number) => Promise<void>;
+  /** Called after every page and file (cheap; for liveness checks). */
+  onStep?: () => void;
+  /** Where the zip goes, under the tenant's prefix. Default `exports/<exportId>.zip`. */
+  objectPath?: string;
   now: Date;
 }
 
@@ -41,7 +45,7 @@ export async function buildExport(o: BuildExportOptions): Promise<{ objectKey: s
   const plan = await collectWorkspace(o.tenantId, o.adminUserId);
   const root = `${safeName(plan.workspace.slug)}-export-${o.now.toISOString().slice(0, 10)}`;
   const zip = new yazl.ZipFile();
-  const uploading = o.storage.put(o.tenantId, `exports/${o.exportId}.zip`, zip.outputStream as unknown as Readable, 'application/zip');
+  const uploading = o.storage.put(o.tenantId, o.objectPath ?? `exports/${o.exportId}.zip`, zip.outputStream as unknown as Readable, 'application/zip');
   // Surface an upload failure at once instead of after the whole build.
   let uploadError: unknown = null;
   uploading.catch((err: unknown) => (uploadError = err));
@@ -59,6 +63,7 @@ export async function buildExport(o: BuildExportOptions): Promise<{ objectKey: s
   let done = 0;
   const step = async () => {
     done++;
+    o.onStep?.();
     if (done % PROGRESS_EVERY === 0) await o.onProgress(done, total);
   };
 
@@ -191,6 +196,7 @@ async function pageFile(
   const parent = doc.parentId ? byId.get(doc.parentId) : undefined;
   if (parent?.isCollection) {
     const raw = new Map(values.map((v) => [v.fieldId, v.value]));
+    // The CSV's form: page fields as titles (the front matter's relative links are relative to the row page).
     const exportedValues: Record<string, unknown> = {};
     for (const field of plan.collections.get(parent.id) ?? []) {
       const value = fieldValueForExport(
@@ -200,7 +206,10 @@ async function pageFile(
         doc.path
       );
       if (value === undefined || (Array.isArray(value) && value.length === 0)) continue;
-      exportedValues[field.name] = value;
+      exportedValues[field.name] =
+        field.type === 'page' && Array.isArray(raw.get(field.id))
+          ? (raw.get(field.id) as unknown[]).map((id) => byId.get(String(id))?.title).filter((t): t is string => !!t)
+          : value;
       meta[OWN_KEYS.has(field.name) ? `${field.name} (field)` : field.name] = value;
     }
     rowValues.set(doc.id, exportedValues);
@@ -217,13 +226,19 @@ function drawingTitles(blocks: BlockLike[], out = new Map<string, string>()): Ma
   return out;
 }
 
-/** Adds one file's bytes, streamed, and waits until they are in the zip. False when its object is missing. */
+/**
+ * Adds one file's bytes, streamed, and waits until they are in the zip. False
+ * when its object is missing; any other storage error (throttling, a network
+ * reset) fails the build, so the watchdog retries instead of shipping a zip
+ * with a file silently missing.
+ */
 async function addFile(zip: yazl.ZipFile, zipPath: string, doc: ExportDoc, o: BuildExportOptions): Promise<boolean> {
   let stream: Readable;
   try {
     ({ stream } = await o.storage.getStream(o.tenantId, doc.file!.objectKey));
-  } catch {
-    return false;
+  } catch (err) {
+    if (err instanceof AppError && err.code === 'document_not_found') return false;
+    throw err;
   }
   await new Promise<void>((resolve, reject) => {
     stream.once('end', resolve);
