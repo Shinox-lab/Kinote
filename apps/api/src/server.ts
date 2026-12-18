@@ -56,6 +56,7 @@ import {
   BlockDiffSchema,
   CollabTokenResponseSchema,
   ReviewListSchema,
+  ReviewRequestListSchema,
   UpdatesResponseSchema,
   RecentResponseSchema,
   LinkTargetListSchema,
@@ -168,7 +169,7 @@ import {
   getPageDrawing,
   getVersionDiff,
 } from './routes/pages.js';
-import { listReviewQueue } from './routes/reviews.js';
+import { listReviewQueue, listReviewRequests } from './routes/reviews.js';
 import { answerCapture, createCapture, getCapture, listCaptures } from './routes/captures.js';
 import { acceptSuggestion, declineSuggestion, listPageSuggestions } from './routes/suggestions.js';
 import {
@@ -1358,6 +1359,10 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
 
   app.get('/api/v1/reviews', async (req, reply) => {
     return reply.send(parseReply(ReviewListSchema, await listReviewQueue(actorOf(req), req.query)));
+  });
+
+  app.get('/api/v1/reviews/requests', async (req, reply) => {
+    return reply.send(parseReply(ReviewRequestListSchema, await listReviewRequests(actorOf(req), req.query)));
   });
 
   app.post('/api/v1/versions/:id/approve', async (req, reply) => {

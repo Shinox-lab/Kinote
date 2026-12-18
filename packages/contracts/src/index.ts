@@ -603,6 +603,8 @@ export type PageDetails = z.infer<typeof PageDetailsSchema>;
 /** Query of GET /api/v1/reviews: an optional space to narrow the queue to (validated by the handler: a bad id is 404 `space_not_found`). */
 export const ReviewQuerySchema = z.object({
   space_id: z.string().optional(),
+  /** Only what this agent caused: versions it wrote, versions its captures made, its suggestions. */
+  agent: z.string().optional(),
 });
 
 /**
@@ -669,6 +671,25 @@ export type ReviewItem = z.infer<typeof ReviewItemSchema>;
 
 /** Reply of GET /api/v1/reviews (oldest version first). */
 export const ReviewListSchema = z.array(ReviewItemSchema);
+
+/**
+ * A request a person decides that has no held version to sit in: an open suggestion (a delete request, an edit
+ * turned into a suggestion) on a page with nothing waiting for review. GET /api/v1/reviews/requests.
+ */
+export const ReviewRequestItemSchema = z.object({
+  suggestion: SuggestionSummarySchema,
+  document: z.object({
+    id: z.string().uuid(),
+    title: z.string(),
+    icon: z.string().nullable(),
+    kind: z.enum(['page', 'file']),
+    spaceId: z.string().uuid(),
+    spaceName: z.string(),
+  }),
+  canDecide: z.boolean(),
+});
+export type ReviewRequestItem = z.infer<typeof ReviewRequestItemSchema>;
+export const ReviewRequestListSchema = z.array(ReviewRequestItemSchema);
 
 /** Query of GET /api/v1/updates: how many recent changes to return (default 8, at most 30). */
 export const UpdatesQuerySchema = z.object({

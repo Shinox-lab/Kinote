@@ -17,6 +17,7 @@ import {
   ReviewQuerySchema,
   AppError,
   type ReviewItem,
+  type ReviewRequestItem,
   type FieldChange,
 } from '@kinote/contracts';
 import { requireSpaceRole, assertValidUuid, isTenantAdmin, senderAccess, type Actor } from '@kinote/core';
@@ -24,6 +25,8 @@ import { canApprove, type SpaceRow } from '../pages/approval.js';
 import { resolveActorNames } from '../people.js';
 import { versionSummaryColumns, toVersionSummary } from './pages.js';
 import { conflictNames, proposerNames, suggestionField, toSuggestionSummary } from './captures.js';
+import { suggestionDecidable } from './suggestions.js';
+import { agentWaitingItems, type AgentWaitingItems } from './agentStatus.js';
 
 /**
  * The space when the actor holds `reviewer` or above in it, else null. An
@@ -57,31 +60,48 @@ async function reviewableSpace(
  * space below reviewer is `[]`. Summaries only: never markdown, blocks or Yjs
  * bytes. `canApprove` is the rule `approveVersion` enforces.
  */
+/** The spaces the actor may review in: the one asked for, or every non-archived one where they hold reviewer. */
+async function reviewableSpaces(tx: DbTransaction, actor: Actor, spaceId: string | undefined): Promise<Map<string, SpaceRow>> {
+  const reviewable = new Map<string, SpaceRow>();
+  if (spaceId !== undefined) {
+    const space = await reviewableSpace(tx, actor, spaceId);
+    if (space) reviewable.set(space.id, space);
+    return reviewable;
+  }
+  const candidates = await tx
+    .select()
+    .from(spaces)
+    .where(and(eq(spaces.tenantId, actor.tenantId), isNull(spaces.archivedAt)));
+  for (const candidate of candidates) {
+    try {
+      const space = await reviewableSpace(tx, actor, candidate.id);
+      if (space) reviewable.set(space.id, space);
+    } catch (err) {
+      if (err instanceof AppError && err.code === 'space_not_found') continue;
+      throw err;
+    }
+  }
+  return reviewable;
+}
+
+/** The waiting items one agent caused (see `agentWaitingItems`), or null without an agent filter. */
+async function agentFilter(tx: DbTransaction, actor: Actor, agentId: string | undefined): Promise<AgentWaitingItems | null> {
+  if (agentId === undefined) return null;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(agentId)) {
+    return { ownVersionIds: [], captureVersionIds: [], suggestionIds: [] };
+  }
+  return (await agentWaitingItems(tx, actor.tenantId, [agentId.toLowerCase()])).get(agentId.toLowerCase())!;
+}
+
 export async function listReviewQueue(actor: Actor, query: unknown): Promise<ReviewItem[]> {
-  const { space_id: spaceId } = ReviewQuerySchema.parse(query ?? {});
+  const { space_id: spaceId, agent: agentId } = ReviewQuerySchema.parse(query ?? {});
   if (spaceId !== undefined) assertValidUuid(spaceId, 'space_not_found');
 
   return withTenantTx(actor.tenantId, async (tx) => {
-    const reviewable = new Map<string, SpaceRow>();
-    if (spaceId !== undefined) {
-      const space = await reviewableSpace(tx, actor, spaceId);
-      if (space) reviewable.set(space.id, space);
-    } else {
-      const candidates = await tx
-        .select()
-        .from(spaces)
-        .where(and(eq(spaces.tenantId, actor.tenantId), isNull(spaces.archivedAt)));
-      for (const candidate of candidates) {
-        try {
-          const space = await reviewableSpace(tx, actor, candidate.id);
-          if (space) reviewable.set(space.id, space);
-        } catch (err) {
-          if (err instanceof AppError && err.code === 'space_not_found') continue;
-          throw err;
-        }
-      }
-    }
+    const reviewable = await reviewableSpaces(tx, actor, spaceId);
     if (reviewable.size === 0) return [];
+    const onlyAgent = await agentFilter(tx, actor, agentId);
+    const agentVersions = onlyAgent ? new Set([...onlyAgent.ownVersionIds, ...onlyAgent.captureVersionIds]) : null;
 
     const rows = await tx
       .select({
@@ -116,6 +136,7 @@ export async function listReviewQueue(actor: Actor, query: unknown): Promise<Rev
     // The Inbox's per-item rule (as requireDocumentRole): a document there is
     // visible only to its creator and to tenant owners and admins.
     const visible = rows.filter((r) => {
+      if (agentVersions && !agentVersions.has(r.id)) return false;
       const space = reviewable.get(r.spaceId)!;
       if (space.kind !== 'inbox' || isTenantAdmin(actor)) return true;
       return r.docCreatedByType === actor.principalType && r.docCreatedBy === actor.principalId;
@@ -224,6 +245,88 @@ export async function listReviewQueue(actor: Actor, query: unknown): Promise<Rev
       };
     });
     return groupByCapture(items);
+  });
+}
+
+/**
+ * GET /api/v1/reviews/requests: open suggestions on live pages with nothing waiting for review, in the spaces the
+ * actor may review, oldest first (the Inbox's per-item rule as the queue). With `agent`, that agent's own such
+ * requests (`agentWaitingItems`), so the queue and these add up to its waiting count. `canDecide` is the rule
+ * accepting and declining enforce.
+ */
+export async function listReviewRequests(actor: Actor, query: unknown): Promise<ReviewRequestItem[]> {
+  const { space_id: spaceId, agent: agentId } = ReviewQuerySchema.parse(query ?? {});
+  if (spaceId !== undefined) assertValidUuid(spaceId, 'space_not_found');
+
+  return withTenantTx(actor.tenantId, async (tx) => {
+    const reviewable = await reviewableSpaces(tx, actor, spaceId);
+    if (reviewable.size === 0) return [];
+    const onlyAgent = await agentFilter(tx, actor, agentId);
+    if (onlyAgent && onlyAgent.suggestionIds.length === 0) return [];
+
+    const rows = await tx
+      .select({
+        suggestion: suggestions,
+        title: documents.title,
+        icon: documents.icon,
+        kind: documents.kind,
+        spaceId: documents.spaceId,
+        docCreatedByType: documents.createdByType,
+        docCreatedBy: documents.createdBy,
+      })
+      .from(suggestions)
+      .innerJoin(documents, and(eq(documents.tenantId, suggestions.tenantId), eq(documents.id, suggestions.documentId)))
+      .where(
+        and(
+          eq(suggestions.tenantId, actor.tenantId),
+          eq(suggestions.status, 'open'),
+          isNull(documents.archivedAt),
+          inArray(documents.spaceId, [...reviewable.keys()]),
+          onlyAgent ? inArray(suggestions.id, onlyAgent.suggestionIds) : undefined
+        )
+      )
+      .orderBy(asc(suggestions.createdAt), asc(suggestions.id));
+    if (rows.length === 0) return [];
+
+    let candidates = rows.filter((r) => {
+      const space = reviewable.get(r.spaceId)!;
+      if (space.kind !== 'inbox' || isTenantAdmin(actor)) return true;
+      return r.docCreatedByType === actor.principalType && r.docCreatedBy === actor.principalId;
+    });
+    if (!onlyAgent && candidates.length > 0) {
+      const held = await tx
+        .selectDistinct({ documentId: versions.documentId })
+        .from(versions)
+        .where(
+          and(
+            eq(versions.tenantId, actor.tenantId),
+            eq(versions.status, 'pending_review'),
+            inArray(versions.documentId, [...new Set(candidates.map((r) => r.suggestion.documentId))])
+          )
+        );
+      const heldDocs = new Set(held.map((h) => h.documentId));
+      candidates = candidates.filter((r) => !heldDocs.has(r.suggestion.documentId));
+    }
+    if (candidates.length === 0) return [];
+
+    const suggestionRows = candidates.map((r) => r.suggestion);
+    const names = await conflictNames(tx, actor.tenantId, suggestionRows);
+    const proposers = await proposerNames(tx, actor.tenantId, suggestionRows);
+    const out: ReviewRequestItem[] = [];
+    for (const r of candidates) {
+      const row = r.suggestion;
+      out.push({
+        suggestion: toSuggestionSummary(
+          row,
+          row.conflictCitationId ? names.get(row.conflictCitationId) ?? null : null,
+          await suggestionField(tx, actor.tenantId, row),
+          proposers
+        ),
+        document: { id: row.documentId, title: r.title, icon: r.icon, kind: r.kind, spaceId: r.spaceId, spaceName: reviewable.get(r.spaceId)!.name },
+        canDecide: (await suggestionDecidable(tx, actor, row.id)).ok,
+      });
+    }
+    return out;
   });
 }
 
