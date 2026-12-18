@@ -2,14 +2,14 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { type Agent, type AgentScope, type AgentToken, type SpaceResponse } from '@kinote/contracts';
 import { api, errorMessage } from '../../lib/api.js';
-import { useAgentSettings, useAgents, useRefresh, useSpaces } from '../../lib/queries.js';
+import { useAgentSettings, useAgents, useRefresh, useSpaces, useWorkspace } from '../../lib/queries.js';
 import { OFFERED_SCOPES, writesHaveNowhereToGo } from '../../lib/agents.js';
 import { useFocusTrap } from '../../lib/useFocusTrap.js';
 import { useMediaQuery } from '../../lib/useMediaQuery.js';
 import { lastUsedLabel, tokenState } from '../../lib/sources.js';
 import { relativeTime } from '../../lib/updates.js';
 import { whenLabel } from '../../lib/history.js';
-import { AgentTokenModal } from '../../components/AgentTokenModal.js';
+import { AgentTokenModal, type ConnectionFacts } from '../../components/AgentTokenModal.js';
 import { Button, Checkbox, ErrorNote, Loading, SelectField, TextField } from '../../components/ui.js';
 
 const DEFAULT_DAILY_AI = 100;
@@ -154,7 +154,7 @@ function NowhereToWrite({ capture, edit }: { capture: boolean; edit: boolean }) 
   );
 }
 
-function NewTokenForm({ agent, onIssued }: { agent: Agent; onIssued: (token: string) => void }) {
+function NewTokenForm({ agent, onIssued }: { agent: Agent; onIssued: (token: string, expiresAt: string | null) => void }) {
   const refresh = useRefresh();
   const [name, setName] = useState('');
   const [days, setDays] = useState('90');
@@ -176,7 +176,7 @@ function NewTokenForm({ agent, onIssued }: { agent: Agent; onIssued: (token: str
       });
       setName('');
       void refresh('agents');
-      onIssued(out.token);
+      onIssued(out.token, out.info.expiresAt);
     } catch (err) {
       setError(err);
     } finally {
@@ -221,7 +221,15 @@ function NewTokenForm({ agent, onIssued }: { agent: Agent; onIssued: (token: str
   );
 }
 
-function AgentPanel({ agent, spaces, onIssued }: { agent: Agent; spaces: readonly SpaceResponse[]; onIssued: (agent: Agent, token: string) => void }) {
+function AgentPanel({
+  agent,
+  spaces,
+  onIssued,
+}: {
+  agent: Agent;
+  spaces: readonly SpaceResponse[];
+  onIssued: (agent: Agent, token: string, expiresAt: string | null) => void;
+}) {
   const refresh = useRefresh();
   const [name, setName] = useState(agent.name);
   const [limit, setLimit] = useState(agent.dailyAiLimit === null ? '' : String(agent.dailyAiLimit));
@@ -329,7 +337,7 @@ function AgentPanel({ agent, spaces, onIssued }: { agent: Agent; spaces: readonl
             ))}
           </ul>
         )}
-        <NewTokenForm agent={agent} onIssued={(token) => onIssued(agent, token)} />
+        <NewTokenForm agent={agent} onIssued={(token, expiresAt) => onIssued(agent, token, expiresAt)} />
       </div>
     </section>
   );
@@ -440,7 +448,8 @@ export function AgentsPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   // The one-time token, held only while its dialog is open.
-  const [issued, setIssued] = useState<{ agentName: string; token: string } | null>(null);
+  const [issued, setIssued] = useState<{ agentName: string; token: string; connection: ConnectionFacts } | null>(null);
+  const { tenant } = useWorkspace();
   const wide = useMediaQuery('(min-width: 1200px)');
   const pane = useRef<HTMLDivElement>(null);
   const current = agents?.find((a) => a.id === selected) ?? null;
@@ -539,13 +548,24 @@ export function AgentsPage() {
                   }}
                 />
               ) : current ? (
-                <AgentPanel key={current.id} agent={current} spaces={spaces} onIssued={(agent, token) => setIssued({ agentName: agent.name, token })} />
+                <AgentPanel key={current.id} agent={current} spaces={spaces} onIssued={(agent, token, expiresAt) =>
+                    setIssued({
+                      agentName: agent.name,
+                      token,
+                      connection: {
+                        workspace: tenant.slug,
+                        spaces: agent.grants.map((g) => ({ id: g.spaceId, name: g.spaceName, role: g.role })),
+                        expiresAt,
+                      },
+                    })
+                  }
+                />
               ) : null}
             </div>
           )}
         </div>
       )}
-      {issued && <AgentTokenModal agentName={issued.agentName} token={issued.token} onClose={() => setIssued(null)} />}
+      {issued && <AgentTokenModal agentName={issued.agentName} token={issued.token} connection={issued.connection} onClose={() => setIssued(null)} />}
     </div>
   );
 }
