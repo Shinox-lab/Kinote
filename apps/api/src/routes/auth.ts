@@ -25,6 +25,7 @@ import { createSession, revokeAllSessions, revokeSession } from '../auth/session
 import { consumeEmailToken, createEmailToken, peekEmailToken } from '../auth/emailTokens.js';
 import { composeMail, trySend, type Mail, type Mailer } from '../mail.js';
 import { emails } from '@kinote/shared';
+import { mailPasswordChanged, mailWelcome } from '../accountMail.js';
 import { assertSignInAllowed, recordFailedSignIn, recordSuccessfulSignIn } from '../auth/signInThrottle.js';
 import type { AuthSession } from '../auth/actor.js';
 import { parseReply } from '../reply.js';
@@ -208,6 +209,8 @@ export async function authRoutes(
       .returning();
     if (!user) throw new AppError('link_invalid');
     await recordSuccessfulSignIn(user.email);
+    // Welcome once: the first time the address is confirmed.
+    if (mailer && !owner.emailVerifiedAt) await mailWelcome(mailer, user, req.log);
     return reply.send(await authResponse(toAuthUser(user)));
   });
 
@@ -273,6 +276,8 @@ export async function authRoutes(
     if (!user) throw new AppError('link_invalid');
     await revokeAllSessions(userId);
     await recordSuccessfulSignIn(user.email);
+    // A reset changed a password; a new instance's setup link set the first one, which needs no warning.
+    if (mailer && purpose === 'reset') await mailPasswordChanged(mailer, user.email, req.log);
     return reply.send(await authResponse(toAuthUser(user)));
   });
 
@@ -290,6 +295,7 @@ export async function authRoutes(
       .set({ passwordHash: await hashPassword(parsed.new_password) })
       .where(eq(users.id, user.id));
     await revokeAllSessions(user.id, { except: session.token });
+    if (mailer) await mailPasswordChanged(mailer, user.email, req.log);
     return reply.status(204).send();
   });
 

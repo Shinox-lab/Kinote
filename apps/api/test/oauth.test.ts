@@ -5,6 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { agentTokens, agents, auditEvents, oauthCodes, spaceGrants, tenantBilling, withTenantTx } from '@kinote/db';
 import { buildTestApp, signUpMember, useTestDb } from './support/testkit.js';
+import { MemoryMailer } from '../src/mail.js';
 import { agentWorld, listToolNames, mcpRequest, type AgentWorld } from './support/mcpkit.js';
 
 const BASE = 'https://kinote.example.com';
@@ -211,6 +212,18 @@ describe('OAuth sign-in', () => {
   let app: FastifyInstance;
   beforeEach(() => {
     app = buildTestApp({ publicUrl: BASE });
+  });
+
+  test('allowing an app sends the member a new-connection email naming the app', async () => {
+    const w = await agentWorld(app, 'oauth-mail');
+    // The world was made without email (sign-up there needs no verification); the decision goes to an api with it.
+    const mailer = new MemoryMailer();
+    const mailing = buildTestApp({ publicUrl: BASE, mailer });
+    await approved(mailing, w);
+    const mails = mailer.sent.filter((m) => m.subject === 'New connection to your Kinote account');
+    assert.equal(mails.length, 1);
+    assert.match(mails[0]!.text, /Claude Code signed in with your account and can now reach oauth-mail Co\./);
+    assert.match(mails[0]!.text, /https:\/\/wiki\.example\/w\/oauth-mail\/admin\/agents/);
   });
 
   test('the sign-in page learns the client and the spaces it may offer in each workspace', async () => {

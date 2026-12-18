@@ -16,4 +16,23 @@ export const EMAIL_SAMPLES: Record<string, EmailContent> = {
     url: `${app}/accept-invite/sample`,
     until: new Date('2027-01-24T00:00:00Z'),
   }),
+  welcome: en.welcome({ name: 'Mira', email: 'mira@example.com', startUrl: `${app}/new-workspace`, hasWorkspace: false }),
+  'password-changed': en.passwordChanged({ email: 'mira@example.com', when: new Date('2027-01-17T09:30:00Z'), resetUrl: `${app}/forgot-password` }),
+  'new-connection': en.newConnection({
+    email: 'mira@example.com',
+    connection: { kind: 'agent-token', agentName: 'Docs bot' },
+    workspaceName: 'Surf studio',
+    when: new Date('2027-01-17T09:30:00Z'),
+    manageUrl: `${app}/w/surf-studio/admin/agents`,
+    resetUrl: `${app}/forgot-password`,
+  }),
+  'workspace-deleted': en.workspaceDeleted({ workspaceName: 'Surf studio', byName: 'Mira Tan', when: new Date('2027-01-17T09:30:00Z'), email: 'sam@example.com' }),
+  'new-connection-app': en.newConnection({
+    email: 'mira@example.com',
+    connection: { kind: 'app', clientName: 'Claude Code' },
+    workspaceName: 'Surf studio',
+    when: new Date('2027-01-17T09:30:00Z'),
+    manageUrl: `${app}/w/surf-studio/admin/agents`,
+    resetUrl: `${app}/forgot-password`,
+  }),
 };

@@ -81,3 +81,107 @@ export function invitation(o: {
     reason: `You're receiving this because ${who} invited ${o.email} to a Kinote workspace.`,
   };
 }
+
+export function welcome(o: { name: string; email: string; startUrl: string; hasWorkspace: boolean }): EmailContent {
+  return {
+    subject: 'Welcome to Kinote',
+    preheader: 'Three things to try first: capture a page, ask a question, invite your team.',
+    eyebrow: 'Welcome',
+    heading: `Welcome to Kinote, ${oneLine(o.name)}`,
+    paragraphs: [
+      'Your email is confirmed and your account is ready. Three things to try first:',
+      'Capture a page: paste notes, a link or a file, and Kinote files it in the right place.',
+      'Ask a question: Ask answers from your pages and shows where each answer came from.',
+      'Invite your team: everyone works from the same pages, with the access you give them.',
+    ],
+    button: o.hasWorkspace ? { label: 'Open Kinote', url: o.startUrl } : { label: 'Create your workspace', url: o.startUrl },
+    reason: `You're receiving this because you confirmed ${o.email} for a Kinote account.`,
+  };
+}
+
+export function passwordChanged(o: { email: string; when: Date; resetUrl: string }): EmailContent {
+  return {
+    subject: 'Your Kinote password was changed',
+    preheader: "If this wasn't you, reset your password now.",
+    eyebrow: 'Security',
+    heading: 'Your password was changed',
+    paragraphs: [
+      `The password for ${o.email} was changed on ${day(o.when)}. Every other session was signed out.`,
+      "If this wasn't you, reset your password now: the link below sends a new one to this address.",
+    ],
+    facts: [
+      { label: 'Account', value: o.email },
+      { label: 'Changed', value: `${day(o.when)}, ${o.when.toISOString().slice(11, 16)} UTC` },
+    ],
+    button: { label: 'Reset my password', url: o.resetUrl },
+    reason: `You're receiving this because the password for ${o.email} was changed.`,
+  };
+}
+
+/** Something that can act on a workspace with someone's account. */
+export type Connection =
+  | { kind: 'agent-token'; agentName: string }
+  | { kind: 'source'; sourceName: string }
+  | { kind: 'app'; clientName: string };
+
+function connectionPhrases(c: Connection, workspace: string): { added: string; sentence: string } {
+  switch (c.kind) {
+    case 'agent-token': {
+      const added = `an agent token for ${oneLine(c.agentName)}`;
+      return { added, sentence: `You issued ${added} in ${workspace}.` };
+    }
+    case 'source': {
+      const added = `a source called ${oneLine(c.sourceName)}`;
+      return { added, sentence: `You added ${added} to ${workspace}.` };
+    }
+    case 'app': {
+      const app = oneLine(c.clientName);
+      return { added: `${app} (an app)`, sentence: `${app} signed in with your account and can now reach ${workspace}.` };
+    }
+  }
+}
+
+export function newConnection(o: {
+  email: string;
+  connection: Connection;
+  workspaceName: string;
+  when: Date;
+  manageUrl: string;
+  resetUrl: string;
+}): EmailContent {
+  const workspace = oneLine(o.workspaceName);
+  const { added, sentence } = connectionPhrases(o.connection, workspace);
+  return {
+    subject: 'New connection to your Kinote account',
+    preheader: sentence,
+    eyebrow: 'Security',
+    heading: 'A new connection was added',
+    workspaceName: workspace,
+    paragraphs: [sentence, `If this wasn't you, revoke it on the page below, then [reset your password](${o.resetUrl}).`],
+    facts: [
+      { label: 'Added', value: added },
+      { label: 'Workspace', value: workspace },
+      { label: 'When', value: `${day(o.when)}, ${o.when.toISOString().slice(11, 16)} UTC` },
+    ],
+    button: { label: 'Review connections', url: o.manageUrl },
+    reason: `You're receiving this because a connection was added to ${workspace} with ${o.email}.`,
+  };
+}
+
+export function workspaceDeleted(o: { workspaceName: string; byName: string; when: Date; email: string }): EmailContent {
+  const workspace = oneLine(o.workspaceName);
+  const by = oneLine(o.byName);
+  return {
+    // The one subject with a name in it: it says which workspace went. oneLine keeps it on one line.
+    subject: `${workspace} was deleted`,
+    preheader: `${by} deleted the workspace ${workspace} on ${day(o.when)}.`,
+    eyebrow: 'Workspace deleted',
+    heading: `${workspace} was deleted`,
+    workspaceName: workspace,
+    paragraphs: [
+      `${by}, an owner of ${workspace}, deleted the workspace on ${day(o.when)}. Its pages are no longer available to anyone.`,
+      'There is nothing you need to do.',
+    ],
+    reason: `You're receiving this because you were a member of ${workspace}.`,
+  };
+}

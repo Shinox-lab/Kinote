@@ -232,6 +232,7 @@ import {
   updateField,
 } from './routes/collections.js';
 import { devEmailRoutes } from './routes/devEmails.js';
+import { mailNewAgentToken, mailNewConnection, mailWorkspaceDeleted, workspaceAudience } from './accountMail.js';
 import type { EmailBrand } from '@kinote/shared';
 import { authRoutes, type AuthRateLimit, type SignUpModeSetting } from './routes/auth.js';
 import { PgRateLimitStore } from './rateLimitStore.js';
@@ -518,7 +519,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   if (opts.devEmails) {
     app.register(devEmailRoutes, opts.devEmails);
   }
-  app.register(oauthRoutes, opts.publicUrl ? { publicUrl: opts.publicUrl } : {});
+  app.register(oauthRoutes, { ...(opts.publicUrl ? { publicUrl: opts.publicUrl } : {}), ...(opts.mailer ? { mailer: opts.mailer } : {}) });
   // One file part per request, never buffered past the limit (the parser stops at it).
   app.register(multipart, {
     limits: { fileSize: opts.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES, files: 1, fields: 4, parts: 6 },
@@ -665,7 +666,10 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   app.delete('/api/v1/tenant', { config: { whenSuspended: 'allow' } }, async (req, reply) => {
     const actor = actorOf(req);
     if (demoSeedRunning(actor.tenantId)) throw new AppError('demo_seed_running');
+    // Who to tell is read first: after the delete the workspace and its members can't be read.
+    const audience = opts.mailer ? await workspaceAudience(actor, req.log) : null;
     await deleteWorkspace(actor);
+    if (opts.mailer && audience) await mailWorkspaceDeleted(opts.mailer, audience, req.log);
     invalidateTenantActors(actor.tenantId);
     invalidateTreeCache(actor.tenantId);
     await revokeLiveSessions(req, { tenantId: actor.tenantId });
@@ -727,7 +731,9 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   });
 
   app.post('/api/v1/sources', async (req, reply) => {
-    const res = await createSource(actorOf(req), req.body);
+    const actor = actorOf(req);
+    const res = await createSource(actor, req.body);
+    if (opts.mailer) await mailNewConnection(opts.mailer, actor, { kind: 'source', sourceName: res.name }, req.log);
     return reply.status(201).send(parseReply(SourceSchema, res));
   });
 
@@ -799,7 +805,10 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   });
 
   app.post('/api/v1/agents/:id/tokens', async (req, reply) => {
-    const res = await issueAgentToken(actorOf(req), (req.params as any).id, req.body);
+    const actor = actorOf(req);
+    const agentId = String((req.params as any).id);
+    const res = await issueAgentToken(actor, agentId, req.body);
+    if (opts.mailer) await mailNewAgentToken(opts.mailer, actor, agentId, req.log);
     return reply.status(201).send(parseReply(IssueAgentTokenResponseSchema, res));
   });
 
