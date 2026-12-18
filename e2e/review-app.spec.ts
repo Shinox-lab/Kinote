@@ -15,8 +15,9 @@ test("a person approves an agent's waiting edit in the Kinote review panel", asy
   await expect
     .poll(async () => (await call<{ badge: string }>(request, `/pages/${page.id}`, as)).badge, { timeout: 30_000 })
     .toMatch(/^Indexed/);
-  // New agents always review: the agent's edit waits for a person.
+  // Always review is on for this agent: its edit waits for a person.
   const agent = await call<{ id: string }>(request, '/agents', { ...as, method: 'POST', data: { name: 'Docs bot' } });
+  await call(request, `/agents/${agent.id}`, { ...as, method: 'PATCH', data: { always_review: true } });
   await call(request, `/spaces/${world.spaceId}/grants`, { ...as, method: 'POST', data: { principal_type: 'agent', principal_id: agent.id, role: 'editor' } });
   const { token } = await call<{ token: string }>(request, `/agents/${agent.id}/tokens`, {
     ...as,
@@ -56,6 +57,7 @@ test('the owner approves an agent file version in the panel', async ({ browser, 
     .poll(async () => (await call<{ publishedVersion: { number: number } | null }>(request, `/files/${fileId}`, as)).publishedVersion?.number ?? 0, { timeout: 30_000 })
     .toBe(1);
   const agent = await call<{ id: string }>(request, '/agents', { ...as, method: 'POST', data: { name: 'Docs bot' } });
+  await call(request, `/agents/${agent.id}`, { ...as, method: 'PATCH', data: { always_review: true } });
   await call(request, `/spaces/${world.spaceId}/grants`, { ...as, method: 'POST', data: { principal_type: 'agent', principal_id: agent.id, role: 'editor' } });
   const { token } = await call<{ token: string }>(request, `/agents/${agent.id}/tokens`, {
     ...as,
