@@ -248,6 +248,8 @@ import {
 } from './auth/actor.js';
 import { registerErrorHandler } from './errors.js';
 import { parseReply } from './reply.js';
+import { startExport, listExports, downloadExport } from './routes/exports.js';
+import { ExportSchema, ExportListSchema } from '@kinote/contracts';
 import { invalidateTreeCache } from './treeCache.js';
 
 import { answerPassages } from './search/ask.js';
@@ -663,6 +665,20 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     invalidateTreeCache(actor.tenantId);
     await revokeLiveSessions(req, { tenantId: actor.tenantId });
     return reply.status(204).send();
+  });
+
+  // Whole-workspace exports (Settings -> Workspace, tenant admins). Starting one works while suspended, so a
+  // workspace that stopped paying can still take its content away.
+  app.post('/api/v1/exports', { config: { whenSuspended: 'allow' } }, async (req, reply) => {
+    const res = await startExport(actorOf(req));
+    return reply.status(res.created ? 202 : 200).send(parseReply(ExportSchema, res.export));
+  });
+  app.get('/api/v1/exports', async (req, reply) =>
+    reply.send(parseReply(ExportListSchema, { exports: await listExports(actorOf(req)) }))
+  );
+  app.get('/api/v1/exports/:id/download', async (req, reply) => {
+    const { stream, headers } = await downloadExport(actorOf(req), String((req.params as any).id), fileDeps().storage);
+    return reply.headers(headers).send(stream);
   });
 
   // The demo content (Settings -> Spaces): add it to an empty workspace, or reset a demo workspace back to it.
