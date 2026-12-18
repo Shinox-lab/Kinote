@@ -39,6 +39,8 @@ export interface ToolDef<S extends ZodRawShape = ZodRawShape> {
   annotations: ToolAnnotations;
   description: string;
   input: S;
+  /** The shape of `structuredContent`, listed as the tool's `outputSchema`; every non-error result then carries it. */
+  output?: ZodRawShape;
   /**
    * The result text, or text plus `structuredContent` (read by an MCP App panel). Throw `ToolError` (or an
    * `AppError`) for a refusal the agent should read.
@@ -89,6 +91,9 @@ export function listTools(tools: readonly ToolDef[], agent: AgentAuth): Tool[] {
       name: t.name,
       description: t.description,
       inputSchema: toJsonSchemaCompat(z.object(t.input), { strictUnions: true, pipeStrategy: 'input' }) as Tool['inputSchema'],
+      ...(t.output
+        ? { outputSchema: toJsonSchemaCompat(z.object(t.output), { strictUnions: true, pipeStrategy: 'output' }) as Tool['outputSchema'] }
+        : {}),
       annotations: { ...t.annotations },
       ...(t.meta ? { _meta: { ...t.meta } } : {}),
     }));

@@ -21,6 +21,8 @@ export interface EditOutcome {
   label: string;
   result: 'applied' | 'suggested' | 'refused';
   detail: string;
+  /** The suggestion a person decides, for a suggested edit. */
+  suggestionId?: string;
 }
 
 export type CollabOp = Parameters<CollabClient['applyBlockOps']>[0]['ops'][number];

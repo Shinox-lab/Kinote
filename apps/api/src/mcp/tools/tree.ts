@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { documents, spaces, withTenantTx, type DbTransaction } from '@kinote/db';
+import { documents, spaces, versions, withTenantTx, type DbTransaction } from '@kinote/db';
 import { AppError } from '@kinote/contracts';
 import { capturesAlwaysReviewed, pageSlug, takePageSnapshot, type Actor } from '@kinote/core';
 import { createPage, movePage, restorePage } from '../../routes/pages.js';
 import { shortId } from '../format.js';
+import { OUTPUT, pageState, reviewMarker, reviewRef } from '../results.js';
 import { resolvePageRef, resolveSpaceRef, ToolError } from '../refs.js';
 import { defineTool } from '../tool.js';
 
@@ -44,6 +45,17 @@ async function placeOf(tx: DbTransaction, tenantId: string, doc: { spaceId: stri
   return topOf(space?.name ?? 'its space');
 }
 
+/** A document's latest version (id, status), or null for a page with none yet. */
+async function latestOf(tx: DbTransaction, tenantId: string, docId: string) {
+  const [v] = await tx
+    .select({ id: versions.id, status: versions.status })
+    .from(versions)
+    .where(and(eq(versions.tenantId, tenantId), eq(versions.documentId, docId)))
+    .orderBy(desc(versions.number))
+    .limit(1);
+  return v ?? null;
+}
+
 /** One plain sentence for a refusal from the page routes; anything else is rethrown. */
 function refusal(err: unknown, forbidden: string): never {
   if (err instanceof AppError) {
@@ -74,6 +86,7 @@ export const createTool = defineTool({
     under: z.string().min(1).max(200).describe('A page ID (the new page goes under it) or a space name or ID (its top level)'),
     markdown: z.string().max(1_000_000).default(''),
   },
+  output: OUTPUT.create,
   async run(args, ctx) {
     const { actor, agent } = ctx;
     const place = await withTenantTx(actor.tenantId, (tx) => resolvePlace(tx, actor, args.under));
@@ -97,8 +110,20 @@ export const createTool = defineTool({
       manual: false,
       forceReview,
     });
-    const detail = version?.status === 'pending_review' ? 'waiting for review' : 'indexing';
-    return `Created "${page.title}" (${shortId(page.id)}) under ${place.label} — ${detail}.`;
+    const held = version?.status === 'pending_review' ? version.id : null;
+    const detail = held ? reviewMarker(held) : 'indexing';
+    return {
+      text: `Created "${page.title}" (${shortId(page.id)}) under ${place.label} — ${detail}.`,
+      structured: {
+        page_id: page.id,
+        title: page.title,
+        space_id: place.spaceId,
+        parent_id: place.parentId,
+        version: version?.number ?? null,
+        state: pageState(version?.status ?? null),
+        ...reviewRef(ctx, held),
+      },
+    };
   },
 });
 
@@ -114,6 +139,7 @@ export const moveTool = defineTool({
     page_id: z.string().min(1).max(64),
     under: z.string().min(1).max(200).describe('A page ID or a space name or ID'),
   },
+  output: OUTPUT.place,
   async run(args, ctx) {
     const { actor } = ctx;
     const { doc, place } = await withTenantTx(actor.tenantId, async (tx) => ({
@@ -125,7 +151,12 @@ export const moveTool = defineTool({
       refusal(err, 'no edit access: a person can move it')
     );
     const back = doc.indexedVersionId !== null && moved.indexedVersionId === null;
-    return `Moved "${doc.title}" under ${place.label}.${back ? ' It waits for review again.' : ''}`;
+    const latest = await withTenantTx(actor.tenantId, (tx) => latestOf(tx, actor.tenantId, doc.id));
+    const held = latest?.status === 'pending_review' ? latest.id : null;
+    return {
+      text: `Moved "${doc.title}" under ${place.label}.${back ? (held ? ` It is ${reviewMarker(held)}.` : ' It waits for review again.') : ''}`,
+      structured: { page_id: doc.id, space_id: place.spaceId, parent_id: place.parentId, state: pageState(latest?.status ?? null), ...reviewRef(ctx, held) },
+    };
   },
 });
 
@@ -140,13 +171,17 @@ export const restoreTool = defineTool({
   input: {
     page_id: z.string().min(1).max(64),
   },
+  output: OUTPUT.place,
   async run(args, ctx) {
     const { actor } = ctx;
     const doc = await withTenantTx(actor.tenantId, (tx) => resolvePageRef(tx, actor, args.page_id, { archived: true }));
     ctx.touch([doc.id]);
     const restored = await restorePage(actor, doc.id).catch((err) => refusal(err, 'no edit access: a person can restore it'));
     const label = await withTenantTx(actor.tenantId, (tx) => placeOf(tx, actor.tenantId, restored));
-    return `Restored "${restored.title}" under ${label}. It waits for review before it is searchable again.`;
+    return {
+      text: `Restored "${restored.title}" under ${label}. It waits for review before it is searchable again.`,
+      structured: { page_id: restored.id, space_id: restored.spaceId, parent_id: restored.parentId, state: 'withdrawn', ...reviewRef(ctx, null) },
+    };
   },
 });
 

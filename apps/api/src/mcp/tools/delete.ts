@@ -6,14 +6,17 @@ import { capturesAlwaysReviewed, requireDocumentRole, type Actor } from '@kinote
 import { archivePageTx, lockPage } from '../../routes/pages.js';
 import { shortId } from '../format.js';
 import { resolvePageRef, ToolError } from '../refs.js';
-import { defineTool } from '../tool.js';
+import { OUTPUT, reviewMarker, reviewRef } from '../results.js';
+import { defineTool, type ToolContext, type ToolOutput } from '../tool.js';
 
 export const NO_DELETE_ACCESS = 'no edit access: a person can delete it';
 const ALREADY_DELETED = 'The page is already deleted.';
 const FILE_REFUSED = 'kinote_delete removes pages, not files. A person can archive a file in Kinote.';
 
-const asked = (title: string, id: string) =>
-  `Asked to delete "${title}": waiting for a person (request ${shortId(id)}). They can decide it in Kinote or with kinote_review.`;
+const asked = (ctx: ToolContext, pageId: string, title: string, id: string): ToolOutput => ({
+  text: `Asked to delete "${title}": waiting for a person (request ${shortId(id)}) — ${reviewMarker(id)}. They can decide it in Kinote or with kinote_review.`,
+  structured: { page_id: pageId, result: 'requested', ...reviewRef(ctx, id) },
+});
 
 /** The live page the agent names; an archived one is refused as already deleted, anything else as not found. */
 async function livePage(tx: DbTransaction, actor: Actor, ref: string): Promise<DocumentRow> {
@@ -42,6 +45,7 @@ export const deleteTool = defineTool({
     page_id: z.string().min(1).max(64),
     reason: z.string().trim().min(1).max(500),
   },
+  output: OUTPUT.delete,
   async run(args, ctx) {
     const { actor, agent } = ctx;
     return withTenantTx(actor.tenantId, async (tx) => {
@@ -66,7 +70,7 @@ export const deleteTool = defineTool({
         .where(
           and(eq(suggestions.tenantId, actor.tenantId), eq(suggestions.documentId, doc.id), eq(suggestions.kind, 'archive'), eq(suggestions.status, 'open'))
         );
-      if (open) return asked(doc.title, open.id);
+      if (open) return asked(ctx, doc.id, doc.title, open.id);
 
       const [space] = await tx
         .select({ reviewRequired: spaces.reviewRequired })
@@ -87,11 +91,14 @@ export const deleteTool = defineTool({
             proposedBy: agent.agentId,
           })
           .returning({ id: suggestions.id });
-        return asked(doc.title, row!.id);
+        return asked(ctx, doc.id, doc.title, row!.id);
       }
 
       await archivePageTx(tx, actor, await lockPage(tx, actor.tenantId, doc.id));
-      return `Deleted "${doc.title}". A person can restore it from the page.`;
+      return {
+        text: `Deleted "${doc.title}". A person can restore it from the page.`,
+        structured: { page_id: doc.id, result: 'deleted', ...reviewRef(ctx, null) },
+      };
     });
   },
 });

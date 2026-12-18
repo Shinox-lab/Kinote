@@ -78,7 +78,7 @@ describe('MCP tree tools', () => {
     expect((await s.doc(w.sep29)).indexedVersionId).not.toBeNull();
     const res = await s.call('kinote_move', { page_id: short(w.sep29), under: 'Finance' });
     expect(res.isError, res.text).toBe(false);
-    expect(res.text).toBe('Moved "29Sep" under the top of Finance. It waits for review again.');
+    expect(res.text).toMatch(/^Moved "29Sep" under the top of Finance\. It is waiting for review \(review [0-9a-f]{8}\)\.$/);
     const moved = await s.doc(w.sep29);
     expect(moved.spaceId).toBe(finance);
     expect(moved.indexedVersionId).toBeNull();
