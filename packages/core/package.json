@@ -12,7 +12,11 @@
     "@kinote/shared": "workspace:*",
     "drizzle-orm": "^0.44.5",
     "yaml": "^2.8.0",
+    "yazl": "^3.3.1",
     "yjs": "^13.6.33",
     "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/yazl": "^3.3.1"
   }
 }

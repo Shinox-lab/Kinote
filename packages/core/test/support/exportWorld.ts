@@ -1,7 +1,10 @@
 import { expect } from 'vitest';
+import * as Y from 'yjs';
+import { createServerEditor } from '@kinote/shared';
+import { DRAWINGS_MAP } from '@kinote/contracts';
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { documents, pageFieldValues, spaces, withTenantTx } from '@kinote/db';
+import { documents, pageFieldValues, pages, spaces, withTenantTx } from '@kinote/db';
 import { bootstrapTenant, createAgent, signUpMember } from '../../../../apps/api/test/support/testkit.js';
 import { uploadRequest } from '../../../../apps/api/test/support/multipart.js';
 
@@ -67,6 +70,29 @@ export async function exportWorld(app: FastifyInstance) {
   // Archived directly: the route wants the space emptied first, which is not what this world is about.
   await withTenantTx(tenant.id, (tx) => tx.update(spaces).set({ archivedAt: new Date() }).where(and(eq(spaces.tenantId, tenant.id), eq(spaces.id, old))));
 
+  // A page whose live document holds a drawing (one rectangle) and a link to Laptop setup.
+  const flow = await page(eng, 'Flow', 'Placeholder.');
+  const editor = createServerEditor();
+  const ydoc = editor.blocksToYDoc([
+    { id: 'p1', type: 'paragraph', content: [{ type: 'pageLink', props: { documentId: laptop, title: 'Laptop setup' } }], children: [] },
+    { id: 'd1', type: 'drawing', props: { drawingId: 'dr1', title: 'Signup flow' }, children: [] },
+  ] as never, 'document-store');
+  ydoc.getMap('meta').set('title', 'Flow');
+  const scene = new Y.Map<unknown>();
+  ydoc.getMap<Y.Map<unknown>>(DRAWINGS_MAP).set('dr1', scene);
+  scene.set('r1', { id: 'r1', index: 'a0', version: 1, versionNonce: 1, type: 'rectangle', x: 0, y: 0, width: 80, height: 40 });
+  await withTenantTx(tenant.id, (tx) =>
+    tx.update(pages).set({ ydocState: Buffer.from(Y.encodeStateAsUpdate(ydoc)) }).where(and(eq(pages.tenantId, tenant.id), eq(pages.documentId, flow)))
+  );
+
+  // One comment thread on Onboarding.
+  const thread = await req('POST', headers, `/api/v1/pages/${onboarding}/threads`, {
+    block_id: null,
+    quote: 'Start here',
+    body: [{ id: 'c1', type: 'paragraph', content: [{ type: 'text', text: 'Looks good', styles: {} }], children: [] }],
+  });
+  expect(thread.statusCode, thread.body).toBe(201);
+
   // Inbox items: the owner's, a member's, then three re-attributed as made by agents and a connector.
   const ownInbox = await page(inboxSpace.id, 'My note', 'Mine.');
   const memberInbox = await page(inboxSpace.id, 'Member note', 'Private.', null, member.headers);
@@ -83,7 +109,7 @@ export async function exportWorld(app: FastifyInstance) {
 
   return {
     tenant, owner, member, headers, inboxSpace, eng, sales, old,
-    pricing, archived, onboarding, laptop, customers, acme, globex, stage, seats, png,
+    pricing, archived, onboarding, laptop, customers, acme, globex, stage, seats, png, flow,
     ownInbox, memberInbox, byOwnerAgent, byMemberAgent, byConnector,
   };
 }
