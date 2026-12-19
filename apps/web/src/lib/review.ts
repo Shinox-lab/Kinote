@@ -1,4 +1,4 @@
-import type { ReviewItem } from '@kinote/contracts';
+import type { ReviewItem, ReviewRequestItem } from '@kinote/contracts';
 import { formatBytes } from './fileUi.js';
 import { mimeLabel } from './mime.js';
 
@@ -26,7 +26,20 @@ export function fileMeta(item: Pick<ReviewItem, 'file'>): string | null {
   return item.file ? `${mimeLabel(item.file.mimeType)} · ${formatBytes(item.file.sizeBytes)}` : null;
 }
 
-/** The Reviews screen's phone detail param: `?review=<version id>`. */
-export function parseReviewSearch(search: Record<string, unknown>): { review?: string } {
-  return typeof search.review === 'string' && search.review !== '' ? { review: search.review } : {};
+/** The Reviews screen's params: `?review=<version id>` (phone detail) and `?agent=<agent id>` (only that agent's items). */
+export function parseReviewSearch(search: Record<string, unknown>): { review?: string; agent?: string } {
+  return {
+    ...(typeof search.review === 'string' && search.review !== '' ? { review: search.review } : {}),
+    ...(typeof search.agent === 'string' && search.agent !== '' ? { agent: search.agent } : {}),
+  };
+}
+
+/** The Reviews page's bar when `?agent=` narrows it to one agent (null name: the agent is not in the list, e.g. not yours). */
+export function agentFilterText(name: string | null): string {
+  return `Showing changes from ${name ?? 'one agent'}`;
+}
+
+/** A standalone request's heading: a delete request, or a change to a page. */
+export function requestHeading(item: Pick<ReviewRequestItem, 'suggestion' | 'document'>): string {
+  return item.suggestion.kind === 'archive' ? `Delete ‘${item.document.title}’` : `Change to ‘${item.document.title}’`;
 }

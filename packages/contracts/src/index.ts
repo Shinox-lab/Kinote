@@ -61,6 +61,7 @@ export const AuditEventTypeSchema = z.enum([
   'agent.created',
   'agent.updated',
   'agent.stopped',
+  'agent.undone',
   'agent.edit',
   'agent.token_issued',
   'agent.token_revoked',
@@ -603,6 +604,8 @@ export type PageDetails = z.infer<typeof PageDetailsSchema>;
 /** Query of GET /api/v1/reviews: an optional space to narrow the queue to (validated by the handler: a bad id is 404 `space_not_found`). */
 export const ReviewQuerySchema = z.object({
   space_id: z.string().optional(),
+  /** Only what this agent caused: versions it wrote, versions its captures made, its suggestions. */
+  agent: z.string().optional(),
 });
 
 /**
@@ -623,7 +626,7 @@ export const SuggestionSummarySchema = z.object({
   blockedBy: z.enum(['removal', 'protection', 'conflict', 'no_edit_access']),
   /** What a conflicting citation's source is called, when `blockedBy` is `conflict`. */
   conflictWith: z.string().nullable(),
-  status: z.enum(['open', 'accepted', 'declined', 'stale']),
+  status: z.enum(['open', 'accepted', 'declined', 'stale', 'withdrawn']),
   captureId: z.string().uuid().nullable(),
   /** Who proposed it directly (an agent's kinote_edit); null for a capture's suggestions. */
   proposedBy: z.object({ type: z.enum(['user', 'agent']), id: z.string().uuid(), name: z.string() }).nullable(),
@@ -669,6 +672,25 @@ export type ReviewItem = z.infer<typeof ReviewItemSchema>;
 
 /** Reply of GET /api/v1/reviews (oldest version first). */
 export const ReviewListSchema = z.array(ReviewItemSchema);
+
+/**
+ * A request a person decides that has no held version to sit in: an open suggestion (a delete request, an edit
+ * turned into a suggestion) on a page with nothing waiting for review. GET /api/v1/reviews/requests.
+ */
+export const ReviewRequestItemSchema = z.object({
+  suggestion: SuggestionSummarySchema,
+  document: z.object({
+    id: z.string().uuid(),
+    title: z.string(),
+    icon: z.string().nullable(),
+    kind: z.enum(['page', 'file']),
+    spaceId: z.string().uuid(),
+    spaceName: z.string(),
+  }),
+  canDecide: z.boolean(),
+});
+export type ReviewRequestItem = z.infer<typeof ReviewRequestItemSchema>;
+export const ReviewRequestListSchema = z.array(ReviewRequestItemSchema);
 
 /** Query of GET /api/v1/updates: how many recent changes to return (default 8, at most 30). */
 export const UpdatesQuerySchema = z.object({
@@ -1344,6 +1366,9 @@ export const AgentTokenSchema = z.object({
   lastUsedAt: z.string().datetime().nullable(),
   expiresAt: z.string().datetime().nullable(),
   revokedAt: z.string().datetime().nullable(),
+  /** When the key was last turned away at sign-in, and why. */
+  lastRefusedAt: z.string().datetime().nullable(),
+  lastRefusedReason: z.enum(['expired', 'revoked', 'agent_disabled', 'owner_left']).nullable(),
 });
 export type AgentToken = z.infer<typeof AgentTokenSchema>;
 
@@ -1361,6 +1386,17 @@ export const AgentSchema = z.object({
   approveInClient: z.boolean(),
   grants: z.array(z.object({ spaceId: z.string().uuid(), spaceName: z.string(), role: z.enum(['viewer', 'editor']) })),
   tokens: z.array(AgentTokenSchema),
+  /** What waits for a person because of it, as Reviews page items (the Reviews page's agent filter lists the same). */
+  waiting: z.object({ versions: z.number().int(), suggestions: z.number().int(), captures: z.number().int(), total: z.number().int() }),
+  /** Refused tool calls and sign-ins in the last 24 hours, and up to five of the most recent. */
+  refusals: z.object({
+    last24h: z.number().int(),
+    recent: z.array(
+      z.object({ at: z.string().datetime(), source: z.enum(['sign_in', 'tool']), tool: z.string().nullable(), reason: z.string() })
+    ),
+  }),
+  /** For each space it has a grant on: whether its changes wait for review there. */
+  review: z.array(z.object({ spaceId: z.string().uuid(), spaceName: z.string(), spaceRequiresReview: z.boolean(), changesWait: z.boolean() })),
 });
 export type Agent = z.infer<typeof AgentSchema>;
 export const AgentListSchema = z.array(AgentSchema);
@@ -1384,11 +1420,27 @@ export type UpdateAgentRequest = z.input<typeof UpdateAgentRequestSchema>;
 
 /** Stop an agent: disable it and undo what it captured since `since`. */
 export const StopAgentRequestSchema = z.object({ since: z.string().datetime() });
+/** What Stop and undo reverses besides captures, by kind (GET .../stop-preview, and the stop's result). */
+const UndoCountsShape = {
+  created: z.number().int(),
+  edited: z.number().int(),
+  deleted: z.number().int(),
+  moved: z.number().int(),
+  restored: z.number().int(),
+  suggestions: z.number().int(),
+  /** Left because someone else changed the page after the agent. */
+  kept: z.number().int(),
+  /** Files it replaced: not undone. */
+  filesNotUndone: z.array(z.object({ id: z.string().uuid(), title: z.string() })),
+};
+export const StopPreviewSchema = z.object({ captures: z.number().int(), ...UndoCountsShape });
+export type StopPreview = z.infer<typeof StopPreviewSchema>;
 export const StopAgentResponseSchema = z.object({
   agent: AgentSchema,
   undone: z.number().int(),
   changedSince: z.number().int(),
   captures: z.number().int(),
+  ...UndoCountsShape,
 });
 export type StopAgentResponse = z.infer<typeof StopAgentResponseSchema>;
 

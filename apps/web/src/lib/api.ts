@@ -56,12 +56,14 @@ import {
   UsageSummarySchema,
   RetryVersionResponseSchema,
   ReviewListSchema,
+  ReviewRequestListSchema,
   UpdatesResponseSchema,
   SearchResponseSchema,
   SourceListSchema,
   AgentListSchema,
   AgentSettingsSchema,
   StopAgentResponseSchema,
+  StopPreviewSchema,
   AgentSchema,
   AgentTokenSchema,
   IssueAgentTokenResponseSchema,
@@ -278,6 +280,14 @@ export async function fetchBytes(path: string): Promise<{ bytes: ArrayBuffer; mi
 }
 
 const e = encodeURIComponent;
+/** `?space_id=…&agent=…`, either or both, or nothing. */
+const reviewQuery = (spaceId?: string, agentId?: string) => {
+  const q = new URLSearchParams();
+  if (spaceId) q.set('space_id', spaceId);
+  if (agentId) q.set('agent', agentId);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+};
 const send = (method: 'POST' | 'PATCH', body?: unknown): RequestInit =>
   body === undefined ? { method } : { method, body: JSON.stringify(body) };
 const del: RequestInit = { method: 'DELETE' };
@@ -412,8 +422,9 @@ export const api = {
     request(`/api/v1/pages/${e(pageId)}/compare?from=${from}&to=${to}`, BlockDiffSchema),
   restoreVersion: (pageId: string, n: number) =>
     request(`/api/v1/pages/${e(pageId)}/versions/${n}/restore`, VersionSummarySchema, send('POST')),
-  reviewQueue: (spaceId?: string) =>
-    request(`/api/v1/reviews${spaceId ? `?space_id=${e(spaceId)}` : ''}`, ReviewListSchema),
+  reviewQueue: (spaceId?: string, agentId?: string) => request(`/api/v1/reviews${reviewQuery(spaceId, agentId)}`, ReviewListSchema),
+  reviewRequests: (spaceId?: string, agentId?: string) =>
+    request(`/api/v1/reviews/requests${reviewQuery(spaceId, agentId)}`, ReviewRequestListSchema),
   updates: (limit = 8) => request(`/api/v1/updates?limit=${limit}`, UpdatesResponseSchema),
   attention: () => request('/api/v1/attention', AttentionListSchema),
   recent: (limit = 3) => request(`/api/v1/recent?limit=${limit}`, RecentResponseSchema),
@@ -475,6 +486,7 @@ export const api = {
   // Agents (admin)
   listAgents: () => request('/api/v1/agents', AgentListSchema),
   stopAgent: (id: string, since: string) => request(`/api/v1/agents/${e(id)}/stop`, StopAgentResponseSchema, send('POST', { since })),
+  stopPreview: (id: string, since: string) => request(`/api/v1/agents/${e(id)}/stop-preview?since=${e(since)}`, StopPreviewSchema),
   agentSettings: () => request('/api/v1/agents/settings', AgentSettingsSchema),
   updateAgentSettings: (body: { agents_may_answer: boolean }) =>
     request('/api/v1/agents/settings', AgentSettingsSchema, send('PATCH', body)),

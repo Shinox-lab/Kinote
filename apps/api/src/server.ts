@@ -40,6 +40,7 @@ import {
   AgentListSchema,
   AgentSchema,
   StopAgentResponseSchema,
+  StopPreviewSchema,
   AgentTokenSchema,
   IssueAgentTokenResponseSchema,
   SourceSchema,
@@ -56,6 +57,7 @@ import {
   BlockDiffSchema,
   CollabTokenResponseSchema,
   ReviewListSchema,
+  ReviewRequestListSchema,
   UpdatesResponseSchema,
   RecentResponseSchema,
   LinkTargetListSchema,
@@ -139,6 +141,7 @@ import {
   listAgents,
   revokeAgentToken,
   stopAgent,
+  previewStopAgent,
   updateAgent,
   updateAgentSettings,
 } from './routes/agents.js';
@@ -168,7 +171,7 @@ import {
   getPageDrawing,
   getVersionDiff,
 } from './routes/pages.js';
-import { listReviewQueue } from './routes/reviews.js';
+import { listReviewQueue, listReviewRequests } from './routes/reviews.js';
 import { answerCapture, createCapture, getCapture, listCaptures } from './routes/captures.js';
 import { acceptSuggestion, declineSuggestion, listPageSuggestions } from './routes/suggestions.js';
 import {
@@ -816,6 +819,10 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
 
   // Stopping an agent (disable, revoke) works while the workspace is suspended: a leaked token keeps reading.
   // Stopping a leaking agent must work while the workspace is suspended.
+  app.get('/api/v1/agents/:id/stop-preview', { config: { whenSuspended: 'allow' } }, async (req, reply) => {
+    const res = await previewStopAgent(actorOf(req), (req.params as { id: string }).id, req.query);
+    return reply.send(parseReply(StopPreviewSchema, res));
+  });
   app.post('/api/v1/agents/:id/stop', { config: { whenSuspended: 'allow' } }, async (req, reply) => {
     const res = await stopAgent(actorOf(req), (req.params as { id: string }).id, req.body, opts.collab);
     return reply.send(parseReply(StopAgentResponseSchema, res));
@@ -1358,6 +1365,10 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
 
   app.get('/api/v1/reviews', async (req, reply) => {
     return reply.send(parseReply(ReviewListSchema, await listReviewQueue(actorOf(req), req.query)));
+  });
+
+  app.get('/api/v1/reviews/requests', async (req, reply) => {
+    return reply.send(parseReply(ReviewRequestListSchema, await listReviewRequests(actorOf(req), req.query)));
   });
 
   app.post('/api/v1/versions/:id/approve', async (req, reply) => {

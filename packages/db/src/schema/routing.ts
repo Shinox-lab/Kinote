@@ -201,7 +201,7 @@ export const suggestions = pgTable(
     /** Who proposed it directly (an agent's kinote_edit); null for the engine's capture suggestions. */
     proposedByType: text('proposed_by_type', { enum: ['user', 'agent'] }),
     proposedBy: uuid('proposed_by'),
-    status: text('status', { enum: ['open', 'accepted', 'declined', 'stale'] }).notNull().default('open'),
+    status: text('status', { enum: ['open', 'accepted', 'declined', 'stale', 'withdrawn'] }).notNull().default('open'),
     resolvedBy: uuid('resolved_by'),
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

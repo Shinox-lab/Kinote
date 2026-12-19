@@ -1,4 +1,5 @@
 import type { FastifyRequest } from 'fastify';
+import { recordRefusal, refusalOf, type RefusalReason } from './refusals.js';
 import { and, eq, isNull, lt, or, type SQL } from 'drizzle-orm';
 import { withTenantTx, agents, agentTokens, memberships, sources, sourceTokens, tenants } from '@kinote/db';
 import { AppError, AGENT_SCOPES, type AgentScope } from '@kinote/contracts';
@@ -251,6 +252,7 @@ async function agentActorWhere(
   which: SQL,
   now: Date
 ): Promise<{ actor: Actor; agent: AgentAuth } | null> {
+  let refused: { tokenId: string; reason: RefusalReason } | null = null;
   const found = await withTenantTx(tenantId, async (tx) => {
     const [row] = await tx
       .select({ token: agentTokens, agent: agents, slug: tenants.slug, ownerRole: memberships.role })
@@ -261,7 +263,9 @@ async function agentActorWhere(
       .where(and(eq(agentTokens.tenantId, tenantId), which, isNull(tenants.deletedAt)));
     if (!row) return null;
     const { token, agent, ownerRole } = row;
-    if (token.revokedAt || (token.expiresAt && token.expiresAt <= now) || agent.disabledAt || !ownerRole) {
+    const verdict = refusalOf(token, agent.disabledAt !== null, Boolean(ownerRole), now);
+    if (verdict.refused) {
+      if (verdict.record) refused = { tokenId: token.id, reason: verdict.record };
       return null;
     }
     await tx
@@ -274,9 +278,13 @@ async function agentActorWhere(
           or(isNull(agentTokens.lastUsedAt), lt(agentTokens.lastUsedAt, new Date(now.getTime() - LAST_USED_EVERY_MS)))
         )
       );
-    return { ...row, ownerRole };
+    return { ...row, ownerRole: ownerRole! };
   });
-  if (!found) return null;
+  if (!found) {
+    const r = refused as { tokenId: string; reason: RefusalReason } | null;
+    if (r) await recordRefusal(tenantId, r.tokenId, r.reason, now);
+    return null;
+  }
   const known = new Set<string>(AGENT_SCOPES);
   return {
     actor: {

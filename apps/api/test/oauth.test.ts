@@ -447,6 +447,7 @@ describe('OAuth tokens', () => {
       'kinote_review',
       'kinote_review_list',
       'kinote_search',
+      'kinote_whoami',
     ]);
     const init = await mcpRequest(app, res.body.access_token, 'initialize', {
       protocolVersion: '2025-06-18',

@@ -44,6 +44,11 @@ test('an owner creates an agent, grants it a space, issues a Read token once, th
   expect(token).toMatch(/^lwagt_[0-9a-f]{32}\./);
   const origin = new URL(page.url()).origin;
   await expect(dialog).toContainText(`claude mcp add --transport http kinote ${origin}/mcp --header "Authorization: Bearer ${token}"`);
+  // The connection text is the documented format: prefix, then unpadded base64url JSON naming the same key.
+  const connection = await dialog.getByLabel('Connection text').inputValue();
+  expect(connection).toMatch(/^kinote-connect:v1:[A-Za-z0-9_-]+$/);
+  const decoded = JSON.parse(Buffer.from(connection.slice('kinote-connect:v1:'.length), 'base64url').toString('utf8'));
+  expect(decoded).toMatchObject({ v: 1, address: `${origin}/mcp`, key: token });
   await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(dialog).toHaveCount(0);
   expect(await page.content()).not.toContain(token);

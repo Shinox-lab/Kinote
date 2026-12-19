@@ -4,6 +4,7 @@ import {
   text,
   boolean,
   integer,
+  date,
   timestamp,
   jsonb,
   uniqueIndex,
@@ -150,6 +151,12 @@ export const agentTokens = pgTable(
     refreshExpiresAt: timestamp('refresh_expires_at', { withTimezone: true }),
     /** Browser sign-in only: the client that signed in. */
     oauthClientId: uuid('oauth_client_id').references(() => oauthClients.id, { onDelete: 'set null' }),
+    /** When the key was last turned away at sign-in, and why (agent_tokens_last_refused_reason_check). */
+    lastRefusedAt: timestamp('last_refused_at', { withTimezone: true }),
+    lastRefusedReason: text('last_refused_reason', { enum: ['expired', 'revoked', 'agent_disabled', 'owner_left'] }),
+    /** The UTC day `refusedCount` counts refusals for. */
+    refusedDay: date('refused_day', { mode: 'string' }),
+    refusedCount: integer('refused_count').notNull().default(0),
   },
   (t) => [
     uniqueIndex('agent_tokens_tenant_hash_idx').on(t.tenantId, t.tokenHash),

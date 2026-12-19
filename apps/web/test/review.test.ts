@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { ReviewItem } from '@kinote/contracts';
-import { REJECT_NOTE_MAX, approveBlockedReason, fileMeta, rejectNoteState } from '../src/lib/review.js';
+import { REJECT_NOTE_MAX, approveBlockedReason, fileMeta, parseReviewSearch, rejectNoteState } from '../src/lib/review.js';
 
 describe('rejectNoteState', () => {
   test('a note of 1 to 300 characters is valid', () => {
@@ -54,5 +54,17 @@ describe('fileMeta', () => {
   test('an unknown type is just a file, and a page has no file line', () => {
     expect(fileMeta(file('application/x-brand-new', 10))).toBe('File · 10 B');
     expect(fileMeta({ file: null })).toBeNull();
+  });
+});
+
+describe('parseReviewSearch', () => {
+  test('keeps a review id and an agent id, together or alone', () => {
+    expect(parseReviewSearch({ review: 'v1', agent: 'a1' })).toEqual({ review: 'v1', agent: 'a1' });
+    expect(parseReviewSearch({ agent: 'a1' })).toEqual({ agent: 'a1' });
+    expect(parseReviewSearch({ review: 'v1' })).toEqual({ review: 'v1' });
+  });
+
+  test('drops empty or non-string values', () => {
+    expect(parseReviewSearch({ review: '', agent: 3 })).toEqual({});
   });
 });

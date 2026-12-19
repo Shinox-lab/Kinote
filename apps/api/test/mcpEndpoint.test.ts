@@ -231,6 +231,7 @@ describe('the /mcp endpoint', () => {
       'kinote_review',
       'kinote_review_list',
       'kinote_search',
+      'kinote_whoami',
     ]);
   });
 
@@ -240,9 +241,10 @@ describe('the /mcp endpoint', () => {
     const all = res.body.result.tools as Array<{ _meta?: { ui?: { visibility?: string[] } } }>;
     // The review panel's own tool is app-only: an MCP Apps host does not show it to the model.
     const tools = all.filter((t) => !(t._meta?.ui?.visibility && !t._meta.ui.visibility.includes('model')));
-    assert.equal(tools.length, 7);
-    // Annotations are for the host's approval defaults, not the model's prompt: not counted.
-    const total = tools.reduce((n, t) => n + estimateTokens(JSON.stringify({ ...t, annotations: undefined })), 0);
+    assert.equal(tools.length, 8);
+    // Annotations are for the host's approval defaults, and outputSchema for checking structuredContent, not the
+    // model's prompt: not counted.
+    const total = tools.reduce((n, t) => n + estimateTokens(JSON.stringify({ ...t, annotations: undefined, outputSchema: undefined })), 0);
     assert.ok(total < 2000, `tool definitions use ${total} tokens`);
   });
 });

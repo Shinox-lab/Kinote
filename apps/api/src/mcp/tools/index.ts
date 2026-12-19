@@ -12,9 +12,10 @@ import { replaceTool } from './replace.js';
 import { reviewDecideTool, reviewListTool, reviewTool } from './review.js';
 import { searchTool } from './search.js';
 import { TREE_TOOLS } from './tree.js';
+import { whoamiTool } from './whoami.js';
 
 /** The tools `/mcp` serves, in `tools/list` order. Each needs the `read` scope. */
-export const READ_TOOLS: readonly ToolDef[] = [browseTool, searchTool, readTool, downloadTool, relatedTool, askTool, reviewTool, reviewListTool];
+export const READ_TOOLS: readonly ToolDef[] = [browseTool, searchTool, readTool, downloadTool, relatedTool, askTool, reviewTool, reviewListTool, whoamiTool];
 /** The tools that file into the wiki; each needs the `capture` scope. */
 export const CAPTURE_TOOLS: readonly ToolDef[] = [captureTool, captureActionTool, ...UPLOAD_TOOLS];
 /** The tools that change pages directly; each needs the `edit` scope. */

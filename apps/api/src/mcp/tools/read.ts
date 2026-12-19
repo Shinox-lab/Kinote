@@ -15,7 +15,8 @@ import { editHintFor } from '../editHint.js';
 import { documentName, flattenBlocks, type BlockLike } from '@kinote/shared';
 import { contentBlock, decodeCursor, encodeCursor, idMatches as sameId, MAX_RESULT_TOKENS, pageLink, shortId } from '../format.js';
 import { resolvePageRef, ToolError } from '../refs.js';
-import { defineTool, type ToolContext } from '../tool.js';
+import { OUTPUT, pageState } from '../results.js';
+import { defineTool, type ToolContext, type ToolOutput } from '../tool.js';
 
 type Level = 'outline' | 'section' | 'full' | 'info' | 'versions';
 interface ReadCursor {
@@ -366,6 +367,7 @@ export const readTool = defineTool({
     section_id: z.string().min(1).max(64).optional(),
     cursor: z.string().max(2000).optional(),
   },
+  output: OUTPUT.read,
   async run(args, ctx) {
     const { actor, deps } = ctx;
     const doc = await withTenantTx(actor.tenantId, (tx) => resolvePageRef(tx, actor, args.page_id));
@@ -387,11 +389,22 @@ export const readTool = defineTool({
       if (!fits) throw new ToolError(BAD_CURSOR);
     }
     const facts = await factsOf(ctx, doc);
-    if (args.level === 'versions') return readVersions(ctx, doc, facts, cursor?.i ?? 0);
+    // The same page object on every level and every part of a paged read.
+    const pageObj = {
+      page_id: doc.id,
+      kind: doc.kind === 'file' ? 'file' : 'page',
+      title: doc.title,
+      space_id: doc.spaceId,
+      version: facts.latest?.number ?? null,
+      state: pageState(facts.latest?.status ?? null),
+      indexed_version: facts.indexedNumber ?? null,
+    };
+    const respond = (text: string): ToolOutput => ({ text, structured: pageObj });
+    if (args.level === 'versions') return respond(await readVersions(ctx, doc, facts, cursor?.i ?? 0));
     if (doc.kind === 'file') {
       if (args.level === 'section') throw new ToolError(NO_SECTIONS);
-      if (args.level === 'info' || args.level === 'outline') return readInfo(ctx, doc, facts);
-      return readFile(ctx, doc, facts, cursor?.i ?? 0, cursor?.o ?? 0);
+      if (args.level === 'info' || args.level === 'outline') return respond(await readInfo(ctx, doc, facts));
+      return respond(await readFile(ctx, doc, facts, cursor?.i ?? 0, cursor?.o ?? 0));
     }
 
     const level: Level = (cursor?.l as Level | undefined) ?? args.level ?? 'outline';
@@ -405,8 +418,8 @@ export const readTool = defineTool({
     const { title, blocks, fields } = await liveBlocksOf(ctx, doc);
     const head = header(ctx, doc, facts);
     const fieldsLine = await fieldsLineOf(ctx, doc, fields);
-    if (level === 'info') return readInfo(ctx, { ...doc, title }, facts, { blocks, fieldsLine });
-    if (level === 'outline') return outline(head, title, doc.id, blocks, fieldsLine);
+    if (level === 'info') return respond(await readInfo(ctx, { ...doc, title }, facts, { blocks, fieldsLine }));
+    if (level === 'outline') return respond(outline(head, title, doc.id, blocks, fieldsLine));
 
     let from = 0;
     let to = blocks.length;
@@ -425,12 +438,12 @@ export const readTool = defineTool({
     }
     const slice = blocks.slice(from, to);
     const units = await Promise.all(slice.map(async (b) => `[${shortId(b.id)}] ${await blockMarkdown(b)}`));
-    return paged(head, title, doc.id, units, cursor?.i ?? 0, cursor?.o ?? 0, (i, o) => ({
+    return respond(paged(head, title, doc.id, units, cursor?.i ?? 0, cursor?.o ?? 0, (i, o) => ({
       p: doc.id,
       l: level,
       ...(sectionId ? { s: sectionId } : {}),
       i,
       ...(o ? { o } : {}),
-    }), fieldsLine);
+    }), fieldsLine));
   },
 });

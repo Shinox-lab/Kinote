@@ -51,8 +51,12 @@ describe('a real MCP client over HTTP', () => {
       'kinote_review',
       'kinote_review_list',
       'kinote_search',
+      'kinote_whoami',
     ]);
 
+    // The SDK client checks structuredContent against the listed outputSchema.
+    const me = await client.callTool({ name: 'kinote_whoami', arguments: {} });
+    assert.equal((me.structuredContent as { agent: { id: string } }).agent.id, w.agentId);
     const map = textOf(await client.callTool({ name: 'kinote_browse', arguments: {} }));
     assert.ok(map.includes(`- Onboarding (${short(page)})`), map);
     const found = textOf(await client.callTool({ name: 'kinote_search', arguments: { query: 'laptop first day' } }));
@@ -69,7 +73,7 @@ describe('a real MCP client over HTTP', () => {
     const rows = await withTenantTx(w.tenant.id, (tx) =>
       tx.select().from(auditEvents).where(and(eq(auditEvents.type, 'mcp.tool_call'), eq(auditEvents.actorId, w.agentId)))
     );
-    assert.equal(rows.length, 6);
+    assert.equal(rows.length, 7);
   });
 });
 
@@ -91,7 +95,7 @@ describe('a real MCP client files a capture', () => {
       client = new Client({ name: 'kinote-test', version: '1.0.0' });
       await client.connect(new StreamableHTTPClientTransport(new URL(`${address}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
       assert.match(client.getInstructions() ?? '', /Use kinote_capture to file new information/);
-      assert.equal((await client.listTools()).tools.length, 15);
+      assert.equal((await client.listTools()).tools.length, 16);
 
       setTimeout(() => void w.run(), 100);
       const previewed = textOf(

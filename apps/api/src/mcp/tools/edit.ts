@@ -1,10 +1,12 @@
 import { z } from 'zod';
-import { withTenantTx } from '@kinote/db';
+import { and, desc, eq } from 'drizzle-orm';
+import { versions, withTenantTx } from '@kinote/db';
 import { AppError } from '@kinote/contracts';
 import { runAgentEdits } from '../edit/apply.js';
 import type { AgentEdit, EditOutcome } from '../edit/plan.js';
 import { dataBlock, pageLink } from '../format.js';
 import { resolvePageRef, ToolError } from '../refs.js';
+import { OUTPUT, pageState, reviewRef } from '../results.js';
 import { defineTool } from '../tool.js';
 
 /** Most edits one call may carry, and the longest Markdown one insert may add. */
@@ -39,13 +41,14 @@ export const editTool = defineTool({
     page_id: z.string().min(1).max(64),
     edits: z.array(editSchema).min(1).max(MAX_EDITS),
   },
+  output: OUTPUT.edit,
   async run(args, ctx) {
     const { actor, agent, deps } = ctx;
     if (!deps.collab) throw new AppError('internal_error');
     const doc = await withTenantTx(actor.tenantId, (tx) => resolvePageRef(tx, actor, args.page_id));
     if (doc.kind === 'file') throw new ToolError(FILE_REFUSED);
     ctx.touch([doc.id]);
-    const { outcomes } = await runAgentEdits(
+    const { outcomes, version } = await runAgentEdits(
       { actor, agentId: agent.agentId, agentName: agent.agentName, collab: deps.collab },
       doc,
       args.edits as AgentEdit[]
@@ -54,6 +57,28 @@ export const editTool = defineTool({
     const link = pageLink(agent, deps.publicUrl, doc.id, doc.kind);
     const text = `${dataBlock('edit', body)}${link ? `\nLink: ${link}` : ''}`;
     if (outcomes.every((o) => o.result === 'refused')) throw new ToolError(text);
-    return text;
+    // No new version (only suggestions): the page's latest stands.
+    const latest =
+      version ??
+      (await withTenantTx(actor.tenantId, async (tx) => {
+        const [v] = await tx
+          .select({ id: versions.id, number: versions.number, status: versions.status })
+          .from(versions)
+          .where(and(eq(versions.tenantId, actor.tenantId), eq(versions.documentId, doc.id)))
+          .orderBy(desc(versions.number))
+          .limit(1);
+        return v ?? null;
+      }));
+    const held = version?.status === 'pending_review' ? version.id : null;
+    return {
+      text,
+      structured: {
+        page_id: doc.id,
+        version: latest?.number ?? null,
+        state: pageState((latest?.status ?? null) as never),
+        ...reviewRef(ctx, held),
+        edits: outcomes.map((o) => ({ label: o.label, result: o.result, detail: o.detail, suggestion_id: o.suggestionId ?? null })),
+      },
+    };
   },
 });

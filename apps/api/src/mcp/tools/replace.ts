@@ -10,6 +10,7 @@ import { uploadLink } from '../links.js';
 import { beginLinkUpload, cancelUpload, takeUpload } from '../upload/store.js';
 import { shellQuote } from './download.js';
 import { resolvePageRef, ToolError } from '../refs.js';
+import { OUTPUT, pageState, reviewMarker, reviewRef } from '../results.js';
 import { defineTool, type ToolContext, type ToolOutput } from '../tool.js';
 import { INLINE_BYTES } from './download.js';
 import { formatSize } from './read.js';
@@ -64,11 +65,13 @@ export async function commitReplace(
   const held = await withTenantTx(actor.tenantId, (tx) =>
     fileReviewDecision(tx, { tenantId: actor.tenantId, spaceId: doc.spaceId, createdByType: 'agent', createdBy: actor.principalId })
   );
-  const next = held ? `waiting for review in ${target.spaceName}` : ver.status === 'stored' ? 'stored (no text)' : 'being read';
+  // Held is decided now; the version reaches pending_review once it has been read. Its id is what a person decides.
+  const heldId = held ? ver.id : null;
+  const next = held ? `waiting for review in ${target.spaceName}${heldId ? ` — ${reviewMarker(heldId)}` : ''}` : ver.status === 'stored' ? 'stored (no text)' : 'being read';
   const link = pageLink(ctx.agent, deps.publicUrl, doc.id, 'file');
   return {
     text: [`Replaced: ${ver.fileName} is now v${ver.number} (was v${baseVersion}) · ${next}`, ...(link ? [link] : [])].join('\n'),
-    structured: { page_id: doc.id, version: ver.number, status: ver.status },
+    structured: { page_id: doc.id, version: ver.number, status: ver.status, state: heldId ? 'waiting_for_review' : pageState(ver.status), ...reviewRef(ctx, heldId) },
   };
 }
 
@@ -125,6 +128,7 @@ export const replaceTool = defineTool({
     upload_id: z.string().min(1).max(64).optional(),
     file_name: z.string().min(1).max(255).optional(),
   },
+  output: OUTPUT.replace,
   async run(args, ctx) {
     const given = [args.content_text, args.content_base64, args.upload_id].filter((v) => v !== undefined).length;
     if (given > 1) throw new ToolError('Send only one of content_text, content_base64 and upload_id.');

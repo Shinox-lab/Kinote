@@ -1,3 +1,4 @@
+import { reviewMarker } from '../results.js';
 import { suggestions, withTenantTx, writeAuditEvent, type DocumentRow } from '@kinote/db';
 import { AppError } from '@kinote/contracts';
 import { capturesAlwaysReviewed, readLiveBlocks, takePageSnapshot, type Actor } from '@kinote/core';
@@ -18,7 +19,7 @@ export async function runAgentEdits(
   ctx: { actor: Actor; agentId: string; agentName: string; collab: CollabClient; now?: Date },
   doc: DocumentRow,
   edits: AgentEdit[]
-): Promise<{ outcomes: EditOutcome[]; versionId: string | null }> {
+): Promise<{ outcomes: EditOutcome[]; versionId: string | null; version: { id: string; number: number; status: string } | null }> {
   const { actor, agentId, collab } = ctx;
   const tenantId = actor.tenantId;
   const now = ctx.now ?? new Date();
@@ -43,6 +44,8 @@ export async function runAgentEdits(
   }
 
   let versionId: string | null = null;
+
+  let snap: { id: string; number: number; status: string } | null = null;
   if (plan.apply.length > 0) {
     let refusedAll: string | null = null;
     try {
@@ -64,14 +67,15 @@ export async function runAgentEdits(
     const forceReview = await withTenantTx(tenantId, (tx) => capturesAlwaysReviewed(tx, { tenantId, type: 'agent', id: agentId }));
     const version = await takePageSnapshot({ tenantId, pageId: doc.id, reason: 'agent', actorType: 'agent', actorId: agentId, manual: false, forceReview });
     versionId = version?.id ?? null;
-    const detail = version?.status === 'pending_review' ? 'waiting for review' : 'indexing';
+    snap = version ? { id: version.id, number: version.number, status: version.status } : null;
+    const detail = version?.status === 'pending_review' ? reviewMarker(version.id) : 'indexing';
     for (const index of changed) plan.outcomes[index] = { ...plan.outcomes[index]!, detail };
   }
 
   const outcomes = plan.outcomes.map((o, i) => o ?? { label: `edit ${i + 1}`, result: 'refused' as const, detail: 'not understood' });
   await withTenantTx(tenantId, async (tx) => {
     if (plan.suggest.length > 0) {
-      await tx.insert(suggestions).values(
+      const made = await tx.insert(suggestions).values(
         plan.suggest.map(({ index, draft }) => ({
           tenantId,
           documentId: doc.id,
@@ -81,7 +85,10 @@ export async function runAgentEdits(
           proposedByType: 'agent' as const,
           proposedBy: agentId,
         }))
-      );
+      ).returning({ id: suggestions.id });
+      plan.suggest.forEach(({ index }, i) => {
+        outcomes[index] = { ...outcomes[index]!, suggestionId: made[i]!.id };
+      });
     }
     const count = (r: EditOutcome['result']) => outcomes.filter((o) => o.result === r).length;
     await writeAuditEvent(tx, {
@@ -94,5 +101,5 @@ export async function runAgentEdits(
       payload: { applied: count('applied'), suggested: count('suggested'), refused: count('refused'), versionId },
     });
   });
-  return { outcomes, versionId };
+  return { outcomes, versionId, version: snap };
 }
