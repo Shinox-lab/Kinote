@@ -109,7 +109,7 @@ function withoutNul(document: ExtractedDocument): ExtractedDocument {
  *    text means `indexing` with its `version.index` job.
  *
  * Failures are thrown and the version stays `extracting`: `extractor_unavailable`
- * is retried by the queue; `file_unreadable` and `file_text_too_large` are final
+ * is retried by the queue; `file_unreadable`, `file_read_timeout` and `file_text_too_large` are final
  * (the worker's dead-letter step marks the version `failed`).
  */
 export async function extractVersion(

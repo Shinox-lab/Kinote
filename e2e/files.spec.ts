@@ -630,3 +630,31 @@ test('on a phone, where the sidebar is closed, uploads still show their progress
   await expect(panel.getByRole('listitem').filter({ hasText: 'Image.svg' })).toContainText('not supported');
   await context.close();
 });
+
+test('a file that is archived and restored goes back into search; a withdrawn one is put back by hand', async ({ browser, request }) => {
+  const world = await seedWorld(request, { reviewRequired: false });
+  const id = await uploadViaApi(request, world, world.owner, textFile('Holiday.txt', 'text/plain', `Closed on 25 December ${world.suffix}.`));
+  await waitForFileBadge(request, world, world.owner, id, /^Indexed/);
+  const page = await openAs(browser, world, world.owner);
+  await page.goto(`/w/${world.slug}/f/${id}`);
+  const status = page.getByRole('status', { name: 'File status: Indexed · v1' });
+  const menu = page.getByRole('button', { name: 'File actions' });
+  await expect(status).toBeVisible();
+
+  await menu.click();
+  await page.getByRole('button', { name: 'Archive…' }).click();
+  await page.getByRole('button', { name: 'Archive file' }).click();
+  await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+  await menu.click();
+  await page.getByRole('button', { name: 'Restore file' }).click();
+  await expect(page.getByText('Archived', { exact: true })).toHaveCount(0);
+  await expect(status).toBeVisible();
+
+  await menu.click();
+  await page.getByRole('button', { name: 'Withdraw from index…' }).click();
+  await page.getByRole('button', { name: 'Withdraw file' }).click();
+  await expect(page.getByRole('note')).toHaveText('This file is withdrawn: it is not in search or answers.');
+  await page.getByRole('button', { name: 'Index again' }).click();
+  await expect(status).toBeVisible();
+  await expect(page.getByRole('note')).toHaveCount(0);
+});

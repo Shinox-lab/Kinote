@@ -4,9 +4,9 @@ from __future__ import annotations
 import os
 from io import BytesIO
 from threading import Lock
-from typing import Any, Dict
+from typing import Any, Dict, List
 
-from app.errors import Unreadable
+from app.errors import TimedOut, Unreadable
 from app.mapping import to_extracted
 
 EXTENSION = {
@@ -20,6 +20,9 @@ EXTENSION = {
     "gif": "gif",
 }
 IMAGES = {"png", "jpeg", "webp", "gif"}
+# How much of Docling's errors one log line carries.
+LOGGED_ERRORS = 3
+LOGGED_ERROR_CHARS = 300
 
 _converter: Any = None
 _lock = Lock()
@@ -50,11 +53,32 @@ def _get_converter() -> Any:
         return _converter
 
 
+def _value(field: Any) -> str:
+    return str(getattr(field, "value", field))
+
+
+def _why(status: str, errors: List[Any]) -> str:
+    """One bounded line for the log: Docling's status and its first errors (the same texts Docling logs itself)."""
+    parts = [f"status={status}"]
+    for err in errors[:LOGGED_ERRORS]:
+        page = getattr(err, "page_no", None)
+        message = " ".join(str(getattr(err, "error_message", "")).split())[:LOGGED_ERROR_CHARS]
+        where = [getattr(err, "module_name", ""), _value(getattr(err, "category", None)), f"page {page}" if page else ""]
+        parts.append(f"{' '.join(w for w in where if w)}: {message}")
+    if len(errors) > LOGGED_ERRORS:
+        parts.append(f"and {len(errors) - LOGGED_ERRORS} more")
+    return "; ".join(parts)
+
+
 def interpret(result: Any, file_type: str) -> Dict[str, Any]:
     """Only a complete success is indexed. Docling reports PARTIAL_SUCCESS when pages failed or the time
-    limit hit: indexing that would silently drop text, so it is refused like any unreadable file."""
-    if getattr(result.status, "name", str(result.status)) != "SUCCESS":
-        raise Unreadable()
+    limit hit: indexing that would silently drop text, so it is refused. Running out of time says nothing
+    about the file, so it is told apart from an unreadable one."""
+    status = getattr(result.status, "name", str(result.status))
+    if status != "SUCCESS":
+        errors = list(getattr(result, "errors", None) or [])
+        timed_out = any(_value(getattr(err, "category", None)) == "timeout" for err in errors)
+        raise (TimedOut if timed_out else Unreadable)(_why(status, errors))
     doc = result.document
     return to_extracted(
         doc.iterate_items(),
@@ -72,5 +96,5 @@ def convert_with_docling(data: bytes, file_type: str) -> Dict[str, Any]:
     try:
         result = _get_converter().convert(source, raises_on_error=False)
     except ConversionError as err:
-        raise Unreadable() from err
+        raise Unreadable(f"Docling refused it: {' '.join(str(err).split())[:LOGGED_ERROR_CHARS]}") from err
     return interpret(result, file_type)

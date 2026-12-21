@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { jobs, versions, withTenantTx } from '@kinote/db';
 import { createTestDb, type TestDb } from '@kinote/db/testing';
-import { ERROR_SENTENCES } from '@kinote/contracts';
+import { AppError, ERROR_SENTENCES } from '@kinote/contracts';
 import { InMemoryObjectStorage } from '@kinote/shared';
 import { FakeExtractor } from '@kinote/core';
 import { seedFileDocument, uploadFixtureFile } from '../../../packages/core/test/fixtures/fileSeed.js';
@@ -83,6 +83,18 @@ describe('the file.extract job', () => {
     const row = await versionOf(seed.tenantId, v.id);
     expect(row.status).toBe('failed');
     expect(row.error).toBe(`Extraction failed after 1 attempt: ${ERROR_SENTENCES.file_unreadable}`);
+  });
+
+  it('fails a file that took too long at once, and does not call it damaged', async () => {
+    const storage = new InMemoryObjectStorage();
+    const seed = await seedFileDocument();
+    const v = await uploadFixtureFile(seed, storage, 'a.pdf', '%PDF-1.7\nany\n');
+    const slow = { extract: async () => { throw new AppError('file_read_timeout'); } };
+    const done = await runPendingJobsForTenant(seed.tenantId, { handlers: extractOnly, storage, extractor: slow });
+    expect(done.map((j) => [j.queue, j.status])).toEqual([['file.extract', 'dead_letter']]);
+    const row = await versionOf(seed.tenantId, v.id);
+    expect(row.status).toBe('failed');
+    expect(row.error).toBe('Extraction failed after 1 attempt: Reading this file took too long. Try again later, or split it into smaller files.');
   });
 
   it('leaves a version that was withdrawn meanwhile alone when the job dead-letters', async () => {

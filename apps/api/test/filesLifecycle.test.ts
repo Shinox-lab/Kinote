@@ -190,7 +190,7 @@ describe('file lifecycle', () => {
     assert.deepEqual(indexJobs, []);
   });
 
-  test('archive (an editor) removes it from the index; restore brings it back withdrawn', async () => {
+  test('archive (an editor) removes it from the index; restore puts it back', async () => {
     const c = await setup();
     const up = await indexedFile(c);
     const denied = await post(c.viewer.headers, `/api/v1/files/${up.document.id}/archive`);
@@ -209,8 +209,118 @@ describe('file lifecycle', () => {
     const restored = await post(c.editor.headers, `/api/v1/files/${up.document.id}/restore`);
     assert.equal(restored.statusCode, 200, restored.body);
     assert.equal(restored.json().archivedAt, null);
-    assert.equal((await versionRow(c.tenant.id, up.version.id)).status, 'withdrawn');
+    assert.equal((await versionRow(c.tenant.id, up.version.id)).status, 'indexing');
+    await settle(c.tenant.id);
+    assert.equal((await versionRow(c.tenant.id, up.version.id)).status, 'indexed');
+    assert.ok((await chunkRows(c.tenant.id, up.document.id)).length > 0);
+    assert.equal((await docRow(c.tenant.id, up.document.id)).publishedVersionId, up.version.id);
+  });
+
+  const archiveAndRestore = async (c: Ctx, id: string) => {
+    for (const action of ['archive', 'restore']) {
+      const res = await post(c.editor.headers, `/api/v1/files/${id}/${action}`);
+      assert.equal(res.statusCode, 200, res.body);
+    }
+  };
+
+  test('restoring a file whose text was never read reads it again', async () => {
+    const c = await setup();
+    const up = await upload(c.editor.headers, c.docs.id, 'scan.pdf', '%PDF-1.7\nno marker: the fake extractor cannot read this');
+    await settle(c.tenant.id);
+    assert.equal((await versionRow(c.tenant.id, up.version.id)).status, 'failed');
+    extractor = { extract: () => new FakeExtractor().extract({ body: new TextEncoder().encode('FAKE-EXTRACT\nclosed on 25 December'), fileName: 'scan.pdf', file: {} as never }) };
+    await archiveAndRestore(c, up.document.id);
+    const back = await versionRow(c.tenant.id, up.version.id);
+    assert.equal(back.status, 'extracting');
+    assert.equal(back.error, null);
+    await settle(c.tenant.id);
+    assert.equal((await versionRow(c.tenant.id, up.version.id)).status, 'indexed');
+  });
+
+  test('restoring in a review space sends the file to review, not straight into search', async () => {
+    const c = await setup();
+    const up = await indexedFile(c, c.strict.id);
+    assert.equal((await versionRow(c.tenant.id, up.version.id)).status, 'pending_review');
+    await archiveAndRestore(c, up.document.id);
+    await settle(c.tenant.id);
+    assert.equal((await versionRow(c.tenant.id, up.version.id)).status, 'pending_review');
     assert.deepEqual(await chunkRows(c.tenant.id, up.document.id), []);
+  });
+
+  test('restoring a file with no text publishes it again for download', async () => {
+    const c = await setup();
+    const up = await upload(c.editor.headers, c.docs.id, 'blank.pdf', '%PDF-1.7\nFAKE-EXTRACT-EMPTY\n');
+    await settle(c.tenant.id);
+    await archiveAndRestore(c, up.document.id);
+    assert.equal((await versionRow(c.tenant.id, up.version.id)).status, 'stored');
+    assert.equal((await docRow(c.tenant.id, up.document.id)).publishedVersionId, up.version.id);
+  });
+
+  test('a file a reviewer withdrew stays withdrawn through archive and restore', async () => {
+    const c = await setup();
+    const up = await indexedFile(c);
+    assert.equal((await post(c.reviewer.headers, `/api/v1/files/${up.document.id}/withdraw`)).statusCode, 200);
+    await archiveAndRestore(c, up.document.id);
+    assert.equal((await versionRow(c.tenant.id, up.version.id)).status, 'withdrawn');
+  });
+
+  test('a file its source removed stays withdrawn when restored', async () => {
+    const c = await setup();
+    const up = await indexedFile(c);
+    await withTenantTx(c.tenant.id, (tx) =>
+      tx.update(documents).set({ sourceDeletedAt: new Date() }).where(eq(documents.id, up.document.id))
+    );
+    await archiveAndRestore(c, up.document.id);
+    assert.equal((await versionRow(c.tenant.id, up.version.id)).status, 'withdrawn');
+    const again = await post(c.editor.headers, `/api/v1/versions/${up.version.id}/retry`);
+    assert.equal(again.statusCode, 409, again.body);
+  });
+
+  test('restoring brings back the version that was in search when a newer one was rejected', async () => {
+    const c = await setup();
+    const v1 = await indexedFile(c);
+    const res = await app.inject(uploadRequest(`/api/v1/files/${v1.document.id}/versions`, c.editor.headers, { name: 'policy.txt', data: 'A newer text nobody wanted.' }));
+    assert.equal(res.statusCode, 201, res.body);
+    const v2 = res.json().version.id as string;
+    await withTenantTx(c.tenant.id, (tx) => tx.update(versions).set({ status: 'rejected' }).where(eq(versions.id, v2)));
+    await archiveAndRestore(c, v1.document.id);
+    await settle(c.tenant.id);
+    assert.equal((await versionRow(c.tenant.id, v1.version.id)).status, 'indexed');
+    assert.equal((await versionRow(c.tenant.id, v2)).status, 'rejected');
+  });
+
+  test('an editor puts a withdrawn file back into search by hand; it then survives archive and restore', async () => {
+    const c = await setup();
+    const up = await indexedFile(c);
+    await post(c.reviewer.headers, `/api/v1/files/${up.document.id}/withdraw`);
+    const viewer = await post(c.viewer.headers, `/api/v1/versions/${up.version.id}/retry`);
+    assert.equal(viewer.statusCode, 403);
+    const res = await post(c.editor.headers, `/api/v1/versions/${up.version.id}/retry`);
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(res.json().status, 'indexing');
+    await settle(c.tenant.id);
+    assert.ok((await chunkRows(c.tenant.id, up.document.id)).length > 0);
+    await archiveAndRestore(c, up.document.id);
+    assert.equal((await versionRow(c.tenant.id, up.version.id)).status, 'indexing');
+  });
+
+  test('by hand in a review space a withdrawn file goes to review', async () => {
+    const c = await setup();
+    const up = await indexedFile(c, c.strict.id);
+    await post(c.ownerHeaders, `/api/v1/files/${up.document.id}/withdraw`);
+    const res = await post(c.editor.headers, `/api/v1/versions/${up.version.id}/retry`);
+    assert.equal(res.statusCode, 200, res.body);
+    assert.equal(res.json().status, 'pending_review');
+  });
+
+  test('only the latest version of a withdrawn file goes back by hand', async () => {
+    const c = await setup();
+    const v1 = await indexedFile(c);
+    await app.inject(uploadRequest(`/api/v1/files/${v1.document.id}/versions`, c.editor.headers, { name: 'policy.txt', data: 'Second text.' }));
+    await post(c.reviewer.headers, `/api/v1/files/${v1.document.id}/withdraw`);
+    const res = await post(c.editor.headers, `/api/v1/versions/${v1.version.id}/retry`);
+    assert.equal(res.statusCode, 409, res.body);
+    assert.equal(res.json().error, 'version_not_failed');
   });
 
   test('restoring a file whose parent page was archived puts it at the top of the space', async () => {

@@ -236,6 +236,7 @@ export function FilePage() {
     placement: file.placement,
     hasPublished: file.publishedVersion !== null,
     role,
+    error: file.latestVersion?.error,
   });
   const canEditSpreadsheet =
     controls.replace &&
@@ -249,7 +250,7 @@ export function FilePage() {
     file.latestVersion !== null &&
     file.latestVersion.mimeType === MIME.xlsx &&
     shown.id !== file.latestVersion.id;
-  const failedId = file.latestVersion?.id;
+  const latestId = file.latestVersion?.id;
   const type = fileType(file.title, shown?.mimeType ?? latest?.mimeType);
   const info = (
     <FileRail
@@ -356,9 +357,9 @@ export function FilePage() {
           <p role="note" className="text-sm">
             {banner.text}
           </p>
-          {controls.retry && failedId && (
-            <Button variant="secondary" onClick={() => retry.mutate(failedId)} disabled={retry.isPending}>
-              {retry.isPending ? 'Retrying…' : 'Retry'}
+          {(controls.retry || controls.indexAgain) && latestId && (
+            <Button variant="secondary" onClick={() => retry.mutate(latestId)} disabled={retry.isPending}>
+              {controls.indexAgain ? (retry.isPending ? 'Queuing…' : 'Index again') : retry.isPending ? 'Retrying…' : 'Retry'}
             </Button>
           )}
         </div>

@@ -45,7 +45,9 @@ import {
 import { signMediaToken, verifyMediaToken, type ObjectStorage } from '@kinote/shared';
 import { actorForUser } from '../auth/actor.js';
 import {
+  requeueWithdrawnFile,
   requireVisibleParent,
+  versionToRestore,
   withdrawLiveVersions,
   wouldCreateCycle,
 } from '../documents/lifecycle.js';
@@ -665,8 +667,9 @@ export async function dismissRemoval(actor: Actor, fileId: string): Promise<Docu
 
 /**
  * Restores an archived file: a space admin, or in the Inbox its creator. The
- * file comes back withdrawn (its versions stay `withdrawn`; uploading it again
- * goes through review and indexing). A parent that is archived or no longer a
+ * file goes back towards search under the space's review rule (`requeueWithdrawnFile`),
+ * unless a reviewer had withdrawn it or its source removed it: then it stays
+ * `withdrawn`. A parent that is archived or no longer a
  * page of the same space is dropped: the file returns at the top of the space.
  */
 export async function restoreFile(actor: Actor, fileId: string): Promise<DocumentSummary> {
@@ -701,6 +704,8 @@ export async function restoreFile(actor: Actor, fileId: string): Promise<Documen
       .set({ archivedAt: null, parentId })
       .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, fileId)))
       .returning();
+    const back = doc.sourceDeletedAt === null ? await versionToRestore(tx, updated!) : null;
+    if (back) await requeueWithdrawnFile(tx, updated!, back);
     await writeAuditEvent(tx, {
       tenantId: actor.tenantId,
       type: 'file.restored',

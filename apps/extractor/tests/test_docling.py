@@ -74,3 +74,36 @@ def test_a_picture_of_text_is_read_by_ocr():
     text = " ".join(" ".join(s["headingPath"]) + " " + s["text"] for s in doc["sections"]).lower()
     assert "tangerine" in text
     assert doc["ocrUsed"] is True
+
+
+def make_scanned_pdf(lines) -> bytes:
+    """An A4 page that is one JPEG picture of text: no text layer, as a scanner or a phone makes it."""
+    from io import BytesIO
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    page = Image.new("RGB", (1240, 1754), "white")
+    for i, line in enumerate(lines):
+        ImageDraw.Draw(page).text((120, 150 + i * 90), line, fill="black", font=ImageFont.load_default(size=40))
+    out = BytesIO()
+    page.save(out, format="PDF", resolution=150)
+    return out.getvalue()
+
+
+def test_a_scanned_pdf_is_read_by_ocr():
+    from app.docling_convert import convert_with_docling
+
+    doc = convert_with_docling(make_scanned_pdf(["Holiday notice", "All branches are closed on 25 December."]), "pdf")
+    text = " ".join(" ".join(s["headingPath"]) + " " + s["text"] for s in doc["sections"]).lower()
+    assert "branches are closed" in text and "december" in text
+    assert doc["pageCount"] == 1
+
+
+def test_a_document_over_the_time_limit_is_timed_out_not_unreadable(monkeypatch):
+    from app import docling_convert
+    from app.errors import TimedOut
+
+    monkeypatch.setattr(docling_convert, "_converter", None)
+    monkeypatch.setenv("EXTRACTOR_DOCUMENT_TIMEOUT_S", "0.01")
+    with pytest.raises(TimedOut):
+        docling_convert.convert_with_docling(make_scanned_pdf(["Too slow"]), "pdf")

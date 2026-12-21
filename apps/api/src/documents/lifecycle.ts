@@ -1,14 +1,24 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import {
   rowsOf,
+  auditEvents,
   documents,
+  enqueueJob,
   versions,
   chunks,
   type DbTransaction,
   type DocumentRow,
 } from '@kinote/db';
 import { AppError } from '@kinote/contracts';
-import { requireDocumentRole, assertValidUuid, deletePlacementIndex, type Actor } from '@kinote/core';
+import {
+  requireDocumentRole,
+  assertValidUuid,
+  deletePlacementIndex,
+  fileReviewDecision,
+  publishStoredVersion,
+  type Actor,
+  type VersionRow,
+} from '@kinote/core';
 
 // Lifecycle rules shared by pages and files: the same document lock order, the
 // same review-return table, the same cycle check. Callers hold the document lock.
@@ -45,7 +55,7 @@ export async function requireVisibleParent(
  * Takes a document out of the index (Rule 9: removing is fast): every version
  * that is extracting, indexed, indexing, failed, stored or waiting for review becomes `withdrawn`
  * and the document's chunks are deleted. `failed` is included so a withdrawn
- * page can never be revived by Retry (which only accepts `failed`). The caller
+ * page can never be revived by Retry (which accepts `failed`, and `withdrawn` only for a file). The caller
  * holds the document lock and clears `indexed_version_id`.
  */
 export async function withdrawLiveVersions(tx: DbTransaction, tenantId: string, documentId: string) {
@@ -63,6 +73,71 @@ export async function withdrawLiveVersions(tx: DbTransaction, tenantId: string, 
     .delete(chunks)
     .where(and(eq(chunks.tenantId, tenantId), eq(chunks.documentId, documentId)));
   await deletePlacementIndex(tx, tenantId, documentId);
+}
+
+/**
+ * Puts a file's `withdrawn` version back on its way into search, under the review rule every file
+ * version follows: read again when its text never was, else waiting for review, kept for download
+ * when it has no text, or queued for indexing. The caller holds the document lock and has checked
+ * that the source did not remove the file.
+ */
+export async function requeueWithdrawnFile(tx: DbTransaction, doc: DocumentRow, ver: VersionRow): Promise<void> {
+  const { tenantId } = doc;
+  const set = (values: Partial<VersionRow>) =>
+    tx.update(versions).set(values).where(and(eq(versions.tenantId, tenantId), eq(versions.id, ver.id)));
+
+  // Never read (or it failed to): the review rule is applied once its text is there.
+  if (ver.extractedKey === null && !ver.noText) {
+    await set({ status: 'extracting', error: null });
+    await enqueueJob(tx, { tenantId, queue: 'file.extract', idempotencyKey: `extract:${ver.id}`, payload: { versionId: ver.id } });
+    return;
+  }
+  const { createdByType, createdBy } = ver;
+  if (await fileReviewDecision(tx, { tenantId, spaceId: doc.spaceId, createdByType, createdBy })) {
+    await set({ status: 'pending_review', indexedAt: null, ...(ver.noText ? {} : { error: null }) });
+    return;
+  }
+  if (ver.noText) {
+    await publishStoredVersion(tx, tenantId, doc, ver.id);
+    return;
+  }
+  await set({ status: 'indexing', error: null });
+  await enqueueJob(tx, { tenantId, queue: 'version.index', idempotencyKey: `index:${ver.id}`, payload: { versionId: ver.id } });
+}
+
+/**
+ * The version a restored file comes back with: the newest one archiving took out. Null when there is
+ * none, or when a reviewer withdrew the file and nobody has put it back since: restoring must not undo that.
+ */
+export async function versionToRestore(tx: DbTransaction, doc: DocumentRow): Promise<VersionRow | null> {
+  const { tenantId } = doc;
+  const [ver] = await tx
+    .select()
+    .from(versions)
+    .where(and(eq(versions.tenantId, tenantId), eq(versions.documentId, doc.id), eq(versions.status, 'withdrawn')))
+    .orderBy(desc(versions.number))
+    .limit(1);
+  if (!ver) return null;
+  const lastEvent = async (type: string, subjectId: string) => {
+    const [event] = await tx
+      .select({ at: auditEvents.createdAt })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.tenantId, tenantId),
+          eq(auditEvents.type, type),
+          eq(auditEvents.subjectId, subjectId),
+          gt(auditEvents.createdAt, ver.createdAt)
+        )
+      )
+      .orderBy(desc(auditEvents.createdAt))
+      .limit(1);
+    return event?.at ?? null;
+  };
+  const withdrawn = await lastEvent('file.withdrawn', doc.id);
+  if (withdrawn === null) return ver;
+  const putBack = await lastEvent('version.retried', ver.id);
+  return putBack !== null && putBack > withdrawn ? ver : null;
 }
 
 /**
