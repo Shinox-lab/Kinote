@@ -10,8 +10,10 @@ RUN apt-get update \
     && useradd --create-home --uid 10001 app
 WORKDIR /repo/apps/extractor
 COPY apps/extractor/requirements.txt ./
-# CPU builds of torch keep the image far smaller than the default CUDA wheels.
-RUN pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu \
+# CPU builds of torch keep the image far smaller than the default CUDA wheels. Pinned: torch 2.16 refuses the
+# file format of the OCR models (RapidOCR's .pth), so every scan and image fails. Before raising it, run the
+# test target with EXTRACTOR_DOCLING_TESTS=1.
+RUN pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu \
     && pip install -r requirements.txt
 USER app
 ENV HOME=/home/app

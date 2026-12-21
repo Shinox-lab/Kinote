@@ -72,6 +72,7 @@ export function FileMenu({
     { key: 'replace', label: 'Replace file…', show: controls.replace, run: onReplace },
     { key: 'rename', label: 'Rename…', show: controls.replace, run: () => setAction('rename') },
     { key: 'retry', label: 'Retry indexing', show: controls.retry && file.latestVersion !== null, run: () => retry.mutate() },
+    { key: 'index-again', label: 'Index again', show: controls.indexAgain && file.latestVersion !== null, run: () => retry.mutate() },
     { key: 'move', label: 'Move…', show: controls.move, run: () => setAction('move') },
     { key: 'withdraw', label: 'Withdraw from index…', show: controls.withdraw, run: () => setAction('withdraw') },
     { key: 'archive', label: 'Archive…', show: controls.archive, run: () => setAction('archive') },

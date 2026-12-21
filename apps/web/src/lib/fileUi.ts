@@ -27,6 +27,8 @@ export interface FileControls {
   archive: boolean;
   restore: boolean;
   retry: boolean;
+  /** A withdrawn file can go back into search (or to review). */
+  indexAgain: boolean;
   dismissRemoval: boolean;
   download: boolean;
   chunks: boolean;
@@ -49,6 +51,7 @@ export function fileControls({ role, spaceArchived, archived, placement, sourceD
     archive: live && rank >= RANK.editor,
     restore: archived && !spaceArchived && rank >= RANK.editor,
     retry: editor && (READ_FAILED.test(badge) || INDEX_FAILED.test(badge)),
+    indexAgain: editor && badge === 'Withdrawn' && !sourceDeleted,
     dismissRemoval: editor && placement === 'synced' && sourceDeleted,
     download: true,
     chunks: rank >= RANK.editor,
@@ -63,10 +66,12 @@ export interface FileBannerInput {
   /** A version is published (indexed) for everyone to read. */
   hasPublished: boolean;
   role: SpaceRole | null;
+  /** The latest version's stored failure ("Extraction failed after 1 attempt: …"), when it has one. */
+  error?: string | null;
 }
 
 /** The one sentence above a file's preview when something needs saying; null for a healthy file. */
-export function fileBanner({ badge, sourceDeleted, placement, hasPublished, role }: FileBannerInput): { tone: BadgeTone; text: string } | null {
+export function fileBanner({ badge, sourceDeleted, placement, hasPublished, role, error }: FileBannerInput): { tone: BadgeTone; text: string } | null {
   const rank = rankOf(role);
   if (sourceDeleted) {
     return placement === 'synced'
@@ -77,9 +82,11 @@ export function fileBanner({ badge, sourceDeleted, placement, hasPublished, role
     return hasPublished ? null : { tone: 'muted', text: 'Nothing has been published yet.' };
   }
   if (READ_FAILED.test(badge)) {
-    return { tone: 'danger', text: 'This file could not be read. Try again, or upload a corrected copy.' };
+    const why = error?.match(/^Extraction failed after \d+ attempts?: (.+)$/s)?.[1];
+    return { tone: 'danger', text: why ?? 'This file could not be read. Try again, or upload a corrected copy.' };
   }
   if (INDEX_FAILED.test(badge)) return { tone: 'danger', text: 'This file could not be indexed. Try again.' };
+  if (badge === 'Withdrawn') return { tone: 'muted', text: 'This file is withdrawn: it is not in search or answers.' };
   if (STORED.test(badge)) {
     return { tone: 'muted', text: 'No searchable text was found in this file. It is kept for download.' };
   }

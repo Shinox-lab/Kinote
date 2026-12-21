@@ -562,6 +562,11 @@ bytes are never fetched. A corrupt or timed-out workbook also falls back to the 
 accessibility choice: a 10k × 20 workbook is about 1.6 s and 33 MB JS heap on the benchmark machine, and a 50k × 20
 workbook about 6.5 s and 120 MB. The 25 MB cap bounds the input; it is not a hard heap cap.
 
+When a file ends in "Extraction failed", the extractor's log has one line saying why (`docker compose logs extractor`):
+`unreadable (pdf, 80918 bytes): status=…` for a file Docling could not read, `timed out (…)` for one over
+the 200 s limit per document (scans take the longest, so a slow server hits it on them first). The
+file's name is never logged; match the line by time, type and size.
+
 The extractor shares an internal network with the worker only: no internet, no database, no object storage. The worker
 sends the bytes and gets text back. With the extractor stopped, TXT, MD and CSV still work, audio and video are stored
 for download, and other files wait for it and fail with a plain sentence after their retries (Retry recovers them).

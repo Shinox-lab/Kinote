@@ -22,6 +22,7 @@ describe('fileControls', () => {
       archive: false,
       restore: false,
       retry: false,
+      indexAgain: false,
       dismissRemoval: false,
       download: true,
       chunks: false,
@@ -35,6 +36,14 @@ describe('fileControls', () => {
     expect(controls({ badge: 'Index failed' }).retry).toBe(true);
     expect(controls({ badge: 'Indexed · v1, v2 could not be read' }).retry).toBe(true);
     expect(controls({ badge: 'Indexed · v1, v2 failed to index' }).retry).toBe(true);
+  });
+
+  test('an editor puts a withdrawn file back into search, unless its source removed it', () => {
+    expect(controls({ badge: 'Withdrawn' })).toMatchObject({ indexAgain: true, retry: false });
+    expect(controls({ badge: 'Withdrawn', role: 'viewer' }).indexAgain).toBe(false);
+    expect(controls({ badge: 'Withdrawn', archived: true }).indexAgain).toBe(false);
+    expect(controls({ badge: 'Withdrawn', sourceDeleted: true }).indexAgain).toBe(false);
+    expect(controls().indexAgain).toBe(false);
   });
 
   test('a reviewer may also withdraw', () => {
@@ -104,6 +113,24 @@ describe('fileBanner', () => {
       'This file could not be read. Try again, or upload a corrected copy.'
     );
     expect(b({ badge: 'Index failed' })).toEqual({ tone: 'danger', text: 'This file could not be indexed. Try again.' });
+  });
+
+  test('a file that could not be read says why, when the server says why', () => {
+    const text = (error: string | null, badge = 'Extraction failed') => b({ badge, error })?.text;
+    expect(text('Extraction failed after 1 attempt: Reading this file took too long. Try again later, or split it into smaller files.')).toBe(
+      'Reading this file took too long. Try again later, or split it into smaller files.'
+    );
+    expect(text('Extraction failed after 5 attempts: The service is down (cause: it did not answer in time)', 'Indexed · v1, v2 could not be read')).toBe(
+      'The service is down (cause: it did not answer in time)'
+    );
+    expect(text(null)).toBe('This file could not be read. Try again, or upload a corrected copy.');
+    expect(b({ role: 'viewer', hasPublished: false, badge: 'Extraction failed', error: 'Extraction failed after 1 attempt: x' })?.text).toBe(
+      'Nothing has been published yet.'
+    );
+  });
+
+  test('a withdrawn file says it is out of search', () => {
+    expect(b({ badge: 'Withdrawn', hasPublished: false })).toEqual({ tone: 'muted', text: 'This file is withdrawn: it is not in search or answers.' });
   });
 
   test('a stored file explains why it cannot be searched', () => {

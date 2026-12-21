@@ -16,7 +16,7 @@ async function bytesOf(body: Uint8Array | Readable): Promise<Uint8Array> {
   return new Uint8Array(Buffer.concat(chunks));
 }
 
-/** Turns a file's bytes into text with structure. Throws `AppError`s: `extractor_unavailable` (retry), `file_unreadable`, `file_text_too_large`. */
+/** Turns a file's bytes into text with structure. Throws `AppError`s: `extractor_unavailable` (retry), `file_unreadable`, `file_read_timeout`, `file_text_too_large`. */
 export interface Extractor {
   extract(input: ExtractInput): Promise<ExtractedDocument>;
 }
@@ -121,7 +121,11 @@ export class HttpExtractor implements Extractor {
       const timedOut = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
       throw unavailable(timedOut ? 'the extractor did not answer in time' : 'the extractor could not be reached', err);
     }
-    if (response.status === 422) throw new AppError('file_unreadable');
+    if (response.status === 422) {
+      // Final either way: a file that ran out of time once would hold the extractor's only slot again on each retry.
+      const answer = (await response.json().catch(() => null)) as { error?: unknown } | null;
+      throw new AppError(answer?.error === 'timed_out' ? 'file_read_timeout' : 'file_unreadable');
+    }
     if (response.status === 413) throw new AppError('file_text_too_large');
     if (!response.ok) {
       throw unavailable(`the extractor answered ${response.status}`);

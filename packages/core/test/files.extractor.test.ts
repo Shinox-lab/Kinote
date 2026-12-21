@@ -123,6 +123,16 @@ describe('HttpExtractor', () => {
     expect(await codeOf(extract(b.url))).toBe('file_text_too_large');
   });
 
+  it('maps a 422 that says the file took too long to file_read_timeout', async () => {
+    const { url } = await serve(() => ({ status: 422, body: '{"error":"timed_out"}' }));
+    expect(await codeOf(extract(url))).toBe('file_read_timeout');
+  });
+
+  it('a 422 with any other body is still an unreadable file', async () => {
+    const { url } = await serve(() => ({ status: 422, body: 'not json' }));
+    expect(await codeOf(extract(url))).toBe('file_unreadable');
+  });
+
   it('treats a 500, an answer that breaks the contract, and no listener as unavailable', async () => {
     const a = await serve(() => ({ status: 500, body: 'boom' }));
     expect(await codeOf(extract(a.url))).toBe('extractor_unavailable');

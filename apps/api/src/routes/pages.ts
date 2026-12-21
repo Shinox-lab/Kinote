@@ -74,6 +74,7 @@ import {
 import type { BlockLike } from '@kinote/shared';
 import {
   requireVisibleParent,
+  requeueWithdrawnFile,
   withdrawLiveVersions,
   wouldCreateCycle,
   returnToReview,
@@ -1114,6 +1115,7 @@ export async function rejectVersion(
  * Retries indexing of a `failed` version: back to `indexing` (error cleared),
  * the keyed `version.index` job re-enqueued (the upsert revives a
  * dead-lettered job with attempts reset) and `version.retried` audited.
+ * A file's latest version may also be `withdrawn`: it goes back under the review rule (`requeueWithdrawnFile`).
  * Editor or higher on the document's space. Any other status is 409
  * `version_not_failed`; an archived document is 409 `page_archived`. The document row is locked first so the retry is
  * serialised with indexing, archive, withdraw and move.
@@ -1147,43 +1149,40 @@ export async function retryVersion(actor: Actor, versionId: string): Promise<Ret
     }
 
     const [ver] = await tx
-      .select({
-        id: versions.id,
-        number: versions.number,
-        status: versions.status,
-        extractedKey: versions.extractedKey,
-      })
+      .select()
       .from(versions)
       .where(and(eq(versions.tenantId, actor.tenantId), eq(versions.id, versionId)))
       .for('update');
     if (!ver) {
       throw new AppError('version_not_found');
     }
-    if (ver.status !== 'failed') {
+    // A page has "Index now" for this; a withdrawn file has no other way back than uploading it again.
+    const withdrawnFile =
+      doc.kind === 'file' && ver.status === 'withdrawn' && ver.id === doc.latestVersionId && doc.sourceDeletedAt === null;
+    if (ver.status !== 'failed' && !withdrawnFile) {
       throw new AppError('version_not_failed');
     }
 
-    // A file whose text was never read goes back to extraction; everything else to indexing.
-    const reextract = doc.kind === 'file' && ver.extractedKey === null;
-
+    if (withdrawnFile) {
+      await requeueWithdrawnFile(tx, doc, ver);
+    } else {
+      // A file whose text was never read goes back to extraction; everything else to indexing.
+      const reextract = doc.kind === 'file' && ver.extractedKey === null;
+      await tx
+        .update(versions)
+        .set({ status: reextract ? 'extracting' : 'indexing', error: null })
+        .where(and(eq(versions.tenantId, actor.tenantId), eq(versions.id, ver.id)));
+      await enqueueJob(tx, {
+        tenantId: actor.tenantId,
+        queue: reextract ? 'file.extract' : 'version.index',
+        idempotencyKey: `${reextract ? 'extract' : 'index'}:${ver.id}`,
+        payload: { versionId: ver.id },
+      });
+    }
     const [updated] = await tx
-      .update(versions)
-      .set({ status: reextract ? 'extracting' : 'indexing', error: null })
-      .where(
-        and(
-          eq(versions.tenantId, actor.tenantId),
-          eq(versions.id, ver.id),
-          eq(versions.status, 'failed')
-        )
-      )
-      .returning({ ...versionSummaryColumns, documentId: versions.documentId });
-
-    await enqueueJob(tx, {
-      tenantId: actor.tenantId,
-      queue: reextract ? 'file.extract' : 'version.index',
-      idempotencyKey: `${reextract ? 'extract' : 'index'}:${ver.id}`,
-      payload: { versionId: ver.id },
-    });
+      .select({ ...versionSummaryColumns, documentId: versions.documentId })
+      .from(versions)
+      .where(and(eq(versions.tenantId, actor.tenantId), eq(versions.id, ver.id)));
 
     await writeAuditEvent(tx, {
       tenantId: actor.tenantId,
@@ -1195,7 +1194,7 @@ export async function retryVersion(actor: Actor, versionId: string): Promise<Ret
       payload: { documentId: doc.id, number: ver.number },
     });
 
-    return { ...toVersionSummary(updated), documentId: updated.documentId };
+    return { ...toVersionSummary(updated!), documentId: updated!.documentId };
   });
 }
 
