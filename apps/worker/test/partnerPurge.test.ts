@@ -105,6 +105,19 @@ describe('erasing closed partner accounts', () => {
     expect(await purge()).toEqual({ erased: 1 });
   });
 
+  it('a workspace staff brought back by hand keeps its files and rows, whatever the account row says', async () => {
+    const back = await closedDaysAgo(31);
+    const due = await closedDaysAgo(31);
+    await withTenantTx(back.account_id, (tx) => tx.update(tenants).set({ deletedAt: null }).where(eq(tenants.id, back.account_id)));
+    const before = await rowsAnywhere(back.account_id);
+    expect(await purge()).toEqual({ erased: 1 });
+    expect((await storage.get(back.account_id, back.objectKey)).bytes).toEqual(bytes);
+    expect(await rowsAnywhere(back.account_id)).toBe(before);
+    expect(await rowsAnywhere(due.account_id)).toBe(0);
+    // Staff hear of it, once a day.
+    expect(errors).toHaveLength(1);
+  });
+
   it('an account past its date can no longer be restored', async () => {
     const a = await closedDaysAgo(30);
     await expect(restoreAccount('shinox', a.external_id)).rejects.toThrow(/30 days/);

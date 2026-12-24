@@ -280,7 +280,7 @@ list, invitations), its live editing sessions are closed, its slug becomes
 `deleted-<id>` so the name can be used again, and its data stays in the
 database (a `tenant.deleted` audit event records the old slug). Nothing purges
 those yet, except a closed partner account (see [Partner accounts](#partner-accounts)); undelete by hand by clearing
-`deleted_at` and restoring the slug.
+`deleted_at` and restoring the slug (a partner's workspace: only with `partner restore`).
 Members keep their accounts either way.
 
 The PDF and XLSX come from `packages/core/src/demo/fixtures/`; after changing
@@ -637,7 +637,12 @@ gets no mail and takes no seat. Do not remove it from a workspace: the client's 
 everything stored under the workspace's id in object storage, then every row. This cannot be undone. The S3 user therefore
 needs permission to **list** the bucket (`s3:ListBucket`) as well as to delete objects. In a bucket that keeps old
 versions, also set a rule that removes them, or the erased files stay as old versions. If an erase fails, the worker logs
-`erasing a closed partner account failed` and tries again the next day.
+`erasing a closed partner account failed` and tries again the next day. The same line with `not due` means someone
+brought the workspace back by hand instead of with `restore`: nothing was erased, but to the partner it is still closed.
+
+**A client who moved to paying Kinote directly is still the partner's account here:** the partner can suspend or close
+it, and closing erases it after 30 days. There is no command to release one yet. Before the first such upgrade, decide
+how to release clients.
 
 **What was done** is in the table `partner_events`: which credential did what to which client, when, and how it ended. It
 holds no names, content or secrets, and stays after an account is erased.
