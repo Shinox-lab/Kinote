@@ -185,8 +185,9 @@ workspace; no secret or question appears in logs or tables; the console puts a p
 
 ## Going live
 
-1. Merge and deploy the console, then mark the Shinox account.
-2. Merge and deploy Kinote. With no partner made, nothing changes for anyone.
+1. Merge Kinote, then the console (its copy of Kinote's contract is pinned to a Kinote commit). Deploy both, in either
+   order: with no partner made, nothing changes for anyone.
+2. Mark the Shinox account in the console.
 3. Make the partner and a **test** credential on the server; the owner hands it over privately.
 4. Run the nine tests on production with test clients, then close them.
 5. Send the booking platform the API description and the measured numbers. Make the real credential.
