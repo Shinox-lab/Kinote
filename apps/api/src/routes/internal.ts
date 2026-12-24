@@ -222,7 +222,7 @@ export interface InternalRouteOptions {
 }
 
 /** A workspace slug from its name: lowercase letters, digits and dashes; "workspace" when nothing is left. */
-function slugFrom(name: string): string {
+export function slugFrom(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
   return slug.length > 0 ? slug : 'workspace';
 }

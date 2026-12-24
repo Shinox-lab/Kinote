@@ -253,6 +253,7 @@ import {
   type SourceActor,
 } from './auth/actor.js';
 import { resolvePartner } from './auth/partnerAuth.js';
+import { registerPartnerRoutes } from './partner/routes.js';
 import { registerErrorHandler } from './errors.js';
 import { parseReply } from './reply.js';
 import { startExport, listExports, downloadExport, createExportLink, downloadExportByToken } from './routes/exports.js';
@@ -1393,6 +1394,8 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     const res = await retryVersion(actorOf(req), (req.params as any).id);
     return reply.send(parseReply(RetryVersionResponseSchema, res));
   });
+
+  registerPartnerRoutes(app, { publicUrl: opts.publicUrl });
 
   registerInternalRoutes(app, opts.controlPlaneTokens ?? [], {
     ...(opts.controlPlaneAllowedIps ? { allowedIps: opts.controlPlaneAllowedIps } : {}),
