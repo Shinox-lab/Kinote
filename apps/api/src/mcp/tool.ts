@@ -108,6 +108,33 @@ function cutArgs(args: unknown): unknown {
   return args;
 }
 
+/** Tools whose arguments are what a person asked. */
+const QUESTION_TOOLS = new Set(['kinote_search', 'kinote_ask']);
+
+/**
+ * What the tool log keeps of a call. A partner's clients are asked things like "is this safe while pregnant?", so
+ * for them the question is left out: of search and Ask only the settings that cannot hold it stay, and a call to a
+ * tool that does not exist (a misspelt search, say) keeps no text at all. Refusals often quote what was sent.
+ */
+export function logged(
+  tools: readonly ToolDef[],
+  name: string,
+  args: unknown,
+  error: string | null,
+  partnerAccount: boolean
+): { tool: string; args: unknown; error: string | null } {
+  const known = tools.some((t) => t.name === name);
+  if (!partnerAccount || (known && !QUESTION_TOOLS.has(name))) return { tool: name.slice(0, 100), args: cutArgs(args), error };
+  const refused = error === null ? null : 'Refused. What was sent is not stored for this account.';
+  if (!known) return { tool: 'unknown', args: {}, error: refused };
+  const { find, limit } = (args && typeof args === 'object' ? args : {}) as { find?: unknown; limit?: unknown };
+  return {
+    tool: name,
+    args: { ...(find === 'passages' || find === 'pages' ? { find } : {}), ...(typeof limit === 'number' ? { limit } : {}) },
+    error: refused,
+  };
+}
+
 const text = (t: string, isError = false): CallToolResult => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
 
 /**
@@ -126,6 +153,7 @@ export async function callTool(
   const { result, error } = await runCall(tools, ctx, name, rawArgs, pages);
 
   const resultText = (result.content[0] as { text: string }).text;
+  const kept = logged(tools, name, rawArgs ?? {}, error, agent.partnerAccount);
   try {
     await withTenantTx(actor.tenantId, (tx) =>
       writeAuditEvent(tx, {
@@ -136,17 +164,17 @@ export async function callTool(
         subjectType: 'agent',
         subjectId: agent.agentId,
         payload: {
-          tool: name.slice(0, 100),
-          args: cutArgs(rawArgs ?? {}),
+          tool: kept.tool,
+          args: kept.args,
           tokenId: agent.tokenId,
           pages: [...pages],
           resultTokens: estimateTokens(resultText),
-          error,
+          error: kept.error,
         },
       })
     );
   } catch (err) {
-    log.error({ err, tool: name }, 'mcp audit write failed');
+    log.error({ err, tool: kept.tool }, 'mcp audit write failed');
   }
   return result;
 }
