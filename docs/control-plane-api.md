@@ -94,12 +94,17 @@ pass as `after` for the next page, or `null` on the last page.
       "deletedAt": null,
       "ownerEmail": "owner@acme.example",
       "seats": 4,
-      "billingState": { "state": "ok", "manageUrl": null }
+      "billingState": { "state": "ok", "manageUrl": null },
+      "partner": null
     }
   ],
   "next": "6f1c…"
 }
 ```
+
+`partner` is the key of the partner that opened the workspace through the partner API (`docs/partner-api.md`), or `null`.
+Such a workspace is owned by the partner's service user, so `ownerEmail` is `null` until a person owns it, and the
+service user takes no seat. A server from before partners leaves the field out; treat that as `null`.
 
 **Paging, not `updatedSince`.** The spec's `updatedSince` filter was replaced by keyset paging on
 `(createdAt, id)`. New workspaces always come last, so a control plane picks up sign-ups by paging on from the last
@@ -109,7 +114,7 @@ id it saw.
 
 One workspace with its limits (`null`: none) and current-period usage. A deleted workspace is returned with
 `deletedAt` set. Unknown: `404 tenant_not_found`. It carries `billingState` as in the listing (a server without
-the `billing_state` feature leaves the field out; treat that as `ok`).
+the `billing_state` feature leaves the field out; treat that as `ok`) and `partner` as in the listing.
 
 ```json
 {

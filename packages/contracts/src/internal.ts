@@ -119,6 +119,8 @@ export const InternalTenantSchema = z.object({
   seats: z.number().int(),
   /** Optional so clients keep accepting servers from before the billing state existed. */
   billingState: BillingStateBodySchema.optional(),
+  /** The key of the partner that opened the workspace by API, or null. Optional: servers from before partners leave it out. */
+  partner: z.string().nullable().optional(),
 });
 export type InternalTenant = z.infer<typeof InternalTenantSchema>;
 
