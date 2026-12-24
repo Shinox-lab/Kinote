@@ -272,6 +272,9 @@ describe('error model', () => {
       router_unavailable: 503,
       extractor_unavailable: 503,
       source_unavailable: 503,
+      invalid_template: 400,
+      not_found: 404,
+      suspended: 423,
       internal_error: 500,
     });
     for (const code of [
@@ -298,6 +301,8 @@ describe('error model', () => {
       'whatsapp_not_linked',
       'not_removed',
       'source_name_taken',
+      'account_closed',
+      'limit_reached',
       'capture_not_waiting',
       'capture_not_previewed',
       'document_not_waiting',
