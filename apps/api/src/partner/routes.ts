@@ -4,7 +4,7 @@ import { AppError, PartnerExternalIdSchema, PartnerAccountSchema, type PartnerAc
 import { getDb, mapDbError, partnerEvents } from '@kinote/db';
 import { parseReply } from '../reply.js';
 import { requestLimit } from '../usageLimits.js';
-import { openAccount, readAccount, type AccountOptions, type Partner } from './accounts.js';
+import { issueKey, openAccount, readAccount, revokeKey, type AccountOptions, type Partner } from './accounts.js';
 
 /** Partner calls a minute, whichever credential and whichever client. */
 const CALLS_PER_MINUTE = 60;
@@ -60,5 +60,13 @@ export function registerPartnerRoutes(app: FastifyInstance, o: AccountOptions): 
   route('GET', '/accounts/:external_id', 'account.read', async (p, req) => ({
     status: 200,
     account: await readAccount(p, externalIdOf(req), o),
+  }));
+  route('POST', '/accounts/:external_id/keys', 'key.issue', async (p, req) => ({
+    status: 201,
+    account: await issueKey(p, externalIdOf(req), o),
+  }));
+  route('DELETE', '/accounts/:external_id/keys/:key_id', 'key.revoke', async (p, req) => ({
+    status: 200,
+    account: await revokeKey(p, externalIdOf(req), (req.params as { key_id: string }).key_id, o),
   }));
 }
