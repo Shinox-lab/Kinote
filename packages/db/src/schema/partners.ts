@@ -56,6 +56,9 @@ export const partnerEvents = pgTable(
   (t) => [index('partner_events_partner_idx').on(t.partnerId, t.createdAt)]
 );
 
+/** A closed account is erased this many days after closing (migration 0063 checks the same number). */
+export const KEEP_CLOSED_DAYS = 30;
+
 /** The folder pages made with an account, by their key in the partner API. */
 export type PartnerFolders = Record<
   'topics' | 'website' | 'files' | 'treatments' | 'care_guides' | 'promotions' | 'policies',

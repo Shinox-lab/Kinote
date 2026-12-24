@@ -503,7 +503,10 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
         req.agentAuth = agent;
       } catch (err) {
         // Clients that can sign in in a browser find the way from here (MCP authorization, RFC 9728).
-        reply.header('www-authenticate', `Bearer resource_metadata="${protectedResourceUrl(oauthBase(req, opts.publicUrl))}"`);
+        // Not for a suspended partner account: its key is good, and signing in again would not help.
+        if (!(err instanceof AppError && err.code === 'suspended')) {
+          reply.header('www-authenticate', `Bearer resource_metadata="${protectedResourceUrl(oauthBase(req, opts.publicUrl))}"`);
+        }
         throw err;
       }
       return;
@@ -1395,7 +1398,10 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     return reply.send(parseReply(RetryVersionResponseSchema, res));
   });
 
-  registerPartnerRoutes(app, { publicUrl: opts.publicUrl });
+  registerPartnerRoutes(app, {
+    publicUrl: opts.publicUrl,
+    ...(opts.collab ? { revokeTenant: (tenantId: string) => opts.collab!.revoke({ tenantId }) } : {}),
+  });
 
   registerInternalRoutes(app, opts.controlPlaneTokens ?? [], {
     ...(opts.controlPlaneAllowedIps ? { allowedIps: opts.controlPlaneAllowedIps } : {}),

@@ -1,6 +1,18 @@
 import { randomBytes } from 'node:crypto';
 import { and, asc, count, eq, gt, isNull, or, sql } from 'drizzle-orm';
-import { agentTokens, getDb, partnerAccounts, partners, spaces, withTenantTx, type DbTransaction, type PartnerFolders } from '@kinote/db';
+import {
+  agentTokens,
+  getDb,
+  KEEP_CLOSED_DAYS,
+  partnerAccounts,
+  partners,
+  spaces,
+  tenants,
+  withTenantTx,
+  writeAuditEvent,
+  type DbTransaction,
+  type PartnerFolders,
+} from '@kinote/db';
 import { AppError, PartnerExternalIdSchema, OpenAccountSchema, type IssueAgentTokenResponse, type PartnerAccount } from '@kinote/contracts';
 import type { Actor } from '@kinote/core';
 import type { PartnerAuth } from '../auth/actor.js';
@@ -17,6 +29,7 @@ export interface AccountOptions {
 }
 type AccountRow = typeof partnerAccounts.$inferSelect;
 
+const DAY_MS = 86_400_000;
 /** Keys of one account that work at the same time, at most. */
 const MAX_LIVE_KEYS = 5;
 /** Read and edit, never capture; the longest life a key can have. */
@@ -26,6 +39,9 @@ function mcpUrl(o: AccountOptions): string {
   if (!o.publicUrl) throw new AppError('internal_error');
   return `${o.publicUrl.replace(/\/+$/, '')}/mcp`;
 }
+
+/** A workspace address nobody else has: the name's Latin letters and digits, if any, and a random end. */
+const freshSlug = (name: string) => `${slugFrom(name).slice(0, 35).replace(/-+$/, '')}-${randomBytes(3).toString('hex')}`;
 
 /** What this module does inside a workspace, it does as the partner's service user, its owner. */
 const ownerOf = (p: Partner, workspaceId: string): Actor => ({
@@ -55,7 +71,7 @@ async function viewAccount(
         external_id: row.externalId,
         account_id: row.workspaceId,
         state: row.closedAt ? 'closed' : row.suspendedAt ? 'suspended' : 'ready',
-        content_kept_until: null,
+        content_kept_until: row.closedAt && new Date(row.closedAt.getTime() + KEEP_CLOSED_DAYS * DAY_MS).toISOString(),
         mcp_url: mcpUrl(o),
         space: space!,
         folders: row.folders,
@@ -109,6 +125,7 @@ export async function openAccount(p: Partner, input: unknown, o: AccountOptions)
       .select()
       .from(partnerAccounts)
       .where(and(eq(partnerAccounts.partnerId, p.partnerId), eq(partnerAccounts.externalId, body.external_id)));
+    if (existing?.closedAt) throw new AppError('account_closed');
     if (existing) return { created: false, account: await viewAccount(tx, existing, o, null) };
 
     // Calls for different clients count the allowance one at a time.
@@ -119,7 +136,7 @@ export async function openAccount(p: Partner, input: unknown, o: AccountOptions)
       .where(and(eq(partnerAccounts.partnerId, p.partnerId), isNull(partnerAccounts.closedAt)));
     if (open!.n >= partner!.maxAccounts) throw new AppError('limit_reached');
 
-    const slug = `${slugFrom(body.name).slice(0, 35).replace(/-+$/, '')}-${randomBytes(3).toString('hex')}`;
+    const slug = freshSlug(body.name);
     const { tenant, inboxSpace } = await insertTenantWithInbox(tx, p.serviceUserId, { name: body.name, slug }, { skipFreeLimit: true });
     const actor = ownerOf(p, tenant.id);
     // Space names are unique in a workspace, and the client's own name comes first.
@@ -164,6 +181,7 @@ function changeAccount<T>(p: Partner, externalId: string, fn: (tx: DbTransaction
 /** A new key; the others keep working. Allowed while suspended: it works once the account is resumed. */
 export async function issueKey(p: Partner, externalId: string, o: AccountOptions): Promise<PartnerAccount> {
   return changeAccount(p, externalId, async (tx, row) => {
+    if (row.closedAt) throw new AppError('account_closed');
     const live = await withTenantTx(
       row.workspaceId,
       () =>
@@ -197,4 +215,77 @@ export async function revokeKey(p: Partner, externalId: string, keyId: string, o
     }
     return viewAccount(tx, row, o, null);
   });
+}
+
+/** Marks the account suspended, or takes the mark off. Every bot call is refused while it is on; nothing else changes. */
+async function setSuspended(p: Partner, externalId: string, on: boolean, o: AccountOptions): Promise<PartnerAccount> {
+  return changeAccount(p, externalId, async (tx, row) => {
+    if (row.closedAt) throw new AppError('account_closed');
+    if (on === (row.suspendedAt !== null)) return viewAccount(tx, row, o, null);
+    const [changed] = await tx
+      .update(partnerAccounts)
+      .set({ suspendedAt: on ? new Date() : null })
+      .where(eq(partnerAccounts.id, row.id))
+      .returning();
+    return viewAccount(tx, changed!, o, null);
+  });
+}
+export const suspendAccount = (p: Partner, externalId: string, o: AccountOptions) => setSuspended(p, externalId, true, o);
+export const resumeAccount = (p: Partner, externalId: string, o: AccountOptions) => setSuspended(p, externalId, false, o);
+
+/**
+ * Closes the account: its keys stop at once and the workspace is hidden, as deleting one does. The content stays
+ * for KEEP_CLOSED_DAYS (`restoreAccount` brings it back), then the worker erases it. Closing again changes nothing.
+ */
+export async function closeAccount(p: Partner, externalId: string, o: AccountOptions): Promise<PartnerAccount> {
+  return changeAccount(p, externalId, async (tx, row) => {
+    if (row.closedAt) return viewAccount(tx, row, o, null);
+    const now = new Date();
+    await withTenantTx(
+      row.workspaceId,
+      async () => {
+        await tx
+          .update(agentTokens)
+          .set({ revokedAt: now })
+          .where(and(eq(agentTokens.tenantId, row.workspaceId), isNull(agentTokens.revokedAt)));
+        const [tenant] = await tx.select().from(tenants).where(eq(tenants.id, row.workspaceId)).for('update');
+        if (!tenant!.deletedAt) {
+          await tx.update(tenants).set({ deletedAt: now, slug: `deleted-${row.workspaceId}` }).where(eq(tenants.id, row.workspaceId));
+          await writeAuditEvent(tx, {
+            tenantId: row.workspaceId,
+            type: 'tenant.deleted',
+            actorType: 'user',
+            actorId: p.serviceUserId,
+            subjectType: 'tenant',
+            subjectId: row.workspaceId,
+            payload: { slug: tenant!.slug, name: tenant!.name },
+          });
+        }
+      },
+      tx
+    );
+    const [closed] = await tx.update(partnerAccounts).set({ closedAt: now }).where(eq(partnerAccounts.id, row.id)).returning();
+    return viewAccount(tx, closed!, o, null);
+  });
+}
+
+/** Undoes a close within the days its content is kept (a server command, never an API call). Its old keys stay revoked. */
+export async function reopenAccount(tx: DbTransaction, partnerId: string, externalId: string): Promise<{ workspaceId: string }> {
+  const [row] = await tx
+    .select()
+    .from(partnerAccounts)
+    .where(and(eq(partnerAccounts.partnerId, partnerId), eq(partnerAccounts.externalId, externalId)))
+    .for('update');
+  if (!row) throw new Error(`there is no account ${externalId}`);
+  if (!row.closedAt) throw new Error(`account ${externalId} is not closed`);
+  await withTenantTx(
+    row.workspaceId,
+    async () => {
+      const [tenant] = await tx.select({ name: tenants.name }).from(tenants).where(eq(tenants.id, row.workspaceId));
+      await tx.update(tenants).set({ deletedAt: null, slug: freshSlug(tenant!.name) }).where(eq(tenants.id, row.workspaceId));
+    },
+    tx
+  );
+  await tx.update(partnerAccounts).set({ closedAt: null }).where(eq(partnerAccounts.id, row.id));
+  return { workspaceId: row.workspaceId };
 }

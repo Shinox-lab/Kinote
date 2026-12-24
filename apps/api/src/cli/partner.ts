@@ -4,6 +4,7 @@
 //   pnpm partner issue shinox          (outside Docker, with DATABASE_URL set)
 //   pnpm partner list shinox
 //   pnpm partner revoke <credential id>
+//   pnpm partner restore shinox <external id>
 //
 // `issue` prints the credential once; only its hash is stored. Several can be live at once, so replace one by
 // issuing the new one, moving the partner over, then revoking the old one.
@@ -11,6 +12,7 @@ import { and, desc, eq, isNull } from 'drizzle-orm';
 import { closeDb, getDb, initDb, partnerCredentials, partnerEvents, partners, users } from '@kinote/db';
 import { loadConfig } from '@kinote/shared';
 import { mintPartnerCredential } from '../auth/agentTokens.js';
+import { reopenAccount } from '../partner/accounts.js';
 
 const KEY = /^[a-z0-9-]{2,40}$/;
 
@@ -81,7 +83,17 @@ export async function listCredentials(partnerKey: string) {
     .orderBy(desc(partnerCredentials.createdAt));
 }
 
-const USAGE = 'usage: partner create <key> <name> | issue <key> | list <key> | revoke <credential id>';
+/** Brings a closed account back while its content is still kept. The partner then asks for a new key. */
+export async function restoreAccount(partnerKey: string, externalId: string): Promise<void> {
+  const partner = await partnerByKey(partnerKey);
+  const id = externalId.toLowerCase();
+  await getDb().transaction(async (tx) => {
+    const { workspaceId } = await reopenAccount(tx, partner.id, id);
+    await tx.insert(partnerEvents).values({ partnerId: partner.id, action: 'account.restore', externalId: id, workspaceId, outcome: 'ok' });
+  });
+}
+
+const USAGE = 'usage: partner create <key> <name> | issue <key> | list <key> | revoke <credential id> | restore <key> <external id>';
 
 async function run(command: string | undefined, args: string[]): Promise<void> {
   const [a, b] = args;
@@ -100,6 +112,9 @@ async function run(command: string | undefined, args: string[]): Promise<void> {
   } else if (command === 'revoke' && a) {
     await revokeCredential(a);
     console.log(`Credential ${a} no longer works.`);
+  } else if (command === 'restore' && a && b) {
+    await restoreAccount(a, b);
+    console.log(`Account ${b} is back. Its old keys stay revoked: ${a} asks for a new one.`);
   } else {
     throw new Error(USAGE);
   }
