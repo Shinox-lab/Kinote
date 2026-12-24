@@ -95,6 +95,11 @@ export const ErrorCodeSchema = z.enum([
   'version_not_failed',
   'not_removed',
   'source_name_taken',
+  'invalid_template',
+  'not_found',
+  'account_closed',
+  'limit_reached',
+  'suspended',
   'internal_error',
 ]);
 
@@ -196,6 +201,11 @@ export const ERROR_SENTENCES: Record<ErrorCode, string> = {
   version_not_failed: 'Only a failed version can be retried.',
   not_removed: 'This file has not been removed at its source.',
   source_name_taken: 'A source with this name already exists in your organisation.',
+  invalid_template: 'There is no template with that name.',
+  not_found: 'No such account or key.',
+  account_closed: 'This account is closed.',
+  limit_reached: 'The limit for this has been reached.',
+  suspended: 'This account is suspended.',
   internal_error: 'Something went wrong.',
 };
 
@@ -243,6 +253,11 @@ const STATUS_OVERRIDES: Partial<Record<ErrorCode, number>> = {
   router_unavailable: 503,
   extractor_unavailable: 503,
   source_unavailable: 503,
+  invalid_template: 400,
+  not_found: 404,
+  account_closed: 409,
+  limit_reached: 409,
+  suspended: 423,
   internal_error: 500,
 };
 

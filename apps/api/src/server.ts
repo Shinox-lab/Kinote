@@ -252,6 +252,7 @@ import {
   type AuthSession,
   type SourceActor,
 } from './auth/actor.js';
+import { resolvePartner } from './auth/partnerAuth.js';
 import { registerErrorHandler } from './errors.js';
 import { parseReply } from './reply.js';
 import { startExport, listExports, downloadExport, createExportLink, downloadExportByToken } from './routes/exports.js';
@@ -475,18 +476,23 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
 
   // Identity comes only from the session token and, for tenant routes, the
   // membership row of the session user in x-tenant-id. Routes declare
-  // config.auth ('public' | 'session' | 'tenant' | 'source' | 'agent'); undeclared means 'tenant'.
+  // config.auth ('public' | 'session' | 'tenant' | 'source' | 'agent' | 'partner'); undeclared means 'tenant'.
   // Checked in onRequest, before the body is read or parsed: an
   // unauthenticated request never gets as far as the JSON parser.
   app.decorateRequest('authSession', null);
   app.decorateRequest('actor', null);
   app.decorateRequest('sourceActor', null);
   app.decorateRequest('agentAuth', null);
+  app.decorateRequest('partner', null);
   app.addHook('onRequest', async (req, reply) => {
     const mode = req.routeOptions.config?.auth ?? 'tenant';
     if (mode === 'public') return;
     if (mode === 'source') {
       req.sourceActor = await resolveSourceActor(req);
+      return;
+    }
+    if (mode === 'partner') {
+      req.partner = await resolvePartner(req);
       return;
     }
     if (mode === 'agent') {

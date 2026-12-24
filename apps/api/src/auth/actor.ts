@@ -9,7 +9,7 @@ import { resolveSession } from './sessions.js';
 import { parseSourceToken } from './sourceTokens.js';
 import { parseAgentToken } from './agentTokens.js';
 
-export type AuthMode = 'public' | 'session' | 'tenant' | 'source' | 'agent';
+export type AuthMode = 'public' | 'session' | 'tenant' | 'source' | 'agent' | 'partner';
 
 /**
  * Positive membership lookups only. A role change invalidates this process's
@@ -67,11 +67,20 @@ export interface AgentAuth {
   dailyAiLimit: number | null;
 }
 
+/** The partner behind a request's bearer credential (`auth: 'partner'` routes). Never an `Actor`: it can read no content. */
+export interface PartnerAuth {
+  partnerId: string;
+  partnerKey: string;
+  credentialId: string;
+  /** Owns the partner's workspaces. */
+  serviceUserId: string;
+}
+
 declare module 'fastify' {
   interface FastifyContextConfig {
     /**
      * Who may call the route. Default: 'tenant'. 'source' is a bearer source token and 'agent' a bearer
-     * agent token, never a session.
+     * agent token, 'partner' a bearer partner credential; never a session.
      */
     auth?: AuthMode;
     /** 'allow': a POST that only reads (search, a collab token) still works while the workspace is suspended. */
@@ -89,12 +98,14 @@ declare module 'fastify' {
     agentAuth: AgentAuth | null;
     /** Set for 'source' routes; derived from the source token only. */
     sourceActor: SourceActor | null;
+    /** Set for 'partner' routes; derived from the partner credential only. */
+    partner: PartnerAuth | null;
   }
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function bearerToken(req: FastifyRequest): string | null {
+export function bearerToken(req: FastifyRequest): string | null {
   const header = req.headers.authorization;
   if (typeof header !== 'string') return null;
   const match = /^Bearer[ ]+(\S+)\s*$/i.exec(header);
@@ -158,7 +169,7 @@ export async function actorForUser(tenantId: string, userId: string): Promise<Ac
   return { tenantId, principalType: 'user', principalId: userId, tenantRole: membership.role };
 }
 
-const LAST_USED_EVERY_MS = 60_000;
+export const LAST_USED_EVERY_MS = 60_000;
 
 /**
  * The source behind a request's bearer source token. The token carries its tenant id, so the
