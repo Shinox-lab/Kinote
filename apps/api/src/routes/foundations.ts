@@ -77,114 +77,122 @@ function toSpaceResponse(row: typeof spaces.$inferSelect, myRole: SpaceRole): Sp
  * Creates a tenant owned by `userId` (the signed-in session user) together
  * with its Inbox space. Never reads or writes `users`: the session already
  * proves the user exists. A taken slug violates tenants_slug_unique and
- * answers 409 slug_taken.
+ * answers 409 slug_taken. `skipFreeLimit`: a partner's service user owns many workspaces.
  */
+export async function insertTenantWithInbox(
+  tx: DbTransaction,
+  userId: string,
+  input: unknown,
+  o: { billingUrl?: string; skipFreeLimit?: boolean } = {}
+): Promise<CreateTenantResponse> {
+  const parsed = CreateTenantRequestSchema.parse(input);
+
+  // One creation per person at a time, so two at once cannot both pass the free-workspace count.
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'tenant-create:' + userId}))`);
+  // The control plane's defaults for new workspaces (none: unlimited, plan 'standard', as before).
+  const defaults = await readTenantDefaults(tx);
+  if (!o.skipFreeLimit && defaults && defaults.maxFreePerOwner !== null) {
+    const [row] = rowsOf<{ n: number }>(
+      await tx.execute(sql`SELECT public.count_owned_on_plan(${userId}::uuid, ${defaults.plan}) AS n`)
+    );
+    if (Number(row?.n ?? 0) >= defaults.maxFreePerOwner) {
+      throw new AppError('free_workspace_limit', undefined, o.billingUrl ? { billingUrl: o.billingUrl } : undefined);
+    }
+  }
+
+  const tenantId = randomUUID();
+  // Bootstrap path: the tenant row does not exist yet, so the tenant-scoped
+  // RLS policy (WITH CHECK id = current_tenant_id()) only passes if the RLS
+  // context is configured with the same pre-generated id before inserting.
+  await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenantId}, true)`);
+
+  const [tenant] = await tx
+    .insert(tenants)
+    .values({ id: tenantId, name: parsed.name, slug: parsed.slug, plan: defaults?.plan ?? 'standard' })
+    .returning();
+
+  const inboxSpace = await withTenantTx(
+    tenant.id,
+    async (tenantTx) => {
+      await tenantTx.insert(memberships).values({
+        tenantId: tenant.id,
+        userId,
+        role: 'owner',
+      });
+
+      if (defaults) {
+        await tenantTx.insert(tenantLimits).values({
+          tenantId: tenant.id,
+          seats: defaults.seats,
+          storageBytes: defaults.storageBytes,
+          creditsPerMonth: defaults.creditsPerMonth,
+          indexCreditsPerMonth: defaults.indexCreditsPerMonth,
+          gracePercent: defaults.gracePercent,
+          askModel: defaults.askModel,
+          creditMultiplier: defaults.creditMultiplier,
+          // Periods start on the day the workspace was created (the control plane uses the same rule).
+          periodAnchorDay: new Date().getUTCDate(),
+          updatedBy: 'defaults',
+        });
+      }
+
+      const [inbox] = await tenantTx
+        .insert(spaces)
+        .values({
+          tenantId: tenant.id,
+          name: 'Inbox',
+          slug: 'inbox',
+          kind: 'inbox',
+          reviewRequired: false,
+          quietSeconds: 120,
+          humanProtectionSeconds: 300,
+          allowSelfApproval: false,
+          createdBy: userId,
+        })
+        .returning();
+
+      await writeAuditEvent(tenantTx, {
+        tenantId: tenant.id,
+        type: 'tenant.created',
+        actorType: 'user',
+        actorId: userId,
+        subjectType: 'tenant',
+        subjectId: tenant.id,
+        payload: { slug: tenant.slug },
+      });
+
+      await writeAuditEvent(tenantTx, {
+        tenantId: tenant.id,
+        type: 'space.created',
+        actorType: 'system',
+        actorId: userId,
+        subjectType: 'space',
+        subjectId: inbox.id,
+        payload: { kind: 'inbox', slug: 'inbox' },
+      });
+
+      return inbox;
+    },
+    tx
+  );
+
+  return {
+    tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug },
+    membership: { role: 'owner' },
+    inboxSpace: toSpace(inboxSpace),
+  };
+}
+
+/** `insertTenantWithInbox` in a transaction of its own: what a signed-in person's new workspace uses. */
 export async function createTenantWithInbox(
   userId: string,
   input: unknown,
   o: { billingUrl?: string } = {}
 ): Promise<CreateTenantResponse> {
-  const parsed = CreateTenantRequestSchema.parse(input);
-
-  return getDb().transaction(async (tx) => {
-    // One creation per person at a time, so two at once cannot both pass the free-workspace count.
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'tenant-create:' + userId}))`);
-    // The control plane's defaults for new workspaces (none: unlimited, plan 'standard', as before).
-    const defaults = await readTenantDefaults(tx);
-    if (defaults && defaults.maxFreePerOwner !== null) {
-      const [row] = rowsOf<{ n: number }>(
-        await tx.execute(sql`SELECT public.count_owned_on_plan(${userId}::uuid, ${defaults.plan}) AS n`)
-      );
-      if (Number(row?.n ?? 0) >= defaults.maxFreePerOwner) {
-        throw new AppError('free_workspace_limit', undefined, o.billingUrl ? { billingUrl: o.billingUrl } : undefined);
-      }
-    }
-
-    const tenantId = randomUUID();
-    // Bootstrap path: the tenant row does not exist yet, so the tenant-scoped
-    // RLS policy (WITH CHECK id = current_tenant_id()) only passes if the RLS
-    // context is configured with the same pre-generated id before inserting.
-    await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenantId}, true)`);
-
-    const [tenant] = await tx
-      .insert(tenants)
-      .values({ id: tenantId, name: parsed.name, slug: parsed.slug, plan: defaults?.plan ?? 'standard' })
-      .returning();
-
-    const inboxSpace = await withTenantTx(
-      tenant.id,
-      async (tenantTx) => {
-        await tenantTx.insert(memberships).values({
-          tenantId: tenant.id,
-          userId,
-          role: 'owner',
-        });
-
-        if (defaults) {
-          await tenantTx.insert(tenantLimits).values({
-            tenantId: tenant.id,
-            seats: defaults.seats,
-            storageBytes: defaults.storageBytes,
-            creditsPerMonth: defaults.creditsPerMonth,
-            indexCreditsPerMonth: defaults.indexCreditsPerMonth,
-            gracePercent: defaults.gracePercent,
-            askModel: defaults.askModel,
-            creditMultiplier: defaults.creditMultiplier,
-            // Periods start on the day the workspace was created (the control plane uses the same rule).
-            periodAnchorDay: new Date().getUTCDate(),
-            updatedBy: 'defaults',
-          });
-        }
-
-        const [inbox] = await tenantTx
-          .insert(spaces)
-          .values({
-            tenantId: tenant.id,
-            name: 'Inbox',
-            slug: 'inbox',
-            kind: 'inbox',
-            reviewRequired: false,
-            quietSeconds: 120,
-            humanProtectionSeconds: 300,
-            allowSelfApproval: false,
-            createdBy: userId,
-          })
-          .returning();
-
-        await writeAuditEvent(tenantTx, {
-          tenantId: tenant.id,
-          type: 'tenant.created',
-          actorType: 'user',
-          actorId: userId,
-          subjectType: 'tenant',
-          subjectId: tenant.id,
-          payload: { slug: tenant.slug },
-        });
-
-        await writeAuditEvent(tenantTx, {
-          tenantId: tenant.id,
-          type: 'space.created',
-          actorType: 'system',
-          actorId: userId,
-          subjectType: 'space',
-          subjectId: inbox.id,
-          payload: { kind: 'inbox', slug: 'inbox' },
-        });
-
-        return inbox;
-      },
-      tx
-    );
-
-    return {
-      tenant: { id: tenant.id, name: tenant.name, slug: tenant.slug },
-      membership: { role: 'owner' },
-      inboxSpace: toSpace(inboxSpace),
-    };
-  });
+  return getDb().transaction((tx) => insertTenantWithInbox(tx, userId, input, o));
 }
 
-export async function createSpace(actor: Actor, input: unknown): Promise<SpaceResponse> {
+export async function createSpace(actor: Actor, input: unknown, existingTx?: DbTransaction): Promise<SpaceResponse> {
   const parsed = CreateSpaceRequestSchema.parse(input);
 
   return withTenantTx(actor.tenantId, async (tx) => {
@@ -221,7 +229,7 @@ export async function createSpace(actor: Actor, input: unknown): Promise<SpaceRe
     });
 
     return toSpaceResponse(space, 'admin');
-  });
+  }, existingTx);
 }
 
 export async function getSpaceForActor(actor: Actor, spaceId: string): Promise<SpaceResponse> {
@@ -540,7 +548,8 @@ export async function principalExists(
 export async function upsertSpaceGrant(
   actor: Actor,
   spaceId: string,
-  input: unknown
+  input: unknown,
+  existingTx?: DbTransaction
 ): Promise<UpsertGrantResponse> {
   const parsed = UpsertSpaceGrantSchema.parse(input);
   return withTenantTx(actor.tenantId, async (tx) => {
@@ -593,7 +602,7 @@ export async function upsertSpaceGrant(
       principalId: grant.principalId,
       role: grant.role,
     };
-  });
+  }, existingTx);
 }
 
 const INVITATION_TTL_MS = 7 * 86400 * 1000;

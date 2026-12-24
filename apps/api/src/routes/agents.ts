@@ -137,7 +137,7 @@ export async function listAgents(actor: Actor): Promise<Agent[]> {
 }
 
 /** POST /api/v1/agents (tenant admin): a new agent owned by the caller, with no grants and no tokens. */
-export async function createAgent(actor: Actor, input: unknown): Promise<Agent> {
+export async function createAgent(actor: Actor, input: unknown, existingTx?: DbTransaction): Promise<Agent> {
   requireTenantAdmin(actor);
   const body = CreateAgentRequestSchema.parse(input);
   return withTenantTx(actor.tenantId, async (tx) => {
@@ -163,7 +163,7 @@ export async function createAgent(actor: Actor, input: unknown): Promise<Agent> 
       payload: { name: row!.name, dailyAiLimit: row!.dailyAiLimit },
     });
     return (await viewAgents(tx, actor.tenantId, row!.id))[0]!;
-  });
+  }, existingTx);
 }
 
 const snapshot = (a: AgentRow) => ({
@@ -207,7 +207,7 @@ export async function updateAgent(actor: Actor, agentId: string, input: unknown)
 }
 
 /** POST /api/v1/agents/:id/tokens (tenant admin): the secret is in this reply and nowhere else, ever. */
-export async function issueAgentToken(actor: Actor, agentId: string, input: unknown): Promise<IssueAgentTokenResponse> {
+export async function issueAgentToken(actor: Actor, agentId: string, input: unknown, existingTx?: DbTransaction): Promise<IssueAgentTokenResponse> {
   requireTenantAdmin(actor);
   return withTenantTx(actor.tenantId, async (tx) => {
     const agent = await loadAgent(tx, actor.tenantId, agentId);
@@ -236,11 +236,11 @@ export async function issueAgentToken(actor: Actor, agentId: string, input: unkn
       payload: { tokenId: row!.id, name: row!.name, scopes: row!.scopes },
     });
     return { token: minted.token, info: toToken(row!) };
-  });
+  }, existingTx);
 }
 
 /** DELETE /api/v1/agents/:id/tokens/:tokenId (tenant admin): revokes; repeating it changes nothing. */
-export async function revokeAgentToken(actor: Actor, agentId: string, tokenId: string): Promise<AgentToken> {
+export async function revokeAgentToken(actor: Actor, agentId: string, tokenId: string, existingTx?: DbTransaction): Promise<AgentToken> {
   requireTenantAdmin(actor);
   return withTenantTx(actor.tenantId, async (tx) => {
     const agent = await loadAgent(tx, actor.tenantId, agentId);
@@ -267,7 +267,7 @@ export async function revokeAgentToken(actor: Actor, agentId: string, tokenId: s
       payload: { tokenId: token.id, name: token.name },
     });
     return toToken(revoked!);
-  });
+  }, existingTx);
 }
 
 /** GET /api/v1/agents/settings: the workspace's settings for agents (tenant admins). */
