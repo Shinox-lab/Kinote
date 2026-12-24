@@ -84,28 +84,3 @@ export async function runLimitNotices(deps: { mailer: Mailer | null; now: Date; 
 
 /** How often the worker sweeps for limit emails. */
 export const LIMIT_SWEEP_INTERVAL_MS = 10 * 60 * 1000;
-
-/**
- * Runs `run` at once and then `intervalMs` after each run ends, so two sweeps never overlap (several worker
- * processes may each sweep: the limit_notices row keeps the emails to one each). Resolves when `signal` aborts
- * and the run in progress, if any, has finished. A failing run is logged and the schedule carries on.
- */
-export async function scheduleLimitNotices(o: {
-  intervalMs: number;
-  signal: AbortSignal;
-  run: () => Promise<unknown>;
-  log: Log;
-}): Promise<void> {
-  while (!o.signal.aborted) {
-    try {
-      await o.run();
-    } catch (err) {
-      o.log.error({ err }, 'limit email sweep failed');
-    }
-    if (o.signal.aborted) break;
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, o.intervalMs);
-      o.signal.addEventListener('abort', () => (clearTimeout(timer), resolve()), { once: true });
-    });
-  }
-}

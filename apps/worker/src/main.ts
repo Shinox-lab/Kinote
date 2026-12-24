@@ -3,7 +3,9 @@ import { createExtractor, EMBEDDING_DIMENSIONS, modelFactoriesFrom, ModelProvide
 import { HttpCollabClient, createObjectStorage, createSmtpMailer, loadConfig, routerProviderProblem } from '@kinote/shared';
 import { renderDrawingSvg } from './export/drawingSvg.js';
 import { runWorkerLoop } from './runner.js';
-import { LIMIT_SWEEP_INTERVAL_MS, runLimitNotices, scheduleLimitNotices } from './limitNotices.js';
+import { LIMIT_SWEEP_INTERVAL_MS, runLimitNotices } from './limitNotices.js';
+import { PARTNER_PURGE_INTERVAL_MS, runPartnerPurge } from './partnerPurge.js';
+import { scheduleSweep } from './schedule.js';
 
 const POLL_INTERVAL_MS = 1000;
 
@@ -47,13 +49,22 @@ async function main(): Promise<void> {
     : null;
   const sweepLog = { error: (obj: object, msg: string) => console.error(`[worker] ${msg}`, obj) };
   const limitSweep = mailer
-    ? scheduleLimitNotices({
+    ? scheduleSweep({
         intervalMs: LIMIT_SWEEP_INTERVAL_MS,
         signal: controller.signal,
         run: () => runLimitNotices({ mailer, now: new Date(), log: sweepLog }),
         log: sweepLog,
+        failed: 'limit email sweep failed',
       })
     : Promise.resolve();
+  // Closed partner accounts past their 30 days (needs no mail server).
+  const purgeSweep = scheduleSweep({
+    intervalMs: PARTNER_PURGE_INTERVAL_MS,
+    signal: controller.signal,
+    run: () => runPartnerPurge({ storage, log: sweepLog }),
+    log: sweepLog,
+    failed: 'partner erase sweep failed',
+  });
 
   console.log(`[worker] started (router: ${config.ROUTER_PROVIDER} ${modelCache.current().routerModel ?? ''})`.trimEnd());
   try {
@@ -74,7 +85,7 @@ async function main(): Promise<void> {
     });
   } finally {
     controller.abort();
-    await limitSweep;
+    await Promise.all([limitSweep, purgeSweep]);
     stopModelRefresh();
     await closeDb();
   }

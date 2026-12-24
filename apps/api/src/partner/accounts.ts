@@ -278,6 +278,9 @@ export async function reopenAccount(tx: DbTransaction, partnerId: string, extern
     .for('update');
   if (!row) throw new Error(`there is no account ${externalId}`);
   if (!row.closedAt) throw new Error(`account ${externalId} is not closed`);
+  if (row.closedAt.getTime() + KEEP_CLOSED_DAYS * DAY_MS <= Date.now()) {
+    throw new Error(`account ${externalId} was closed more than ${KEEP_CLOSED_DAYS} days ago: its content is being erased`);
+  }
   await withTenantTx(
     row.workspaceId,
     async () => {

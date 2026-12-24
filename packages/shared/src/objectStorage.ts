@@ -2,6 +2,7 @@ import {
   CreateBucketCommand,
   DeleteObjectCommand,
   HeadBucketCommand,
+  ListObjectsV2Command,
   GetObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -28,6 +29,8 @@ export interface ObjectStorage {
    */
   getStream(tenantId: string, objectKey: string): Promise<{ stream: Readable; mimeType: string; sizeBytes: number }>;
   delete(tenantId: string, objectKey: string): Promise<void>;
+  /** Deletes every object of the tenant, whether a row names it or not; returns how many. Only for erasing a workspace. */
+  deleteAll(tenantId: string): Promise<number>;
 }
 
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -122,6 +125,13 @@ export class InMemoryObjectStorage implements ObjectStorage {
     assertTenantKey(tenantId, objectKey);
     this.objects.delete(objectKey);
   }
+
+  async deleteAll(tenantId: string) {
+    assertTenantId(tenantId);
+    const keys = [...this.objects.keys()].filter((k) => k.startsWith(`${tenantId}/`));
+    for (const key of keys) this.objects.delete(key);
+    return keys.length;
+  }
 }
 
 export interface S3ObjectStorageOptions {
@@ -137,6 +147,8 @@ export interface S3ObjectStorageOptions {
 /** Bodies above one part are sent as an S3 multipart upload (retried per part, parts in parallel). 8 MiB parts: 10 000 parts reach 80 GB. */
 const PART_SIZE_BYTES = 8 * 1024 * 1024;
 const PART_CONCURRENCY = 4;
+/** Objects deleted at once by `deleteAll`: one request each, since not every S3 server takes the bulk delete. */
+const DELETE_CONCURRENCY = 16;
 
 export class S3ObjectStorage implements ObjectStorage {
   private readonly client: S3Client;
@@ -254,6 +266,27 @@ export class S3ObjectStorage implements ObjectStorage {
     assertTenantKey(tenantId, objectKey);
     // S3 DeleteObject succeeds for a missing key, matching the no-op contract.
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: objectKey }));
+  }
+
+  async deleteAll(tenantId: string) {
+    assertTenantId(tenantId);
+    // The slash matters: it ends the tenant id, so the prefix can match this tenant only.
+    const prefix = `${tenantId}/`;
+    let deleted = 0;
+    let after: string | undefined;
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ...(after ? { ContinuationToken: after } : {}) })
+      );
+      const keys = (page.Contents ?? []).flatMap((o) => (o.Key?.startsWith(prefix) ? [o.Key] : []));
+      for (let i = 0; i < keys.length; i += DELETE_CONCURRENCY) {
+        const some = keys.slice(i, i + DELETE_CONCURRENCY);
+        await Promise.all(some.map((Key) => this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key }))));
+        deleted += some.length;
+      }
+      after = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (after);
+    return deleted;
   }
 }
 

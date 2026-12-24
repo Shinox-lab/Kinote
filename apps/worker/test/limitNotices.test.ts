@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { getDb, memberships, periodOf, tenantBilling, tenantLimits, tenantStorage, tenantUsage, tenants, users, withTenantTx } from '@kinote/db';
 import { MemoryMailer } from '@kinote/shared';
-import { runLimitNotices, scheduleLimitNotices } from '../src/limitNotices.js';
+import { runLimitNotices } from '../src/limitNotices.js';
+import { scheduleSweep } from '../src/schedule.js';
 import { useTestDb } from '../../api/test/support/testkit.js';
 
 const now = new Date('2026-11-10T12:00:00Z');
@@ -181,14 +182,14 @@ describe('limit emails', () => {
   });
 });
 
-describe('the limit sweep schedule', () => {
+describe('the sweep schedule', () => {
   it('runs at once, then every interval, never two at a time, and stops on abort', async () => {
     let running = 0;
     let maxRunning = 0;
     let runs = 0;
     const release: (() => void)[] = [];
     const controller = new AbortController();
-    const done = scheduleLimitNotices({
+    const done = scheduleSweep({
       intervalMs: 5,
       signal: controller.signal,
       run: async () => {
@@ -199,6 +200,7 @@ describe('the limit sweep schedule', () => {
         running--;
       },
       log,
+      failed: 'sweep failed',
     });
     await new Promise((r) => setTimeout(r, 30)); // several intervals pass while the first run is still going
     expect(runs).toBe(1);

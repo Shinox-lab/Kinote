@@ -442,6 +442,13 @@
       "when": 1796832000000,
       "tag": "0062_partner_listing",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796918400000,
+      "tag": "0063_partner_purge",
+      "breakpoints": true
     }
   ]
 }
