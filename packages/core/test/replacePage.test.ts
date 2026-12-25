@@ -105,6 +105,12 @@ describe('formattingLost', () => {
     expect(await formattingLost(await page('# A\n\n* one\n  * two\n\n1. x\n\n**b** [l](https://example.com)\n\n| A |\n| - |\n| 1 |'))).toBe(false);
     expect(await formattingLost(live([p('a', 'One.'), p('gap', ''), p('b', 'Two.')]))).toBe(false);
   });
+  test('false whatever order the stored keys are in', async () => {
+    const turn = (v: unknown): unknown =>
+      Array.isArray(v) ? v.map(turn) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).reverse().map(([key, x]) => [key, turn(x)])) : v;
+    const blocks = turn(await page('**b** [l](https://example.com)\n\n| A |\n| - |\n| 1 |')) as BlockLike[];
+    expect(await formattingLost(blocks)).toBe(false);
+  });
   test('true for colour, underline, centring, captions and indents', async () => {
     for (const block of [
       p('a', '', { content: text('x', { textColor: 'red' }) }),

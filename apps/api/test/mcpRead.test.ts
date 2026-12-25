@@ -217,6 +217,7 @@ describe('kinote_read', () => {
       },
       async replaceBlocks() {},
       async applyBlockOps() {},
+      async replacePage() {},
       async setTitle() {},
       async setFields() {},
       async revoke() {},

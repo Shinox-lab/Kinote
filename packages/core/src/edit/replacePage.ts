@@ -24,9 +24,12 @@ export async function pageBlocksMarkdown(blocks: BlockLike[]): Promise<string> {
 }
 
 /** A block without the ids in it, so two blocks that show the same compare equal. */
-const bare = (b: BlockLike): unknown => ({ type: b.type, props: sorted(b.props ?? {}), content: b.content ?? null, children: (b.children ?? []).map(bare) });
-const sorted = (props: Record<string, unknown>) => Object.fromEntries(Object.entries(props).sort(([a], [b]) => (a < b ? -1 : 1)));
-const keyOf = (b: BlockLike) => JSON.stringify(bare(b));
+const bare = (b: BlockLike): unknown => ({ type: b.type, props: b.props ?? {}, content: b.content ?? null, children: (b.children ?? []).map(bare) });
+/** Its keys in one order: a version's blocks come back from the database in another than the editor writes. */
+const keyOf = (b: BlockLike) =>
+  JSON.stringify(bare(b), (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v
+  );
 
 /** Markdown as blocks, without the empty paragraph that no text parses to. */
 const parsed = async (markdown: string) => (await markdownBlocks(markdown)).filter((b) => !isBlank(b));

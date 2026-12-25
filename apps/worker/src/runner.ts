@@ -40,6 +40,9 @@ export const unavailableCollab: CollabClient = {
   async applyBlockOps() {
     throw new AppError('internal_error');
   },
+  async replacePage() {
+    throw new AppError('internal_error');
+  },
   async setTitle() {
     throw new AppError('internal_error');
   },

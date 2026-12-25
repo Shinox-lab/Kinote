@@ -96,6 +96,7 @@ describe('manual snapshots flush the live document first', () => {
       },
       async replaceBlocks() {},
       async applyBlockOps() {},
+      async replacePage() {},
       async setTitle() {},
       async setFields() {},
       async revoke() {},

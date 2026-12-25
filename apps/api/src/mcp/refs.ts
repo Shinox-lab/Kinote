@@ -3,9 +3,15 @@ import { documents, spaces, type DbTransaction, type DocumentRow } from '@kinote
 import { AppError } from '@kinote/contracts';
 import { getReadableSpaceIds, requireDocumentRole, type Actor } from '@kinote/core';
 
-/** A refusal whose message is the text the agent sees: what went wrong and what to do next. */
+/**
+ * A refusal whose message is the text the agent sees: what went wrong and what to do next. `structured` is for a
+ * refusal a program acts on; it must fit the tool's output schema (clients check it on errors too).
+ */
 export class ToolError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly structured?: Record<string, unknown>
+  ) {
     super(message);
     this.name = 'ToolError';
   }

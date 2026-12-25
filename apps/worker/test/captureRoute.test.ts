@@ -154,6 +154,7 @@ describe('routeCapture', () => {
       setTitle: (a) => collab.setTitle(a),
       setFields: (a) => collab.setFields(a),
       revoke: (t) => collab.revoke(t),
+      replacePage: (a) => collab.replacePage(a),
       async applyBlockOps(a) {
         if (a.actor.type === 'agent') {
           await collab.applyBlockOps({
@@ -229,6 +230,7 @@ describe('routeCapture', () => {
       },
       replaceBlocks: (a) => collab.replaceBlocks(a),
       applyBlockOps: (a) => collab.applyBlockOps(a),
+      replacePage: (a) => collab.replacePage(a),
       setTitle: (a) => collab.setTitle(a),
       setFields: (a) => collab.setFields(a),
       revoke: (t) => collab.revoke(t),

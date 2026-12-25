@@ -161,6 +161,7 @@ describe('live editing sessions are revoked on access changes', () => {
       async flush() {},
       async replaceBlocks() {},
       async applyBlockOps() {},
+      async replacePage() {},
       async setTitle() {},
       async setFields() {},
       async revoke(target) {
@@ -204,6 +205,7 @@ describe('live editing sessions are revoked on access changes', () => {
       async flush() {},
       async replaceBlocks() {},
       async applyBlockOps() {},
+      async replacePage() {},
       async setTitle() {},
       async setFields() {},
       async revoke() {

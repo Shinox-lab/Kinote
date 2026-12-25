@@ -72,6 +72,24 @@ export const OUTPUT = {
     version: z.number().int().nullable(),
     state: STATE,
     indexed_version: z.number().int().nullable(),
+    // Level "markdown" only.
+    parent_id: z.string().nullable().optional(),
+    markdown: z.string().optional(),
+    formatting_lost: z.boolean().optional(),
+    unsaved_changes: z.boolean().optional(),
+  },
+  /** The page as it now is, or (an error result) why nothing was written and the page's current text. */
+  replacePage: {
+    page_id: z.string(),
+    result: z.enum(['replaced', 'unchanged']).optional(),
+    title: z.string().optional(),
+    version: z.number().int().nullable().optional(),
+    state: STATE.optional(),
+    markdown: z.string().optional(),
+    review_id: z.string().nullable().optional(),
+    review_url: z.string().nullable().optional(),
+    error: z.literal('version_conflict').optional(),
+    current: z.object({ version: z.number().int().nullable(), title: z.string(), markdown: z.string() }).optional(),
   },
   /** A replace either answers the new version, or (no content sent) an upload link. */
   replace: {
