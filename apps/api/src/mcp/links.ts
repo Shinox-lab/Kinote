@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import { and, eq } from 'drizzle-orm';
 import { documents, versions, withTenantTx, writeAuditEvent, type DocumentRow } from '@kinote/db';
 import { AppError } from '@kinote/contracts';
-import { blockMarkdown, readLiveBlocks, requireDocumentRole, type Actor } from '@kinote/core';
+import { pageBlocksMarkdown, readLiveBlocks, requireDocumentRole, type Actor } from '@kinote/core';
 import {
   documentName,
   getCollabTokenSecret,
@@ -61,8 +61,7 @@ export async function pageMarkdown(
     if (!v) throw new AppError('version_not_found');
     return { title: v.title, blocks: Array.isArray(v.blocks) ? (v.blocks as BlockLike[]) : [] };
   });
-  const parts = await Promise.all(blocks.map((b) => blockMarkdown(b)));
-  return { title, markdown: `# ${title}\n\n${parts.join('\n\n')}\n` };
+  return { title, markdown: `# ${title}\n\n${await pageBlocksMarkdown(blocks)}\n` };
 }
 
 /** A 15-minute link this agent PUTs one file to, for the staged upload `uploadId`; null without PUBLIC_URL. */

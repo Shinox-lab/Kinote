@@ -56,6 +56,11 @@ export interface EditPlan {
 export const CHANGED = 'changed since you read it: read the section again';
 export const NOT_FOUND = 'not found in the block: quote the words as they read, without Markdown, or read the section again if it changed';
 
+export const NESTED = 'these words are in a nested item, which kinote_edit cannot change: use kinote_replace_page';
+
+/** Whether the quoted words are in something nested in the block rather than in the block itself. */
+const inNested = (block: BlockLike, words: string) => blockFullText({ ...block, content: [] }).includes(words) || blockFullText({ ...block, content: [] }).includes(plainWords(words));
+
 /**
  * The words of a Markdown quote as a block's text reads them: `[text](url)` becomes its text, and bold, italic,
  * strike and code markers go. kinote_read shows blocks as Markdown; their text has none of it.
@@ -314,7 +319,7 @@ export async function planEdits(tx: DbTransaction, actor: Actor, doc: DocumentRo
       replaced = replaceInBlock(block, plainWords(edit.old), plainWords(edit.new));
     }
     if (!replaced.ok) {
-      refuse(i, label, replaced.reason === 'ambiguous' ? `"old" appears ${replaced.count} times in block ${label}; quote more words` : NOT_FOUND);
+      refuse(i, label, replaced.reason === 'ambiguous' ? `"old" appears ${replaced.count} times in block ${label}; quote more words` : inNested(block, edit.old) ? NESTED : NOT_FOUND);
       continue;
     }
     // The block's own content only: collab keeps the children of a replaced block.

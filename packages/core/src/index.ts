@@ -137,7 +137,7 @@ export {
 export { capturesAlwaysReviewed, senderActor, senderAccess, type SenderAccess } from './routing/access.js';
 export { docFingerprint } from './edit/docFingerprint.js';
 export { formattingLost, pageBlocksMarkdown, planPageReplace, type PagePart } from './edit/replacePage.js';
-export { readLiveBlocks, blockText, blockMarkdown, markdownBlocks, encodeBlocksYDoc } from './routing/liveBlocks.js';
+export { blockUnits, readLiveBlocks, blockText, blockMarkdown, markdownBlocks, encodeBlocksYDoc } from './routing/liveBlocks.js';
 export {
   planCapture,
   splitCaptureText,

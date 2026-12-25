@@ -2,8 +2,8 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { chunks, documents, sources, spaces, versions, withTenantTx, type DbTransaction, type DocumentRow } from '@kinote/db';
 import {
-  blockMarkdown,
   blockText,
+  blockUnits,
   currentFileVersion,
   pageFieldEntries,
   readLiveBlocks,
@@ -437,7 +437,7 @@ export const readTool = defineTool({
       sectionId = blocks[start]!.id;
     }
     const slice = blocks.slice(from, to);
-    const units = await Promise.all(slice.map(async (b) => `[${shortId(b.id)}] ${await blockMarkdown(b)}`));
+    const units = (await blockUnits(slice)).map((unit, i) => `[${shortId(slice[i]!.id)}] ${unit}`);
     return respond(paged(head, title, doc.id, units, cursor?.i ?? 0, cursor?.o ?? 0, (i, o) => ({
       p: doc.id,
       l: level,

@@ -217,6 +217,15 @@ describe('kinote_edit', () => {
     expect(await k.pageText(w.tenant.id, w.george)).toBe('George is a client. Launch is in November.');
   });
 
+  test('words in a nested list item: the refusal says where they are and what changes them', async () => {
+    const w = await k.world();
+    const s = await setup(w);
+    const ops = await opsPage(w);
+    const parent = short(ops.blocks[1]!.id);
+    const res = await s.edit([{ block_id: parent, old: 'child', new: 'x' }], ops.id);
+    expect(res.text).toContain(`• ${parent} — refused: these words are in a nested item, which kinote_edit cannot change: use kinote_replace_page`);
+  });
+
   test('refusals: missing or repeated words, unknown, ambiguous and repeated blocks', async () => {
     const w = await k.world();
     const s = await setup(w);
