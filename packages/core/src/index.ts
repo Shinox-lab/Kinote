@@ -135,6 +135,7 @@ export {
   type SearchOptions,
 } from './search/hybridSearch.js';
 export { capturesAlwaysReviewed, senderActor, senderAccess, type SenderAccess } from './routing/access.js';
+export { docFingerprint } from './edit/docFingerprint.js';
 export { formattingLost, pageBlocksMarkdown, planPageReplace, type PagePart } from './edit/replacePage.js';
 export { readLiveBlocks, blockText, blockMarkdown, markdownBlocks, encodeBlocksYDoc } from './routing/liveBlocks.js';
 export {

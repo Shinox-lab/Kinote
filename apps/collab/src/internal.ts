@@ -10,6 +10,7 @@ import {
   CollabApplyBlockOpsRequestSchema,
   CollabFlushRequestSchema,
   CollabReplaceBlocksRequestSchema,
+  CollabReplacePageRequestSchema,
   CollabRevokeRequestSchema,
   CollabSetTitleRequestSchema,
   CollabSetFieldsRequestSchema,
@@ -21,10 +22,11 @@ import {
   ERROR_SENTENCES,
   type ErrorCode,
 } from '@kinote/contracts';
+import { docFingerprint } from '@kinote/core';
 import { parseDocumentName } from '@kinote/shared';
 import type { CollabContext } from './auth.js';
 import { openTrustedDirectSession } from './directSession.js';
-import { applyBlockOps } from './blockOps.js';
+import { applyBlockOps, replacePageParts } from './blockOps.js';
 import { BLOCK_FRAGMENT } from './fragment.js';
 import { collabServerDeps, storeDocumentNow } from './serverState.js';
 
@@ -36,6 +38,7 @@ import { collabServerDeps, storeDocumentNow } from './serverState.js';
 export const INTERNAL_PATHS = {
   flush: '/internal/flush',
   replaceBlocks: '/internal/replace-blocks',
+  replacePage: '/internal/replace-page',
   applyBlockOps: '/internal/apply-block-ops',
   setTitle: '/internal/set-title',
   setFields: '/internal/set-fields',
@@ -258,6 +261,37 @@ export async function applyDocumentBlockOps(server: Hocuspocus, input: unknown):
 }
 
 /**
+ * POST /internal/replace-page: an agent's new title and text for a live page in one transaction. The page must still
+ * be exactly what the plan was made from (`expected`), else 409 `block_changed` and nothing changes. Connected
+ * clients see the change live; it is stored before this resolves.
+ */
+export async function replaceDocumentPage(server: Hocuspocus, input: unknown): Promise<void> {
+  const parsed = CollabReplacePageRequestSchema.safeParse(input);
+  if (!parsed.success) throw new AppError('validation_failed');
+  const { documentName, title, actor, expected, parts } = parsed.data;
+  const { tenantId, pageId } = requireDocument(documentName);
+  const fresh = parts.flatMap((p) => ('block' in p ? [p.block] : []));
+  try {
+    blockNote.blocksToYXmlFragment(fresh as any, new Y.Doc().getXmlFragment(BLOCK_FRAGMENT));
+  } catch {
+    throw new AppError('validation_failed', 'The blocks are not valid page content.');
+  }
+
+  const context = await trustedContext(tenantId, pageId, actor);
+  const session = await openTrustedDirectSession(server, documentName, context);
+  try {
+    await session.transact({ source: 'agent', actorId: actor.id }, (doc) => {
+      if (docFingerprint(doc) !== expected) throw new AppError('block_changed');
+      replacePageParts(doc.getXmlFragment(BLOCK_FRAGMENT), parts);
+      const meta = doc.getMap('meta');
+      if (meta.get('title') !== title) meta.set('title', title);
+    });
+  } finally {
+    await session.close();
+  }
+}
+
+/**
  * POST /internal/set-title: renames a live page. Only the title changes; the
  * blocks are untouched. The change is attributed to `actor` as a human edit
  * (`restore` and `agent` are not offered here): the title is part of the
@@ -324,6 +358,7 @@ export async function revokeConnections(server: Hocuspocus, input: unknown): Pro
 const HANDLERS: Record<string, (server: Hocuspocus, input: unknown) => Promise<void>> = {
   [INTERNAL_PATHS.flush]: flushDocument,
   [INTERNAL_PATHS.replaceBlocks]: replaceDocumentBlocks,
+  [INTERNAL_PATHS.replacePage]: replaceDocumentPage,
   [INTERNAL_PATHS.applyBlockOps]: applyDocumentBlockOps,
   [INTERNAL_PATHS.setTitle]: setDocumentTitle,
   [INTERNAL_PATHS.setFields]: setDocumentFields,

@@ -1,4 +1,4 @@
-import { AppError, type CollabApplyBlockOpsRequest, type DrawingElement } from '@kinote/contracts';
+import { AppError, type CollabApplyBlockOpsRequest, type CollabReplacePageRequest, type DrawingElement } from '@kinote/contracts';
 import { documentName } from './collabToken.js';
 
 /**
@@ -43,6 +43,20 @@ export interface CollabClient {
     actor: { type: 'user' | 'agent'; id: string };
     source: 'agent' | 'human';
     ops: CollabApplyBlockOpsRequest['ops'];
+  }): Promise<void>;
+  /**
+   * An agent's new title and text for a live page, in one attributed change: the blocks to keep and to write, in
+   * order. A page that is not exactly `expected` (`docFingerprint`) any more is `block_changed` and nothing changes.
+   *
+   * Never call it while holding `lockDocument` on that page, for the same reason as `replaceBlocks`.
+   */
+  replacePage(a: {
+    tenantId: string;
+    pageId: string;
+    agentId: string;
+    title: string;
+    expected: string;
+    parts: CollabReplacePageRequest['parts'];
   }): Promise<void>;
   /**
    * Renames a live page (its title only; the blocks are untouched),
@@ -132,6 +146,16 @@ export class HttpCollabClient implements CollabClient {
       actor: a.actor,
       source: a.source,
       ops: a.ops,
+    });
+  }
+
+  async replacePage(a: Parameters<CollabClient['replacePage']>[0]): Promise<void> {
+    await this.#post('/internal/replace-page', {
+      documentName: documentName(a.tenantId, a.pageId),
+      actor: { type: 'agent', id: a.agentId },
+      title: a.title,
+      expected: a.expected,
+      parts: a.parts,
     });
   }
 
