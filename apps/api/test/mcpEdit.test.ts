@@ -348,6 +348,10 @@ describe('kinote_edit', () => {
     expect(serverInstructions(['Docs'], ['read', 'edit'])).toContain(
       'To put a new page at an exact place, call kinote_create; to move one, kinote_move; to remove one, kinote_delete with why (it may wait for a person); kinote_restore brings a deleted page back (kinote_browse with archived lists them).'
     );
+    expect(serverInstructions(['Docs'], ['read', 'edit'])).toContain(
+      'To rewrite a whole page, read it with level "markdown" and call kinote_replace_page with that version as base_version. A version_conflict means someone changed it: merge their text, then send again.'
+    );
+    expect(serverInstructions(['Docs'], ['read'])).not.toContain('kinote_replace_page');
     expect(serverInstructions(['Docs'], ['read'])).toContain('When your user wants to see or decide what is waiting for review, call kinote_review.');
     expect(serverInstructions(['Docs'], ['read', 'capture'])).not.toContain('kinote_edit');
   });

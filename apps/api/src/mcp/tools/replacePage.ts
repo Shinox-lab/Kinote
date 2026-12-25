@@ -3,7 +3,7 @@ import { withTenantTx, writeAuditEvent } from '@kinote/db';
 import { AppError, MAX_PAGE_PARTS } from '@kinote/contracts';
 import { capturesAlwaysReviewed, pageBlocksMarkdown, planPageReplace, requireDocumentRole, takePageSnapshot, withoutDrawingText } from '@kinote/core';
 import { documentName, type BlockLike } from '@kinote/shared';
-import { settlePage } from '../../pages/settle.js';
+import { settlePage, type SettledPage } from '../../pages/settle.js';
 import { resolvePageRef, ToolError } from '../refs.js';
 import { OUTPUT, pageState, reviewMarker, reviewRef } from '../results.js';
 import { defineTool } from '../tool.js';
@@ -13,11 +13,21 @@ const NO_TEXT = 'The Markdown has no text. To remove the page use kinote_delete.
 export const PAGE_DELETED = 'The page is deleted. Restore it first with kinote_restore.';
 const NO_ACCESS = 'no edit access: a person can change this page';
 const TOO_LARGE = 'The new text is too large to write in one go. Split it over sub-pages.';
-const BUSY = 'Someone is changing this page right now; nothing was written. Try again in a moment.';
+export const BUSY = 'Someone is changing this page right now; nothing was done. Try again in a moment.';
 /** What one internal call to the live page may carry; the collab server takes 8 MB. */
 const MAX_PARTS_BYTES = 7_500_000;
 /** How often the page may move between the check and the write before the call gives up. */
-const ATTEMPTS = 3;
+export const ATTEMPTS = 3;
+
+/** The refusal when a page is not at the version a call was made from, with its current text. */
+export async function versionConflict(page: SettledPage, base: number | null, todo: string): Promise<ToolError> {
+  const version = page.latest?.number ?? null;
+  return new ToolError(`The page changed: it is at version ${version ?? 'none'}, not ${base ?? 'none'}. ${todo} with base_version ${version ?? 'null'}.`, {
+    page_id: page.doc.id,
+    error: 'version_conflict',
+    current: { version, title: page.title, markdown: await pageBlocksMarkdown(page.blocks) },
+  });
+}
 
 export const replacePageTool = defineTool({
   name: 'kinote_replace_page',
@@ -69,10 +79,7 @@ export const replacePageTool = defineTool({
         };
       }
       if (args.base_version !== version) {
-        throw new ToolError(
-          `The page changed: it is at version ${version ?? 'none'}, not ${args.base_version ?? 'none'}. Nothing was written. Read it with kinote_read level "markdown", merge the changes, and send again with base_version ${version ?? 'null'}.`,
-          { page_id: doc.id, error: 'version_conflict', current: { version, title: page.title, markdown: await pageBlocksMarkdown(page.blocks) } }
-        );
+        throw await versionConflict(page, args.base_version, 'Nothing was written. Read it with kinote_read level "markdown", merge the changes, and send again');
       }
       if (plan.parts.length > MAX_PAGE_PARTS || Buffer.byteLength(JSON.stringify(plan.parts)) > MAX_PARTS_BYTES) throw new ToolError(TOO_LARGE);
 

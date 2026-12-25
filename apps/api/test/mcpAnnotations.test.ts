@@ -43,6 +43,7 @@ describe('MCP tool annotations', () => {
       'kinote_capture',
       'kinote_capture_action',
       'kinote_edit',
+      'kinote_replace_page',
       'kinote_create',
       'kinote_move',
       'kinote_restore',
@@ -52,6 +53,7 @@ describe('MCP tool annotations', () => {
     ];
     for (const name of writers) assert.equal(hint(name).readOnlyHint, false, name);
     assert.equal(hint('kinote_delete').destructiveHint, true);
+    assert.equal(hint('kinote_replace_page').destructiveHint, true);
     assert.equal(hint('kinote_edit').destructiveHint, false);
   });
 });

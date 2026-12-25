@@ -162,7 +162,7 @@ import {
   movePage,
   renamePage,
   archivePage,
-  restorePage,
+  restorePageToSearch,
   withdrawPage,
   listPageVersions,
   getVersionDetail,
@@ -953,7 +953,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
 
   app.post('/api/v1/pages/:id/restore', async (req, reply) => {
     const actor = actorOf(req);
-    const res = await restorePage(actor, (req.params as any).id);
+    const res = await restorePageToSearch(actor, (req.params as any).id);
     invalidateTreeCache(actor.tenantId, res.spaceId);
     return reply.send(parseReply(DocumentSummarySchema, res));
   });

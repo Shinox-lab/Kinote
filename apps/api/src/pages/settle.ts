@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import * as Y from 'yjs';
-import { documents, pagePendingContributors, pages, versions, withTenantTx, type DocumentRow } from '@kinote/db';
+import { documents, type DbTransaction, pagePendingContributors, pages, versions, withTenantTx, type DocumentRow } from '@kinote/db';
 import { AppError } from '@kinote/contracts';
 import { capturesAlwaysReviewed, docFingerprint, readLiveBlocks, takePageSnapshot, type VersionRow } from '@kinote/core';
 import { documentName, type BlockLike, type CollabClient } from '@kinote/shared';
@@ -46,10 +46,20 @@ async function readPage(tenantId: string, pageId: string): Promise<SettledPage &
     const [latest = null] = doc.latestVersionId
       ? await tx.select().from(versions).where(and(eq(versions.tenantId, tenantId), eq(versions.id, doc.latestVersionId)))
       : [];
-    const ydoc = new Y.Doc();
-    Y.applyUpdate(ydoc, row.ydocState);
-    return { doc, latest, title: live.title || doc.title, blocks: live.blocks, fingerprint: docFingerprint(ydoc), changed: row.changed };
+    return { doc, latest, title: live.title || doc.title, blocks: live.blocks, fingerprint: fingerprintOf(row.ydocState), changed: row.changed };
   });
+}
+
+function fingerprintOf(ydocState: Uint8Array): string {
+  const ydoc = new Y.Doc();
+  Y.applyUpdate(ydoc, ydocState);
+  return docFingerprint(ydoc);
+}
+
+/** The stored page's fingerprint now, to compare with a settled one under the page's lock. */
+export async function pageFingerprint(tx: DbTransaction, tenantId: string, pageId: string): Promise<string | null> {
+  const [row] = await tx.select({ ydocState: pages.ydocState }).from(pages).where(and(eq(pages.tenantId, tenantId), eq(pages.documentId, pageId)));
+  return row ? fingerprintOf(row.ydocState) : null;
 }
 
 /** Whose version it is: a person who changed the page since the last one, else the agent that did, else who made it. */

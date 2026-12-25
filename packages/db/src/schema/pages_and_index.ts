@@ -80,8 +80,11 @@ export const documents = pgTable('documents', {
   demo: boolean('demo').notNull().default(false),
   createdByType: text('created_by_type', { enum: ['user', 'agent', 'connector'] }).notNull(),
   createdBy: uuid('created_by').notNull(),
+  /** The creator's own name for it (kinote_create `client_ref`): a retried create finds it instead of making another. */
+  clientRef: text('client_ref'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
+  uniqueIndex('documents_client_ref_idx').on(t.tenantId, t.createdBy, t.clientRef).where(sql`${t.clientRef} IS NOT NULL`),
   // The `[[` picker matches titles by trigram similarity.
   index('documents_title_trgm_idx').using('gin', t.title.op('gin_trgm_ops')),
 ]);

@@ -118,15 +118,15 @@ describe('structured results on the page tools', () => {
     expect(asked.text).toContain('Asked to delete "Temp"');
   });
 
-  test('kinote_move and kinote_restore: place and state; restore comes back withdrawn', async () => {
+  test('kinote_move and kinote_restore: place and state; restore puts it back in search', async () => {
     const w = await k.world();
     const s = await setup(w);
     const moved = await s.call('kinote_move', { page_id: short(w.sep29), under: 'Clients' });
     expect(moved.structured).toMatchObject({ page_id: w.sep29, space_id: w.clients, parent_id: null, review_id: null, review_url: null });
     await s.call('kinote_delete', { page_id: short(w.sep29), reason: 'Old' });
     const back = await s.call('kinote_restore', { page_id: short(w.sep29) });
-    expect(back.structured).toMatchObject({ page_id: w.sep29, space_id: w.clients, parent_id: null, state: 'withdrawn', review_id: null, review_url: null });
-    expect(back.text).toContain('It waits for review before it is searchable again.');
+    expect(back.structured).toMatchObject({ page_id: w.sep29, space_id: w.clients, parent_id: null, version: 2, state: 'indexing', review_id: null, review_url: null });
+    expect(back.text).toContain('It is searchable again in a moment.');
   });
 
   test('kinote_read: the page object at every level and on every part', async () => {
