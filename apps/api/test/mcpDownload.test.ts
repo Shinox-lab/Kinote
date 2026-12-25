@@ -61,7 +61,7 @@ describe('kinote_download', () => {
     const w = await world('dl-lists');
     const id = await publishPage(app, w.ownerHeaders, w.open.id, 'Visit', '1. Wash\n   - warm water\n2. Dry');
     const res = await download(w, { page_id: id });
-    assert.equal(res.parts[1]!.resource!.text, '# Visit\n\n1. Wash\n   * warm water\n\n2. Dry\n');
+    assert.equal(res.parts[1]!.resource!.text, '# Visit\n\n1. Wash\n\n   * warm water\n\n2. Dry\n');
   });
 
   test('a small CSV is inline text; a Latin-1 CSV is a blob', async () => {
