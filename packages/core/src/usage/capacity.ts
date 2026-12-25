@@ -11,7 +11,7 @@ import { invitations, memberships, tenantLimits, tenantStorage, type DbTransacti
 /**
  * Members plus unexpired, unaccepted invitations, both with a role other than viewer. Agents never count, nor do the
  * demo's made-up colleagues (an @demo.example address and no password: nobody can sign in as them; the demo reset
- * knows them the same way).
+ * knows them the same way), nor a partner's service user (an @partners.invalid address and no password).
  */
 export async function countSeats(
   tx: DbTransaction,
@@ -26,7 +26,7 @@ export async function countSeats(
       and(
         eq(memberships.tenantId, tenantId),
         ne(memberships.role, 'viewer'),
-        sql`NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = ${memberships.userId} AND u.email LIKE '%@demo.example' AND u.password_hash = '!')`
+        sql`NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = ${memberships.userId} AND u.password_hash = '!' AND (u.email LIKE '%@demo.example' OR u.email LIKE '%@partners.invalid'))`
       )
     );
   const [pending] = await tx

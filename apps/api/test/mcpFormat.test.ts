@@ -23,7 +23,7 @@ const agent: AgentAuth = {
   tokenId: 't',
   scopes: ['read'],
   tenantSlug: 'acme',
-  dailyAiLimit: null,
+  dailyAiLimit: null, partnerAccount: false,
 };
 
 describe('MCP result formatting', () => {

@@ -12,6 +12,8 @@ import {
   readModelSettings,
   writeModelSettings,
   memberships,
+  partnerAccounts,
+  partners,
   readBillingState,
   readTenantDefaults,
   tenantDefaults,
@@ -129,12 +131,22 @@ async function tenantRow(tx: DbTransaction, id: string) {
   return row ?? null;
 }
 
+async function partnerKey(tx: DbTransaction, tenantId: string): Promise<string | null> {
+  const [row] = await tx
+    .select({ key: partners.key })
+    .from(partnerAccounts)
+    .innerJoin(partners, eq(partners.id, partnerAccounts.partnerId))
+    .where(eq(partnerAccounts.workspaceId, tenantId));
+  return row?.key ?? null;
+}
+
+/** The first owner's address; a partner's service user is nobody to write to. */
 async function ownerEmail(tx: DbTransaction, tenantId: string): Promise<string | null> {
   const [row] = await tx
     .select({ email: users.email })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
-    .where(and(eq(memberships.tenantId, tenantId), eq(memberships.role, 'owner')))
+    .where(and(eq(memberships.tenantId, tenantId), eq(memberships.role, 'owner'), sql`NOT (${users.email} LIKE '%@partners.invalid' AND ${users.passwordHash} = '!')`))
     .orderBy(memberships.createdAt, memberships.userId)
     .limit(1);
   return row?.email ?? null;
@@ -172,6 +184,7 @@ async function detailOf(tx: DbTransaction, id: string): Promise<InternalTenantDe
     ownerEmail: await ownerEmail(tx, id),
     seats: usage.seats,
     billingState: await readBillingState(tx, id),
+    partner: await partnerKey(tx, id),
     limits: standing.limits,
     usage,
   };
@@ -195,6 +208,7 @@ type CpTenantRow = {
   seats: number;
   billing_state: 'ok' | 'past_due' | 'suspended';
   manage_url: string | null;
+  partner: string | null;
 };
 
 async function listTenants(after: string | undefined, limit: number): Promise<CpTenantRow[]> {
@@ -222,7 +236,7 @@ export interface InternalRouteOptions {
 }
 
 /** A workspace slug from its name: lowercase letters, digits and dashes; "workspace" when nothing is left. */
-function slugFrom(name: string): string {
+export function slugFrom(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
   return slug.length > 0 ? slug : 'workspace';
 }
@@ -412,6 +426,7 @@ export function registerInternalRoutes(app: FastifyInstance, tokens: string[], o
       ownerEmail: r.owner_email,
       seats: Number(r.seats),
       billingState: { state: r.billing_state, manageUrl: r.manage_url },
+      partner: r.partner,
     }));
     return { tenants: page, next: rows.length === limit ? rows.at(-1)!.id : null };
   });

@@ -279,7 +279,8 @@ is purged at once: every row of it, and its three demo colleagues, are deleted
 list, invitations), its live editing sessions are closed, its slug becomes
 `deleted-<id>` so the name can be used again, and its data stays in the
 database (a `tenant.deleted` audit event records the old slug). Nothing purges
-those yet; undelete by hand by clearing `deleted_at` and restoring the slug.
+those yet, except a closed partner account (see [Partner accounts](#partner-accounts)); undelete by hand by clearing
+`deleted_at` and restoring the slug (a partner's workspace: only with `partner restore`).
 Members keep their accounts either way.
 
 The PDF and XLSX come from `packages/core/src/demo/fixtures/`; after changing
@@ -608,6 +609,47 @@ curl -X DELETE -H "Authorization: Bearer $TOKEN" "$API/api/v1/source/files/repor
   (`DELETE /api/v1/sources/:id/tokens/:tokenId`). Tokens can carry an expiry (`expires_in_days`); by default they do not
   expire. A revoked, expired or paused source's token, a token for another organisation and a malformed token all get the
   same `401`, so a failed call says nothing about why.
+
+## Partner accounts
+
+A partner opens a workspace for each of its clients through `/api/v1/partner` ([partner-api.md](partner-api.md)). Partners
+and their credentials are made on the server, never in the web app. In Docker, run each command as
+`docker compose exec api node_modules/.bin/tsx apps/api/src/cli/partner.ts <command>`; outside it, `pnpm partner <command>`.
+
+| Command | What it does |
+|---|---|
+| `create shinox "Shinox"` | Makes the partner. Its key (`shinox`) is what the control plane knows it by |
+| `issue shinox` | Prints a new credential, once. Hand it over privately, never in a chat or a repository |
+| `list shinox` | Its credentials: first characters, when made and last used, whether revoked |
+| `revoke <credential id>` | Stops a credential at once |
+| `restore shinox <external id>` | Brings a closed account back within its 30 days. Its keys stay revoked; the partner asks for a new one |
+
+**Before the first client,** mark the partner's account in the control plane (its key and the included plan), or its
+workspaces wait there as Unassigned. `PUBLIC_URL` must be set: without it accounts cannot be opened.
+
+**Replacing a credential** needs no downtime: `issue` a new one, let the partner switch, check `list` for the old one's
+last use, then `revoke` it.
+
+**Who owns the workspaces.** Each partner has a service user, `partner-<key>@partners.invalid`. Nobody can sign in as it, it
+gets no mail and takes no seat. Do not remove it from a workspace: the client's keys would stop working.
+
+**Closed accounts are erased.** Once a day (and when it starts) the worker erases accounts closed 30 days ago or more:
+everything stored under the workspace's id in object storage, then every row. This cannot be undone. The S3 user therefore
+needs permission to **list** the bucket (`s3:ListBucket`) as well as to delete objects. In a bucket that keeps old
+versions, also set a rule that removes them, or the erased files stay as old versions. If an erase fails, the worker logs
+`erasing a closed partner account failed` and tries again the next day. The same line with `not due` means someone
+brought the workspace back by hand instead of with `restore`: nothing was erased, but to the partner it is still closed.
+
+**A client who moved to paying Kinote directly is still the partner's account here:** the partner can suspend or close
+it, and closing erases it after 30 days. There is no command to release one yet. Before the first such upgrade, decide
+how to release clients.
+
+**What was done** is in the table `partner_events`: which credential did what to which client, when, and how it ended. It
+holds no names, content or secrets, and stays after an account is erased.
+
+**Checking a release.** `PARTNER_CREDENTIAL=… pnpm partner:check run --url https://…` opens two test accounts, checks them,
+times how long new pages take to be searchable, and closes them. If the slowest page takes over 10 seconds, run a second
+worker beside the first (`docker compose up -d --scale worker=2`): workers share the queue safely.
 
 ## Database client
 

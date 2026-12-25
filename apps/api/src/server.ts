@@ -252,6 +252,8 @@ import {
   type AuthSession,
   type SourceActor,
 } from './auth/actor.js';
+import { resolvePartner } from './auth/partnerAuth.js';
+import { registerPartnerRoutes } from './partner/routes.js';
 import { registerErrorHandler } from './errors.js';
 import { parseReply } from './reply.js';
 import { startExport, listExports, downloadExport, createExportLink, downloadExportByToken } from './routes/exports.js';
@@ -475,18 +477,23 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
 
   // Identity comes only from the session token and, for tenant routes, the
   // membership row of the session user in x-tenant-id. Routes declare
-  // config.auth ('public' | 'session' | 'tenant' | 'source' | 'agent'); undeclared means 'tenant'.
+  // config.auth ('public' | 'session' | 'tenant' | 'source' | 'agent' | 'partner'); undeclared means 'tenant'.
   // Checked in onRequest, before the body is read or parsed: an
   // unauthenticated request never gets as far as the JSON parser.
   app.decorateRequest('authSession', null);
   app.decorateRequest('actor', null);
   app.decorateRequest('sourceActor', null);
   app.decorateRequest('agentAuth', null);
+  app.decorateRequest('partner', null);
   app.addHook('onRequest', async (req, reply) => {
     const mode = req.routeOptions.config?.auth ?? 'tenant';
     if (mode === 'public') return;
     if (mode === 'source') {
       req.sourceActor = await resolveSourceActor(req);
+      return;
+    }
+    if (mode === 'partner') {
+      req.partner = await resolvePartner(req);
       return;
     }
     if (mode === 'agent') {
@@ -496,7 +503,10 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
         req.agentAuth = agent;
       } catch (err) {
         // Clients that can sign in in a browser find the way from here (MCP authorization, RFC 9728).
-        reply.header('www-authenticate', `Bearer resource_metadata="${protectedResourceUrl(oauthBase(req, opts.publicUrl))}"`);
+        // Not for a suspended partner account: its key is good, and signing in again would not help.
+        if (!(err instanceof AppError && err.code === 'suspended')) {
+          reply.header('www-authenticate', `Bearer resource_metadata="${protectedResourceUrl(oauthBase(req, opts.publicUrl))}"`);
+        }
         throw err;
       }
       return;
@@ -1386,6 +1396,11 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   app.post('/api/v1/versions/:id/retry', async (req, reply) => {
     const res = await retryVersion(actorOf(req), (req.params as any).id);
     return reply.send(parseReply(RetryVersionResponseSchema, res));
+  });
+
+  registerPartnerRoutes(app, {
+    publicUrl: opts.publicUrl,
+    ...(opts.collab ? { revokeTenant: (tenantId: string) => opts.collab!.revoke({ tenantId }) } : {}),
   });
 
   registerInternalRoutes(app, opts.controlPlaneTokens ?? [], {

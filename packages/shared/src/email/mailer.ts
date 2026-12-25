@@ -33,13 +33,15 @@ export function composeMail(mailer: Mailer, to: string, content: EmailContent, k
 
 /**
  * Sends a mail and says whether it went. A failure is logged, never thrown,
- * so an answer never depends on the mail server.
+ * so an answer never depends on the mail server. An address ending in .invalid
+ * can never exist (RFC 2606; a partner's service user has one), so it is skipped.
  */
 export async function trySend(
   mailer: Mailer,
   mail: Mail,
   log: { error: (obj: object, msg: string) => void }
 ): Promise<boolean> {
+  if (mail.to.trim().toLowerCase().endsWith('.invalid')) return false;
   try {
     await mailer.send(mail);
     return true;

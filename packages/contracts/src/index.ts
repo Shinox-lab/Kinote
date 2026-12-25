@@ -6,6 +6,7 @@ export * from './collections.js';
 export * from './views.js';
 export * from './drawings.js';
 export * from './internal.js';
+export * from './partner.js';
 export * from './export.js';
 import { CollectionSchema, FieldChangeSchema } from './collections.js';
 import { MAX_DRAWING_ELEMENTS, isDrawingElement, type DrawingElement } from './drawings.js';

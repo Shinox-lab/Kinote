@@ -149,7 +149,7 @@ export async function encodePageYDoc(title: string, markdown: string): Promise<B
   return Buffer.from(Y.encodeStateAsUpdate(ydoc));
 }
 
-export async function createPage(actor: Actor, input: unknown): Promise<PageSummary> {
+export async function createPage(actor: Actor, input: unknown, existingTx?: DbTransaction): Promise<PageSummary> {
   const parsed = CreatePageRequestSchema.parse(input);
 
   return withTenantTx(actor.tenantId, async (tx) => {
@@ -220,7 +220,7 @@ export async function createPage(actor: Actor, input: unknown): Promise<PageSumm
       slug: page.slug,
       icon: doc.icon,
     };
-  });
+  }, existingTx);
 }
 
 /**

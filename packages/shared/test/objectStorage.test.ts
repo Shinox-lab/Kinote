@@ -278,6 +278,30 @@ describe('S3ObjectStorage error mapping', () => {
   });
 });
 
+describe.each(implementations)('$name deleteAll', ({ skip, make }) => {
+  it.skipIf(skip)('removes every object of one tenant, past one page of a listing, and none of another', async () => {
+    const storage = await make();
+    const [mine, other] = [randomUUID(), randomUUID()];
+    const kept = await storage.put(other, 'x/keep.txt', new Uint8Array([1]), 'text/plain');
+    // A listing answers at most 1,000 keys at a time.
+    const keys: string[] = [];
+    for (let i = 0; i < 1005; i += 67) {
+      const batch = Array.from({ length: 67 }, (_, k) => storage.put(mine, `x/${i + k}.txt`, new Uint8Array([1]), 'text/plain'));
+      keys.push(...(await Promise.all(batch)).map((o) => o.objectKey));
+    }
+    expect(await storage.deleteAll(mine)).toBe(1005);
+    for (const key of [keys[0]!, keys[1004]!]) await expect(storage.get(mine, key)).rejects.toMatchObject({ code: 'document_not_found' });
+    expect(await storage.deleteAll(mine)).toBe(0);
+    expect((await storage.get(other, kept.objectKey)).bytes).toEqual(new Uint8Array([1]));
+    await storage.delete(other, kept.objectKey);
+  });
+
+  it.skipIf(skip)('refuses anything that is not a whole tenant id: a short prefix would reach other tenants', async () => {
+    const storage = await make();
+    for (const id of ['', '/', randomUUID().slice(0, 8), randomUUID().toUpperCase()]) await expect(storage.deleteAll(id)).rejects.toThrow();
+  });
+});
+
 describe.skipIf(!s3Configured)('S3ObjectStorage against a real endpoint', () => {
   it('a missing bucket is an error, not document_not_found', async () => {
     const storage = new S3ObjectStorage(s3Options(`missing-${randomUUID()}`));

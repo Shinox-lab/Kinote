@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import { recordRefusal, refusalOf, type RefusalReason } from './refusals.js';
 import { and, eq, isNull, lt, or, type SQL } from 'drizzle-orm';
-import { withTenantTx, agents, agentTokens, memberships, sources, sourceTokens, tenants } from '@kinote/db';
+import { withTenantTx, agents, agentTokens, memberships, partnerAccounts, sources, sourceTokens, tenants } from '@kinote/db';
 import { AppError, AGENT_SCOPES, type AgentScope } from '@kinote/contracts';
 import type { Actor } from '@kinote/core';
 import { TtlCache } from '../cache.js';
@@ -9,7 +9,7 @@ import { resolveSession } from './sessions.js';
 import { parseSourceToken } from './sourceTokens.js';
 import { parseAgentToken } from './agentTokens.js';
 
-export type AuthMode = 'public' | 'session' | 'tenant' | 'source' | 'agent';
+export type AuthMode = 'public' | 'session' | 'tenant' | 'source' | 'agent' | 'partner';
 
 /**
  * Positive membership lookups only. A role change invalidates this process's
@@ -65,13 +65,24 @@ export interface AgentAuth {
   tenantSlug: string;
   /** AI actions a day; null means the default. */
   dailyAiLimit: number | null;
+  /** Whether the workspace is a partner's client: its search questions are not stored. */
+  partnerAccount: boolean;
+}
+
+/** The partner behind a request's bearer credential (`auth: 'partner'` routes). Never an `Actor`: it can read no content. */
+export interface PartnerAuth {
+  partnerId: string;
+  partnerKey: string;
+  credentialId: string;
+  /** Owns the partner's workspaces. */
+  serviceUserId: string;
 }
 
 declare module 'fastify' {
   interface FastifyContextConfig {
     /**
      * Who may call the route. Default: 'tenant'. 'source' is a bearer source token and 'agent' a bearer
-     * agent token, never a session.
+     * agent token, 'partner' a bearer partner credential; never a session.
      */
     auth?: AuthMode;
     /** 'allow': a POST that only reads (search, a collab token) still works while the workspace is suspended. */
@@ -89,12 +100,14 @@ declare module 'fastify' {
     agentAuth: AgentAuth | null;
     /** Set for 'source' routes; derived from the source token only. */
     sourceActor: SourceActor | null;
+    /** Set for 'partner' routes; derived from the partner credential only. */
+    partner: PartnerAuth | null;
   }
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function bearerToken(req: FastifyRequest): string | null {
+export function bearerToken(req: FastifyRequest): string | null {
   const header = req.headers.authorization;
   if (typeof header !== 'string') return null;
   const match = /^Bearer[ ]+(\S+)\s*$/i.exec(header);
@@ -158,7 +171,7 @@ export async function actorForUser(tenantId: string, userId: string): Promise<Ac
   return { tenantId, principalType: 'user', principalId: userId, tenantRole: membership.role };
 }
 
-const LAST_USED_EVERY_MS = 60_000;
+export const LAST_USED_EVERY_MS = 60_000;
 
 /**
  * The source behind a request's bearer source token. The token carries its tenant id, so the
@@ -221,7 +234,8 @@ export async function resolveSourceActor(req: FastifyRequest): Promise<SourceAct
  * stays on). Every failure is the same 401: a malformed token, an unknown tenant or hash, a revoked
  * or expired token, a disabled agent, an owner who is no longer a member, a deleted tenant. The
  * owner's role is read on every call, never cached, so a demotion takes effect on the next call.
- * `last_used_at` is moved at most once a minute.
+ * `last_used_at` is moved at most once a minute. One refusal differs: a good token of a partner account that is
+ * suspended answers `suspended` (423), so the partner can tell the two apart.
  */
 export async function resolveAgentActor(req: FastifyRequest): Promise<{ actor: Actor; agent: AgentAuth }> {
   const raw = bearerToken(req);
@@ -235,7 +249,7 @@ export async function resolveAgentActor(req: FastifyRequest): Promise<{ actor: A
 /**
  * The agent behind an agent token row, by its id: what a signed agent link carries. The same checks as a
  * bearer token (not revoked or expired, agent not disabled, owner still a member, tenant not deleted); null
- * when any fails.
+ * when any fails, or when the partner account is suspended.
  */
 export async function agentActorByTokenId(
   tenantId: string,
@@ -244,9 +258,15 @@ export async function agentActorByTokenId(
 ): Promise<{ actor: Actor; agent: AgentAuth } | null> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tokenId)) return null;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenantId)) return null;
-  return agentActorWhere(tenantId, eq(agentTokens.id, tokenId), now);
+  try {
+    return await agentActorWhere(tenantId, eq(agentTokens.id, tokenId), now);
+  } catch (err) {
+    if (err instanceof AppError && err.code === 'suspended') return null;
+    throw err;
+  }
 }
 
+/** Null for every refusal but one: `suspended` is thrown, once the token itself has passed every check. */
 async function agentActorWhere(
   tenantId: string,
   which: SQL,
@@ -255,11 +275,12 @@ async function agentActorWhere(
   let refused: { tokenId: string; reason: RefusalReason } | null = null;
   const found = await withTenantTx(tenantId, async (tx) => {
     const [row] = await tx
-      .select({ token: agentTokens, agent: agents, slug: tenants.slug, ownerRole: memberships.role })
+      .select({ token: agentTokens, agent: agents, slug: tenants.slug, ownerRole: memberships.role, partner: { id: partnerAccounts.id, suspendedAt: partnerAccounts.suspendedAt } })
       .from(agentTokens)
       .innerJoin(agents, and(eq(agents.tenantId, agentTokens.tenantId), eq(agents.id, agentTokens.agentId)))
       .innerJoin(tenants, eq(tenants.id, agentTokens.tenantId))
       .leftJoin(memberships, and(eq(memberships.tenantId, agents.tenantId), eq(memberships.userId, agents.createdBy)))
+      .leftJoin(partnerAccounts, eq(partnerAccounts.workspaceId, agentTokens.tenantId))
       .where(and(eq(agentTokens.tenantId, tenantId), which, isNull(tenants.deletedAt)));
     if (!row) return null;
     const { token, agent, ownerRole } = row;
@@ -268,6 +289,7 @@ async function agentActorWhere(
       if (verdict.record) refused = { tokenId: token.id, reason: verdict.record };
       return null;
     }
+    if (row.partner?.suspendedAt) throw new AppError('suspended');
     await tx
       .update(agentTokens)
       .set({ lastUsedAt: now })
@@ -300,6 +322,7 @@ async function agentActorWhere(
       scopes: found.token.scopes.filter((s): s is AgentScope => known.has(s)),
       tenantSlug: found.slug,
       dailyAiLimit: found.agent.dailyAiLimit,
+      partnerAccount: found.partner !== null,
     },
   };
 }

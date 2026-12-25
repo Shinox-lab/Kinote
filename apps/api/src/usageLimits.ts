@@ -51,7 +51,7 @@ export async function tenantSuspended(tenantId: string, log?: { error(obj: objec
   }
 }
 
-/** Who a per-person limit counts: the member in this workspace, the source token, or the session user. */
+/** Who a per-person limit counts: the member in this workspace, the source token, the partner, or the session user. */
 function whoOf(req: FastifyRequest, per: 'person' | 'tenant'): string {
   if (per === 'tenant') {
     const tenantId = req.actor?.tenantId ?? req.sourceActor?.tenantId;
@@ -59,6 +59,7 @@ function whoOf(req: FastifyRequest, per: 'person' | 'tenant'): string {
   }
   if (req.actor) return `${req.actor.tenantId}:${req.actor.principalId}`;
   if (req.sourceActor) return `source:${req.sourceActor.sourceId}`;
+  if (req.partner) return `partner:${req.partner.partnerId}`;
   if (req.authSession) return `user:${req.authSession.userId}`;
   return `ip:${req.ip}`;
 }

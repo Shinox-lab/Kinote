@@ -43,3 +43,14 @@ export const parseRefreshToken = parser(REFRESH_TOKEN_PREFIX);
 
 export const mintOAuthCode = (tenantId: string): Minted => mint(OAUTH_CODE_PREFIX, tenantId);
 export const parseOAuthCode = parser(OAUTH_CODE_PREFIX);
+
+/** A partner's credential, accepted on the partner routes only. It carries the partner's id in place of a tenant's. */
+export const PARTNER_CREDENTIAL_PREFIX = 'lwptr_';
+
+export const mintPartnerCredential = (partnerId: string): Minted => mint(PARTNER_CREDENTIAL_PREFIX, partnerId);
+const parsePartner = parser(PARTNER_CREDENTIAL_PREFIX);
+/** The partner id and stored hash of a credential, or null when the string is not exactly one. */
+export function parsePartnerCredential(raw: string): { partnerId: string; hash: string } | null {
+  const parsed = parsePartner(raw);
+  return parsed && { partnerId: parsed.tenantId, hash: parsed.hash };
+}
