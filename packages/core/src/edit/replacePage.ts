@@ -8,7 +8,7 @@ const editor = createServerEditor();
 export type PagePart = { keep: string } | { block: BlockLike };
 
 export interface PageReplacePlan {
-  /** The new text as Kinote writes it: what a read of the page gives back once the plan is applied. */
+  /** What a read of the page gives back once the plan is applied: the new text as Kinote writes it. Empty for no text. */
   markdown: string;
   /** The page already reads like this. */
   unchanged: boolean;
@@ -76,9 +76,11 @@ function matches(a: string[], b: string[]): Array<[number, number]> {
  * or none (a blank line, which stays with the text next to it).
  */
 export async function planPageReplace(current: BlockLike[], markdown: string): Promise<PageReplacePlan> {
+  const now = await pageBlocksMarkdown(current);
+  const same = { markdown: now, unchanged: true, parts: current.map((b) => ({ keep: b.id })) };
+  if (now !== '' && markdown.trim() === now) return same;
   const fresh = await parsed(markdown);
-  const target = await pageBlocksMarkdown(fresh);
-  if (target === (await pageBlocksMarkdown(current))) return { markdown: target, unchanged: true, parts: current.map((b) => ({ keep: b.id })) };
+  if (fresh.length === 0) return { markdown: '', unchanged: now === '', parts: [] };
 
   const wanted = fresh.map(keyOf);
   const known = new Set(wanted);
@@ -139,16 +141,42 @@ export async function planPageReplace(current: BlockLike[], markdown: string): P
   }
   gap(current.length, fresh.length);
 
+  if (parts.length === current.length && parts.every((x) => 'keep' in x)) return same;
+
   // The text decides: if keeping blocks would make the page read differently (a list's numbers, say), write it all.
+  // "Differently" is what it reads back as, not its characters: an address someone typed is not written like a link,
+  // but reads back as the same one.
   const byId = new Map(current.map((b) => [b.id, b]));
-  const result = parts.map((x) => ('keep' in x ? byId.get(x.keep)! : x.block));
-  if ((await pageBlocksMarkdown(result)) !== target) return { markdown: target, unchanged: false, parts: fresh.map((block) => ({ block })) };
-  return { markdown: target, unchanged: false, parts };
+  const result = await pageBlocksMarkdown(parts.map((x) => ('keep' in x ? byId.get(x.keep)! : x.block)));
+  const target = await pageBlocksMarkdown(fresh);
+  if (result !== target) {
+    const back = (await parsed(result)).map(keyOf);
+    if (back.length !== wanted.length || back.some((key, n) => key !== wanted[n])) return { markdown: target, unchanged: false, parts: fresh.map((block) => ({ block })) };
+  }
+  return { markdown: result, unchanged: false, parts };
 }
+
+type Inline = { type?: string; text?: string; styles?: object; href?: string; content?: Inline[] };
+/** Inline content with a link that only shows its own address as that text: reading Markdown makes those by itself. */
+function plainAddresses(content: unknown): unknown {
+  if (!Array.isArray(content)) return content;
+  const out: Inline[] = [];
+  for (const node of content as Inline[]) {
+    const shown = node.type === 'link' ? (node.content ?? []).map((c) => c.text ?? '').join('') : '';
+    const bare = shown !== '' && [shown, `mailto:${shown}`, `http://${shown}`].includes(node.href ?? '');
+    for (const leaf of bare ? node.content! : [node]) {
+      const last = out.at(-1);
+      if (last?.type === 'text' && leaf.type === 'text' && JSON.stringify(last.styles) === JSON.stringify(leaf.styles)) out[out.length - 1] = { ...last, text: `${last.text}${leaf.text}` };
+      else out.push(leaf);
+    }
+  }
+  return out;
+}
+const withPlainAddresses = (b: BlockLike): BlockLike => ({ ...b, content: plainAddresses(b.content), children: (b.children ?? []).map(withPlainAddresses) }) as BlockLike;
 
 /** Whether the page has something its Markdown does not carry: colours, underline, alignment, indents, captions, drawings. */
 export async function formattingLost(blocks: BlockLike[]): Promise<boolean> {
   const back = await parsed(await pageBlocksMarkdown(blocks));
   const shown = blocks.filter((b) => !isBlank(b));
-  return shown.length !== back.length || shown.some((b, i) => keyOf(b) !== keyOf(back[i]!));
+  return shown.length !== back.length || shown.some((b, i) => keyOf(withPlainAddresses(b)) !== keyOf(withPlainAddresses(back[i]!)));
 }

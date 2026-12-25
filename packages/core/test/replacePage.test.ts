@@ -51,6 +51,25 @@ describe('planPageReplace', () => {
     expect(await pageBlocksMarkdown(applied(current, plan.parts))).toBe(before.replace('Old end.', 'New end.'));
   });
 
+  /** Blocks as people type them, whose Markdown reads back a little differently. */
+  const typed = {
+    'a web address': p('c', 'See https://example.com/prices today'),
+    'an email address': p('c', 'Write to me@example.com'),
+    'a dash at the start': p('c', '- not a list'),
+    'a tag': p('c', '<b>x</b>'),
+    'bold code': p('c', '', { content: text('x', { code: true, bold: true }) }),
+    'a toggle': { id: 'c', type: 'toggleListItem', props: {}, content: text('More'), children: [p('k', 'Inside')] },
+  };
+  test.each(Object.entries(typed))('a page with %s: its own text is unchanged, and an edit elsewhere keeps every other block', async (_name, block) => {
+    const current = live([block, p('u', '', { content: text('Underlined', { underline: true }) }), p('last', 'Old end.')]);
+    const read = await pageBlocksMarkdown(current);
+    expect(await planPageReplace(current, read)).toMatchObject({ unchanged: true, markdown: read });
+    const plan = await planPageReplace(current, read.replace('Old end.', 'New end.'));
+    expect(kept(plan.parts)).toEqual(['c', 'u']);
+    expect(plan.markdown).toBe(read.replace('Old end.', 'New end.'));
+    expect(await pageBlocksMarkdown(applied(current, plan.parts))).toBe(plan.markdown);
+  });
+
   test('dropping a nested item drops it', async () => {
     const current = await page('* one\n  * inner\n* two');
     const plan = await planPageReplace(current, '* one\n* two');
@@ -104,6 +123,9 @@ describe('formattingLost', () => {
   test('false for what Markdown carries, whatever its ids', async () => {
     expect(await formattingLost(await page('# A\n\n* one\n  * two\n\n1. x\n\n**b** [l](https://example.com)\n\n| A |\n| - |\n| 1 |'))).toBe(false);
     expect(await formattingLost(live([p('a', 'One.'), p('gap', ''), p('b', 'Two.')]))).toBe(false);
+  });
+  test('false for an address that was typed and not made a link', async () => {
+    expect(await formattingLost(live([p('a', 'See https://example.com/prices or www.example.com, or write to me@example.com today')]))).toBe(false);
   });
   test('false whatever order the stored keys are in', async () => {
     const turn = (v: unknown): unknown =>
