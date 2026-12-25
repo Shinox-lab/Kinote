@@ -116,13 +116,13 @@ renews it by itself for up to 90 days after it was last used.
    Any MCP client that supports Streamable HTTP works the same way: the endpoint is `/mcp` and the token is a
    Bearer header.
 
-A Read token gets six tools, a Capture token three more, and an Edit token five more:
+A Read token gets six tools, a Capture token three more, and an Edit token six more:
 
 | Tool | What it does |
 | --- | --- |
 | `kinote_browse` | The map: spaces and their page trees with a one-line summary per page. |
 | `kinote_search` | Passages that match a query, with their page, section and block IDs, or the pages about it. |
-| `kinote_read` | A page's outline, one section, or the whole page, with a cursor for long pages. |
+| `kinote_read` | A page's outline, one section, or the whole page, with a cursor for long pages. Level `markdown` gives a program the whole last saved version at once. |
 | `kinote_related` | What connects to a page or a named thing: relationships, mentions, links in. |
 | `kinote_ask` | An answer written from the wiki with its sources (costs an AI action). |
 | `kinote_review` | Shows a Kinote review panel in clients with MCP Apps: what is waiting for your review (new versions, suggested edits, delete requests), each with Approve and Reject. The agent gets the list too. |
@@ -130,6 +130,7 @@ A Read token gets six tools, a Capture token three more, and an Edit token five 
 | `kinote_capture_action` | Status, answer a routing question, undo, move, or apply/cancel a preview. |
 | `kinote_upload` | Shows a Kinote panel in clients with MCP Apps (claude.ai, Claude Desktop, VS Code Copilot…): your user drops the original file, and Kinote files it on its own under the page or space the agent named, or where its description fits. No page is made and the file needs no readable text. |
 | `kinote_edit` | Replaces exact words in a block, adds blocks after one, sets a collection field, or renames the page, as the agent. Removals, blocks a person edited within the space's protection window, and spaces it can only read become suggestions on the page. |
+| `kinote_replace_page` | Replaces a whole page, for a program that keeps its own copy. Nothing is written if the page changed since the version it was made from: the agent gets the current text instead. See [Keeping a copy of a page](docs/agent-results.md#keeping-a-copy-of-a-page). |
 | `kinote_create` | Creates a page exactly where the agent says: under a page, or at the top of a space. |
 | `kinote_move` | Moves a page under another page or to the top of a space. A move into a space with review sends it back to review. |
 | `kinote_delete` | Archives a page, saying why. Where the agent always reviews, or the space has review, it becomes a delete request a person accepts. |
