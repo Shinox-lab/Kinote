@@ -70,7 +70,7 @@ Honouring `X-Forwarded-For` from a caller that connects directly would let it na
 ### `GET /internal/v1/info`
 
 ```json
-{ "kinoteVersion": "0.1.0", "apiVersion": 1, "features": ["limits", "usage", "topups", "billing_state", "default_limits", "model_settings"] }
+{ "kinoteVersion": "0.1.0", "apiVersion": 1, "features": ["limits", "usage", "topups", "billing_state", "default_limits", "partner_credentials", "model_settings"] }
 ```
 
 `deployId` is `KINOTE_DEPLOY_ID` when set (absent otherwise): the control plane sets a new one on every deploy of a
@@ -261,6 +261,25 @@ seconds (the one that handled the `PUT` at once). Refused, with nothing saved: `
 (`creditRates`, `askModel`, `routerModel`, `embeddingModel`) and a `message` — a bad rate table, a model for a role
 whose provider is `deterministic`, or an embedding model that failed the trial call.
 
+### `/internal/v1/partners/:key/credentials`
+
+The credentials of the partner API (`docs/partner-api.md`); feature `partner_credentials`. `:key` is the partner's key, 2 to
+40 of `a-z`, `0-9` and `-`. The server command `pnpm partner` does the same (`docs/operations.md`, "Partner accounts").
+
+| Call | Answer |
+|---|---|
+| `GET …/credentials` | `{ "credentials": [ … ] }`, newest first, revoked ones included. Empty when there is no such partner yet |
+| `POST …/credentials` with `{ "name": "Acme" }` | `201 { "credential": { … }, "token": "lwptr_…" }`. Makes the partner if there is none; an existing one keeps its name |
+| `DELETE …/credentials/:id` | `200`, the credential with `revokedAt`. It stops at once; repeating it changes nothing |
+
+```json
+{ "id": "…", "prefix": "Ab3dE6gH", "createdAt": "2026-12-25T10:00:00.000Z", "lastUsedAt": null, "revokedAt": null }
+```
+
+`token` is in that one answer and stored nowhere: only its hash is kept. Each `POST` makes another credential, so after a
+lost answer, list them and revoke the one nobody received. **A credential can make keys that read and change that
+partner's workspaces, so with these calls a control-plane token can reach them too.** Guard it accordingly.
+
 ### `GET /internal/v1/usage?period=<YYYY-MM-DD>&after=<id>&limit=<n>`
 
 Usage for every workspace, paged like `/tenants`. Without `period`, each workspace's current period. With `period`,
@@ -289,6 +308,7 @@ the period containing that date for each workspace.
 | 403 | `forbidden` | The caller's address (see `CONTROL_PLANE_TRUST_PROXY`) is not in `CONTROL_PLANE_ALLOWED_IPS` (checked first). |
 | 409 | `already_set_up` | `POST /bootstrap` once someone can sign in, or for another email. |
 | 404 | `tenant_not_found` | Unknown workspace (or, for writes, a deleted one). |
+| 404 | `not_found` | The partner has no such credential. |
 | 422 | `invalid_model_settings` | Model settings that cannot be used; `field` names which. |
 | 404 | (as any unknown path) | Any `/internal/` path while `CONTROL_PLANE_TOKENS` is unset. |
 

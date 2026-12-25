@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { InMemoryObjectStorage } from '@kinote/shared';
 import { FakeExtractor } from '@kinote/core';
 import type { PartnerAccount } from '@kinote/contracts';
+import { getDb, rateLimitCounters } from '@kinote/db';
 import { runPendingJobsForTenant } from '../../worker/src/runner.js';
 import { ALL_TOOLS } from '../src/mcp/tools/index.js';
 import { buildTestApp, signUpMember, useTestDb } from './support/testkit.js';
@@ -121,6 +122,8 @@ describe("two clients with the same name: one's key and the other's content", ()
     expect((await callTool(app, a.secret, 'kinote_browse', { under: a.account.folders.topics })).isError).toBe(false);
     let checked = 0;
     for (const [tool, make] of Object.entries(CASES)) {
+      // More calls than a key may make in a minute: past the limit every answer is the same and proves nothing.
+      await getDb().delete(rateLimitCounters);
       const [theirs, nobodys] = [idsOf(b), unknownIds()];
       for (const [x, y] of [[theirs, nobodys], [short(theirs), short(nobodys)]] as const) {
         const [calls, sameWithUnknown] = [make(x, a), make(y, a)];
@@ -129,6 +132,7 @@ describe("two clients with the same name: one's key and the other's content", ()
           const res = await callTool(app, a.secret, tool, calls[i]!);
           const unknown = await callTool(app, a.secret, tool, sameWithUnknown[i]!);
           expect(res.isError, `${label}: ${res.text}`).toBe(true);
+          expect(res.text + unknown.text, label).not.toMatch(/Too many/);
           expect(blank(res.text, x), label).toBe(blank(unknown.text, y));
           expect(res.text, label).not.toMatch(/bergamot|999/);
           checked++;

@@ -6,7 +6,7 @@ import { buildTestApp, useTestDb } from './support/testkit.js';
 import { agentWorld, mcpRequest } from './support/mcpkit.js';
 import { bearer } from './support/sourcekit.js';
 import { makePartner } from './support/partnerkit.js';
-import { createPartner, issueCredential, listCredentials, revokeCredential } from '../src/cli/partner.js';
+import { createPartner, credentialsOf, issueCredential, revokeCredential } from '../src/partner/credentials.js';
 import { resetPasswordLink } from '../src/cli/resetPassword.js';
 import { requestLimit } from '../src/usageLimits.js';
 
@@ -63,7 +63,7 @@ describe('partner credentials', () => {
     const secret = p.token.split('.')[1]!;
     assert.ok(!JSON.stringify(await getDb().select().from(partnerCredentials)).includes(secret));
     await hit(p.token);
-    const [row] = await listCredentials('shinox');
+    const [row] = await credentialsOf('shinox');
     assert.equal(row!.prefix, secret.slice(0, 8));
     assert.ok(row!.lastUsedAt);
     assert.ok(!JSON.stringify(row).includes(secret));

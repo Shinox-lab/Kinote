@@ -91,7 +91,7 @@ describe('control-plane API', () => {
   test('info answers apiVersion 1', async () => {
     const info = InfoSchema.parse((await get('/internal/v1/info')).json());
     expect(info.apiVersion).toBe(1);
-    expect(info.features).toEqual(['limits', 'usage', 'topups', 'billing_state', 'default_limits']);
+    expect(info.features).toEqual(['limits', 'usage', 'topups', 'billing_state', 'default_limits', 'partner_credentials']);
   });
 
   test('tenants page in creation order and continue after the last id', async () => {

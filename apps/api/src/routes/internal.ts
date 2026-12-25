@@ -35,6 +35,9 @@ import {
   ModelSettingsInputSchema,
   type ModelSettingsReply,
   PageQuerySchema,
+  PARTNER_KEY,
+  PartnerCredentialRequestSchema,
+  type PartnerCredential,
   PutDefaultsRequestSchema,
   PutLimitsRequestSchema,
   TopupInputSchema,
@@ -45,6 +48,7 @@ import {
 } from '@kinote/contracts';
 import { countSeats, creditVerdict, indexHeld, type ModelProviders } from '@kinote/core';
 import { createEmailToken } from '../auth/emailTokens.js';
+import { credentialsOf, issueCredentialFor, revokeCredentialOf, type Credential } from '../partner/credentials.js';
 import { createTenantWithInbox } from './foundations.js';
 
 // The control-plane API: Kinote-SaaS sets limits, adds top-ups and reads usage
@@ -124,6 +128,8 @@ function allowlistCheck(allowed: string[], hops: number) {
   };
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 const notFound = () => new AppError('tenant_not_found');
 
 async function tenantRow(tx: DbTransaction, id: string) {
@@ -193,7 +199,7 @@ async function detailOf(tx: DbTransaction, id: string): Promise<InternalTenantDe
 /** A tenant id from the path; anything that is not a UUID is simply not found. */
 function tenantIdOf(req: FastifyRequest): string {
   const id = String((req.params as { id?: unknown }).id ?? '').toLowerCase();
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) throw notFound();
+  if (!UUID.test(id)) throw notFound();
   return id;
 }
 
@@ -360,6 +366,38 @@ function registerModelSettingsRoutes(app: FastifyInstance, opts: object, models:
   });
 }
 
+/** The partners' API credentials (feature `partner_credentials`): the control plane makes, lists and revokes them. */
+function registerPartnerCredentialRoutes(app: FastifyInstance, opts: object): void {
+  const keyOf = (req: FastifyRequest): string => {
+    const { key } = req.params as { key: string };
+    if (!PARTNER_KEY.test(key)) throw new AppError('validation_failed', 'A partner key is 2 to 40 lowercase letters, digits or dashes.');
+    return key;
+  };
+  const shown = (c: Credential): PartnerCredential => ({
+    id: c.id,
+    prefix: c.prefix,
+    createdAt: c.createdAt.toISOString(),
+    lastUsedAt: c.lastUsedAt?.toISOString() ?? null,
+    revokedAt: c.revokedAt?.toISOString() ?? null,
+  });
+
+  app.get('/internal/v1/partners/:key/credentials', opts, async (req) => ({ credentials: (await credentialsOf(keyOf(req))).map(shown) }));
+
+  app.post('/internal/v1/partners/:key/credentials', opts, async (req, reply) => {
+    const key = keyOf(req);
+    const { name } = PartnerCredentialRequestSchema.parse(req.body);
+    const { credential, token } = await issueCredentialFor(key, name);
+    return reply.status(201).header('cache-control', 'no-store').send({ credential: shown(credential), token });
+  });
+
+  app.delete('/internal/v1/partners/:key/credentials/:id', opts, async (req) => {
+    const key = keyOf(req);
+    const id = (req.params as { id: string }).id.toLowerCase();
+    if (!UUID.test(id)) throw new AppError('not_found', 'This partner has no such credential.');
+    return shown(await revokeCredentialOf(key, id));
+  });
+}
+
 export function registerInternalRoutes(app: FastifyInstance, tokens: string[], o: InternalRouteOptions = {}): void {
   if (tokens.length === 0) {
     // Off: the paths do not exist (the session auth would otherwise answer 401).
@@ -374,7 +412,7 @@ export function registerInternalRoutes(app: FastifyInstance, tokens: string[], o
     kinoteVersion: o.kinoteVersion ?? kinoteVersion(),
     ...(o.deployId ? { deployId: o.deployId } : {}),
     apiVersion: 1 as const,
-    features: ['limits', 'usage', 'topups', 'billing_state', 'default_limits', ...(o.models ? ['model_settings'] : [])],
+    features: ['limits', 'usage', 'topups', 'billing_state', 'default_limits', 'partner_credentials', ...(o.models ? ['model_settings'] : [])],
   }));
 
   app.post('/internal/v1/bootstrap', opts, async (req, reply) => {
@@ -384,6 +422,7 @@ export function registerInternalRoutes(app: FastifyInstance, tokens: string[], o
   });
 
   if (o.models) registerModelSettingsRoutes(app, opts, o.models);
+  registerPartnerCredentialRoutes(app, opts);
 
   app.get('/internal/v1/defaults', opts, async () => ({ defaults: await readTenantDefaults(getDb()) }));
 

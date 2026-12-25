@@ -6,6 +6,7 @@ import pg from 'pg';
 import { closeDb, getDb, initDb, partnerAccounts, partners } from '@kinote/db';
 import { eq } from 'drizzle-orm';
 import { buildTestApp } from './support/testkit.js';
+import { credentialsOf, issueCredentialFor } from '../src/partner/credentials.js';
 import { makePartner, partnerClient, PUBLIC_URL, spa } from './support/partnerkit.js';
 
 const APP_URL = process.env.TEST_DATABASE_URL;
@@ -54,5 +55,22 @@ describe.skipIf(!APP_URL)('partner accounts on real Postgres', () => {
     await getDb().update(partners).set({ maxAccounts: open + 2 }).where(eq(partners.id, partnerId));
     const answers = await Promise.all(Array.from({ length: 6 }, () => api.open(spa({ external_id: randomUUID() }))));
     expect(answers.map((a) => a.statusCode).sort()).toEqual([201, 201, 409, 409, 409, 409]);
+  });
+
+  it('credentials asked for at once under a new key make one partner', async () => {
+    const fresh = `${key}-new`;
+    try {
+      const made = await Promise.all(Array.from({ length: 6 }, () => issueCredentialFor(fresh, 'Acme')));
+      expect(new Set(made.map((m) => m.token)).size).toBe(6);
+      expect(await getDb().select().from(partners).where(eq(partners.key, fresh))).toHaveLength(1);
+      expect(await credentialsOf(fresh)).toHaveLength(6);
+    } finally {
+      const owner = new pg.Client({ connectionString: process.env.TEST_DATABASE_MIGRATE_URL });
+      await owner.connect();
+      for (const t of ['partner_events', 'partner_credentials']) await owner.query(`DELETE FROM ${t} WHERE partner_id IN (SELECT id FROM partners WHERE key = $1)`, [fresh]);
+      await owner.query('DELETE FROM partners WHERE key = $1', [fresh]);
+      await owner.query('DELETE FROM users WHERE email = $1', [`partner-${fresh}@partners.invalid`]);
+      await owner.end();
+    }
   });
 });

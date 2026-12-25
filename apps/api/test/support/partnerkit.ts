@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { createPartner, issueCredential } from '../../src/cli/partner.js';
+import { createPartner, issueCredential } from '../../src/partner/credentials.js';
 
 /** A partner with one credential, made the way the server command makes it. */
 export async function makePartner(key = 'shinox'): Promise<{ partnerId: string; token: string; credentialId: string }> {
