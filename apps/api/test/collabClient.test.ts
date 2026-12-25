@@ -104,3 +104,50 @@ describe('HttpCollabClient success is 204 only', () => {
     ).rejects.toMatchObject({ code: 'internal_error' });
   });
 });
+
+/** A connection kept open between calls can be closed by the other side just as the next call goes out on it. */
+describe('HttpCollabClient when the connection was closed', () => {
+  let server: http.Server;
+  let base: string;
+  let resets = 0;
+  const seen: string[] = [];
+
+  beforeAll(async () => {
+    server = http.createServer((req, res) => {
+      seen.push(req.url!);
+      if (resets-- > 0) return void (req.socket as import('node:net').Socket).resetAndDestroy();
+      req.resume().on('end', () => res.writeHead(204).end());
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(async () => {
+    await new Promise<void>((r) => server.close(() => r()));
+  });
+
+  const client = () => new HttpCollabClient(base, 'x'.repeat(40));
+  const page = { tenantId: '00000000-0000-0000-0000-000000000001', pageId: '00000000-0000-0000-0000-000000000003' };
+  const calls = {
+    flush: () => client().flush(`${page.tenantId}:${page.pageId}`),
+    replacePage: () => client().replacePage({ ...page, agentId: page.tenantId, title: 'T', expected: '0'.repeat(64), parts: [{ keep: 'a' }] }),
+  };
+
+  test.each(Object.entries(calls))('%s, safe to repeat, is sent once more', async (_name, run) => {
+    seen.length = 0;
+    resets = 1;
+    await run();
+    expect(seen).toHaveLength(2);
+    seen.length = 0;
+    resets = 5;
+    await expect(run()).rejects.toMatchObject({ code: 'internal_error' });
+    expect(seen).toHaveLength(2);
+  });
+
+  test('a call that could apply twice is not repeated', async () => {
+    seen.length = 0;
+    resets = 1;
+    await expect(client().applyBlockOps({ ...page, actor: { type: 'agent', id: page.tenantId }, source: 'agent', ops: [{ op: 'remove', blockId: 'a' }] })).rejects.toMatchObject({ code: 'internal_error' });
+    expect(seen).toHaveLength(1);
+    resets = 0;
+  });
+});

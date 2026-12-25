@@ -96,6 +96,11 @@ export interface CollabClient {
 
 /** How long one internal call may take before it is abandoned. */
 export const COLLAB_CALL_TIMEOUT_MS = 5_000;
+/** The same for a whole page: a million characters take a few seconds, more on a busy server. */
+export const COLLAB_PAGE_TIMEOUT_MS = 30_000;
+
+const connectionClosed = (err: unknown): boolean =>
+  ['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET'].includes(String(((err as { cause?: { code?: unknown } } | null)?.cause ?? {}).code));
 
 /**
  * Calls the collab internal endpoints over HTTP with the shared secret in
@@ -116,7 +121,7 @@ export class HttpCollabClient implements CollabClient {
   }
 
   async flush(name: string): Promise<void> {
-    await this.#post('/internal/flush', { documentName: name });
+    await this.#post('/internal/flush', { documentName: name }, { repeatable: true });
   }
 
   async replaceBlocks(a: Parameters<CollabClient['replaceBlocks']>[0]): Promise<void> {
@@ -156,7 +161,7 @@ export class HttpCollabClient implements CollabClient {
       title: a.title,
       expected: a.expected,
       parts: a.parts,
-    });
+    }, { repeatable: true, timeoutMs: COLLAB_PAGE_TIMEOUT_MS });
   }
 
   async setTitle(a: Parameters<CollabClient['setTitle']>[0]): Promise<void> {
@@ -174,16 +179,25 @@ export class HttpCollabClient implements CollabClient {
     });
   }
 
-  async #post(path: string, body: unknown): Promise<void> {
+  /**
+   * `repeatable`: applying it twice does no harm, so it is sent once more when the connection turns out to be closed
+   * (an idle one is closed after 5 seconds, which a busy API may only notice when it uses it).
+   */
+  async #post(path: string, body: unknown, opts: { timeoutMs?: number; repeatable?: boolean } = {}): Promise<void> {
     let res: Response;
-    try {
-      res = await fetch(`${this.#baseUrl}${path}`, {
+    const send = () =>
+      fetch(`${this.#baseUrl}${path}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-internal-secret': this.#secret },
         body: JSON.stringify(body),
         // A redirect is not the collab server answering: never follow one.
         redirect: 'manual',
-        signal: AbortSignal.timeout(COLLAB_CALL_TIMEOUT_MS),
+        signal: AbortSignal.timeout(opts.timeoutMs ?? COLLAB_CALL_TIMEOUT_MS),
+      });
+    try {
+      res = await send().catch((err) => {
+        if (opts.repeatable && connectionClosed(err)) return send();
+        throw err;
       });
     } catch (err) {
       console.error(

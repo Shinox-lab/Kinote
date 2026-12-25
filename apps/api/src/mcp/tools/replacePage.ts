@@ -111,7 +111,8 @@ export const replacePageTool = defineTool({
           version: saved.number,
           state: pageState(saved.status),
           // The version's own text: if someone typed while it was made, it has theirs too.
-          markdown: await pageBlocksMarkdown(withoutDrawingText(saved.blocks as BlockLike[])),
+          // (A drawing's words are in a version's Markdown but not in the page's.)
+          markdown: saved.drawings ? await pageBlocksMarkdown(withoutDrawingText(saved.blocks as BlockLike[])) : (saved.markdown ?? ''),
           ...reviewRef(ctx, held),
         },
       };
