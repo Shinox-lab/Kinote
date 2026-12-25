@@ -228,3 +228,26 @@ export const ModelSettingsReplySchema = z.object({
   queued: z.object({ reindex: z.number().int(), placement: z.number().int() }).optional(),
 });
 export type ModelSettingsReply = z.infer<typeof ModelSettingsReplySchema>;
+
+/** A partner's key: what the control plane knows it by. */
+export const PARTNER_KEY = /^[a-z0-9-]{2,40}$/;
+
+/** POST /internal/v1/partners/:key/credentials (feature `partner_credentials`): `name` is used when this makes the partner. */
+export const PartnerCredentialRequestSchema = z.object({ name: z.string().trim().min(1).max(120) }).strict();
+export type PartnerCredentialRequest = z.input<typeof PartnerCredentialRequestSchema>;
+
+/** A partner API credential as it can be shown at any time: its first characters, never the credential. */
+export const PartnerCredentialSchema = z.object({
+  id: z.string().uuid(),
+  prefix: z.string(),
+  createdAt: z.string(),
+  lastUsedAt: z.string().nullable(),
+  revokedAt: z.string().nullable(),
+});
+export type PartnerCredential = z.infer<typeof PartnerCredentialSchema>;
+
+export const PartnerCredentialsReplySchema = z.object({ credentials: z.array(PartnerCredentialSchema) });
+
+/** `token` is the credential itself, in this answer only. */
+export const IssuedPartnerCredentialSchema = z.object({ credential: PartnerCredentialSchema, token: z.string() });
+export type IssuedPartnerCredential = z.infer<typeof IssuedPartnerCredentialSchema>;

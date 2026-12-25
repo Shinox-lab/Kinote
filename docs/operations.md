@@ -613,7 +613,7 @@ curl -X DELETE -H "Authorization: Bearer $TOKEN" "$API/api/v1/source/files/repor
 ## Partner accounts
 
 A partner opens a workspace for each of its clients through `/api/v1/partner` ([partner-api.md](partner-api.md)). Partners
-and their credentials are made on the server, never in the web app. In Docker, run each command as
+and their credentials are made in the control plane's console, or on the server, never in the web app. In Docker, run each command as
 `docker compose exec api node_modules/.bin/tsx apps/api/src/cli/partner.ts <command>`; outside it, `pnpm partner <command>`.
 
 | Command | What it does |
