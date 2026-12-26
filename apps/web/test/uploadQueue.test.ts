@@ -134,8 +134,8 @@ describe('what each row says', () => {
     expect(statusLine(item({ status: 'done', badge: null, message: 'Still reading — check the file later' }))).toBe(
       'Still reading — check the file later'
     );
-    expect(statusLine(item({ status: 'failed', message: 'This file exceeds your plan size limit.' }))).toBe(
-      'This file exceeds your plan size limit.'
+    expect(statusLine(item({ status: 'failed', message: 'This file is too large.' }))).toBe(
+      'This file is too large.'
     );
     expect(statusLine(item({ status: 'duplicate' }))).toBe('Already here');
   });

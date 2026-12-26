@@ -198,12 +198,17 @@ describe('pagePoll', () => {
 });
 
 describe('pageControls', () => {
-  const base: PageControlsInput = { badge: 'Saved · indexing soon', role: 'editor', reviewRequired: false, archived: false, inbox: false };
+  const base: PageControlsInput = { badge: 'Saved · indexing soon', role: 'editor', reviewRequired: false, archived: false, inbox: false, fixed: false };
   const controls = (over: Partial<PageControlsInput>) => pageControls({ ...base, ...over });
 
   test('the primary button is "Index now" without review and "Submit for review" with it', () => {
     expect(controls({ reviewRequired: false }).primary).toBe('Index now');
     expect(controls({ reviewRequired: true }).primary).toBe('Submit for review');
+  });
+
+  test('a fixed folder cannot be renamed, moved or archived, and is otherwise a page', () => {
+    expect(controls({ fixed: true })).toMatchObject({ move: false, archive: false, primary: 'Index now' });
+    expect(controls({ fixed: false })).toMatchObject({ move: true, archive: true });
   });
 
   test('a viewer, or no role, gets nothing', () => {

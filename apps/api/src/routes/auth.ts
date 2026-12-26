@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { eq, sql } from 'drizzle-orm';
-import { getDb, hitLimit, rowsOf, users } from '@kinote/db';
+import { getDb, hitLimit, partnerPersonOf, rowsOf, users } from '@kinote/db';
 import {
   AppError,
   SignInRequestSchema,
@@ -11,6 +11,7 @@ import {
   ChangePasswordRequestSchema,
   VerifyEmailRequestSchema,
   InvitationPreviewSchema,
+  PartnerSignInRequestSchema,
   PasswordResetConfirmSchema,
   PasswordResetRequestSchema,
   SignUpPendingSchema,
@@ -29,6 +30,7 @@ import { mailPasswordChanged, mailWelcome } from '../accountMail.js';
 import { assertSignInAllowed, recordFailedSignIn, recordSuccessfulSignIn } from '../auth/signInThrottle.js';
 import type { AuthSession } from '../auth/actor.js';
 import { parseReply } from '../reply.js';
+import { useSignInLink } from '../partner/people.js';
 import { previewInvitation, signUpWithInvitation } from './foundations.js';
 
 export interface AuthRateLimit {
@@ -179,6 +181,12 @@ export async function authRoutes(
     }
   );
 
+  /** Exchanges the one-time link a partner made for a person of its client's. */
+  app.post('/api/v1/auth/partner-sign-in', { config: { auth: 'public', rateLimit } }, async (req, reply) => {
+    const { token } = PartnerSignInRequestSchema.parse(req.body);
+    return reply.header('cache-control', 'no-store').send(parseReply(AuthResponseSchema, await useSignInLink(token)));
+  });
+
   app.post('/api/v1/auth/sign-out', { config: { auth: 'session' } }, async (req, reply) => {
     await revokeSession(sessionOf(req).token);
     return reply.status(204).send();
@@ -318,6 +326,7 @@ export async function authRoutes(
         tenant: { id: r.tenant_id, name: r.name, slug: r.slug },
         role: TenantRoleSchema.parse(r.role),
       })),
+      partnerSignIn: (await partnerPersonOf(getDb(), userId)) !== null,
     };
     return reply.send(parseReply(MeResponseSchema, body));
   });

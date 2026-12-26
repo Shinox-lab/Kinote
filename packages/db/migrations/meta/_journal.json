@@ -463,6 +463,13 @@
       "when": 1797091200000,
       "tag": "0065_document_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1797177600000,
+      "tag": "0066_partner_people",
+      "breakpoints": true
     }
   ]
 }

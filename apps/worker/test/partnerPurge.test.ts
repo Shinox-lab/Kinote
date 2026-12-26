@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
-import { getDb, partnerAccounts, partnerEvents, rowsOf, tenants, users, withTenantTx } from '@kinote/db';
+import { getDb, partnerAccounts, partnerEvents, partnerPeople, partnerSignInLinks, rowsOf, sessions, tenants, users, withTenantTx } from '@kinote/db';
 import { InMemoryObjectStorage } from '@kinote/shared';
 import type { PartnerAccount } from '@kinote/contracts';
 import { runPartnerPurge } from '../src/partnerPurge.js';
@@ -9,7 +9,7 @@ import { runPendingJobsForTenant } from '../src/runner.js';
 import { restoreAccount } from '../../api/src/cli/partner.js';
 import { bootstrapTenant, buildTestApp, useTestDb } from '../../api/test/support/testkit.js';
 import { callTool } from '../../api/test/support/mcpkit.js';
-import { makePartner, partnerClient, PUBLIC_URL, spa } from '../../api/test/support/partnerkit.js';
+import { makePartner, partnerClient, PUBLIC_URL, signInPerson, spa } from '../../api/test/support/partnerkit.js';
 
 const DAY_MS = 86_400_000;
 const bytes = new TextEncoder().encode('a price list');
@@ -86,6 +86,28 @@ describe('erasing closed partner accounts', () => {
     const again = await api.open(spa({ external_id: due.external_id }));
     expect(again.statusCode).toBe(201);
     expect(again.json().account_id).not.toBe(due.account_id);
+  });
+
+  it('erases the people let into it, their links and sessions; another client\'s people stay', async () => {
+    const [due, other] = [await opened(), await opened()];
+    const gone = await signInPerson(app, api, due.external_id);
+    const stays = await signInPerson(app, api, other.external_id);
+    // A link nobody opened.
+    expect((await api.link(due.external_id, { person_ref: 'p-2', name: 'Ben' })).statusCode).toBe(201);
+    const at = new Date(Date.now() - 31 * DAY_MS);
+    expect((await api.close(due.external_id)).statusCode).toBe(200);
+    await getDb().update(partnerAccounts).set({ closedAt: at }).where(eq(partnerAccounts.workspaceId, due.account_id));
+    await withTenantTx(due.account_id, (tx) => tx.update(tenants).set({ deletedAt: at }).where(eq(tenants.id, due.account_id)));
+    expect(await getDb().select().from(partnerPeople)).toHaveLength(3);
+
+    expect(await purge()).toEqual({ erased: 1 });
+
+    expect((await getDb().select().from(partnerPeople)).map((p) => p.userId)).toEqual([stays.userId]);
+    expect(await getDb().select().from(partnerSignInLinks)).toHaveLength(1);
+    expect(await getDb().select().from(users).where(eq(users.id, gone.userId))).toHaveLength(0);
+    expect((await getDb().select().from(users).where(sql`${users.email} LIKE 'person-%@partners.invalid'`)).map((u) => u.id)).toEqual([stays.userId]);
+    expect((await getDb().select().from(sessions).where(eq(sessions.userId, stays.userId))).length).toBe(1);
+    expect((await app.inject({ url: '/api/v1/spaces', headers: stays.headers })).statusCode).toBe(200);
   });
 
   it('files that will not delete leave the account for the next day, and do not stop the others', async () => {

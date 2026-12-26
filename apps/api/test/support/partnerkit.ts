@@ -31,5 +31,22 @@ export function partnerClient(app: FastifyInstance, token: string) {
     suspend: (externalId: string) => call('POST', `/accounts/${externalId}/suspend`),
     resume: (externalId: string) => call('POST', `/accounts/${externalId}/resume`),
     close: (externalId: string) => call('DELETE', `/accounts/${externalId}`),
+    link: (externalId: string, body: object = { person_ref: 'p-1', name: 'Ada' }) => call('POST', `/accounts/${externalId}/sign-in-links`, body),
+    people: (externalId: string) => call('GET', `/accounts/${externalId}/people`),
+    remove: (externalId: string, personRef: string) => call('DELETE', `/accounts/${externalId}/people/${encodeURIComponent(personRef)}`),
   };
+}
+
+/** Opens a sign-in link as the browser does: the secret after `#` goes in the body. */
+export const useLink = (app: FastifyInstance, url: string) =>
+  app.inject({ method: 'POST', url: '/api/v1/auth/partner-sign-in', payload: { token: new URL(url).hash.slice(1) } });
+
+/** A person of the client's, signed in through a link; `headers` act in the client's workspace. */
+export async function signInPerson(app: FastifyInstance, api: ReturnType<typeof partnerClient>, externalId: string, personRef = 'p-1', name = 'Ada') {
+  const link = await api.link(externalId, { person_ref: personRef, name });
+  if (link.statusCode !== 201) throw new Error(link.body);
+  const res = await useLink(app, link.json().url);
+  if (res.statusCode !== 200) throw new Error(res.body);
+  const { user, session, joined } = res.json();
+  return { userId: user.id as string, token: session.token as string, headers: { authorization: `Bearer ${session.token}`, 'x-tenant-id': joined.tenant.id as string } };
 }

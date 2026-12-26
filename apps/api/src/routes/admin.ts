@@ -243,7 +243,12 @@ export async function deleteWorkspace(actor: Actor): Promise<void> {
   });
 }
 
-async function dropMember(actor: Actor, userId: string, event: 'member.removed' | 'member.left'): Promise<void> {
+export async function dropMember(
+  actor: Actor,
+  userId: string,
+  event: 'member.removed' | 'member.left',
+  existingTx?: DbTransaction
+): Promise<void> {
   await withTenantTx(actor.tenantId, async (tx) => {
     const ownerCount = await lockOwnerCount(tx, actor.tenantId);
     const target = await loadMember(tx, actor.tenantId, userId);
@@ -287,7 +292,7 @@ async function dropMember(actor: Actor, userId: string, event: 'member.removed' 
       subjectId: userId,
       payload: { role: target.role },
     });
-  });
+  }, existingTx);
 }
 
 // --- Groups -------------------------------------------------------------------

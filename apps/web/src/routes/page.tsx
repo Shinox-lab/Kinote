@@ -114,7 +114,7 @@ function useBlockFromHash(pageId: string) {
 
 /** `/w/$tenantSlug/p/$pageId`: a quiet page: where it is, its status, its title, and the live editor. */
 export function PagePage() {
-  const { tenant } = useWorkspace();
+  const { tenant, partnerSignIn } = useWorkspace();
   const { pageId } = useParams({ from: '/w/$tenantSlug/p/$pageId' });
   const refresh = useRefresh();
   const { page, error, isPending, spaces, space, archived, controls, reload, changed } = usePageView(pageId);
@@ -168,7 +168,7 @@ export function PagePage() {
         right={
           <>
             <PagePresence live={livePage.live} state={livePage.state} onReconnect={livePage.reconnect} />
-            {controls.move && !archived && (
+            {controls.move && !archived && !partnerSignIn && (
               <Link
                 to="/w/$tenantSlug/capture"
                 params={{ tenantSlug: tenant.slug }}

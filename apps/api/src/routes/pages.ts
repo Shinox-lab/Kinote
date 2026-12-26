@@ -65,6 +65,8 @@ import {
   capturesAlwaysReviewed,
   withoutDrawingText,
   publishStoredVersion,
+  assertNotFixedFolder,
+  isFixedFolder,
 } from '@kinote/core';
 import {
   signCollabToken,
@@ -359,6 +361,7 @@ export async function getPageDetails(
         changedAt: a.changedAt.toISOString(),
       })),
       ...(await pageCollectionInfo(tx, actor.tenantId, doc)),
+      fixed: await isFixedFolder(tx, actor.tenantId, doc.id),
     };
   });
 }
@@ -1255,6 +1258,7 @@ export async function renamePage(
     if (!doc || doc.kind !== 'page') throw new AppError('page_not_found');
     await requireDocumentRole(tx, actor, doc, 'editor', { notFound: 'page_not_found' });
     if (doc.archivedAt) throw new AppError('page_archived');
+    if (hasTitle) await assertNotFixedFolder(tx, actor, pageId);
   });
 
   if (hasTitle) {
@@ -1344,6 +1348,7 @@ export async function movePage(
     if (doc.archivedAt) {
       throw new AppError('page_archived', 'Page is archived.');
     }
+    await assertNotFixedFolder(tx, actor, pageId);
     const { space: targetSpace, effectiveRole: targetRole } = await requireSpaceRole(
       tx,
       actor,
@@ -1467,12 +1472,13 @@ export async function archivePage(actor: Actor, pageId: string): Promise<Documen
 
 /**
  * Archives a locked page as `actor` without a role check (the caller
- * decided who may): 409 `has_children` while a live child exists; its live
+ * decided who may): 409 `folder_fixed` for a partner account's folder, 409 `has_children` while a live child exists; its live
  * versions are withdrawn and its open suggestions go stale. Shared by archivePage, capture undo and an
  * accepted delete request.
  */
 export async function archivePageTx(tx: DbTransaction, actor: Actor, doc: DocumentRow): Promise<DocumentRow> {
   const pageId = doc.id;
+  await assertNotFixedFolder(tx, actor, pageId);
   const [liveChild] = await tx
     .select({ id: documents.id })
     .from(documents)

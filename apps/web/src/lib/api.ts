@@ -307,6 +307,7 @@ export const api = {
   changePassword: (body: ChangePasswordRequest) => request('/api/v1/auth/password', NO_CONTENT, send('POST', body)),
   signOutAll: () => request('/api/v1/auth/sign-out-all', NO_CONTENT, send('POST')),
   signIn: (body: SignInRequest) => request('/api/v1/auth/sign-in', AuthResponseSchema, send('POST', body)),
+  partnerSignIn: (token: string) => request('/api/v1/auth/partner-sign-in', AuthResponseSchema, send('POST', { token })),
   signOut: () => request('/api/v1/auth/sign-out', NO_CONTENT, send('POST')),
   authConfig: () => request('/api/v1/auth/config', AuthConfigSchema),
   previewInvitation: (token: string) =>

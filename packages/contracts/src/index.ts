@@ -246,6 +246,8 @@ export const MeResponseSchema = z.object({
       role: TenantRoleSchema,
     })
   ),
+  /** Let in by a partner's sign-in link: one workspace, no password, and no plan, members or keys to see. */
+  partnerSignIn: z.boolean(),
 });
 export type MeResponse = z.infer<typeof MeResponseSchema>;
 
@@ -599,6 +601,8 @@ export const PageDetailsSchema = z.object({
   /** The page's own collection, when it is one, and the collection it is a row of. */
   collection: CollectionSchema.nullable(),
   rowOf: CollectionSchema.nullable(),
+  /** One of a partner account's folders: people cannot rename, move or delete it. */
+  fixed: z.boolean(),
 });
 export type PageDetails = z.infer<typeof PageDetailsSchema>;
 

@@ -11,6 +11,7 @@ export {
   type SpaceRoleOptions,
   type DocumentRoleOptions,
 } from './permissions.js';
+export { assertNotFixedFolder, isFixedFolder } from './fixedFolders.js';
 export { takePageSnapshot, type TakePageSnapshotHooks } from './snapshot.js';
 export { indexVersion, type IndexVersionResult, type IndexDeps } from './indexing/indexVersion.js';
 export { enqueueReindex, indexedChildPages, reindexDocument } from './indexing/reindex.js';

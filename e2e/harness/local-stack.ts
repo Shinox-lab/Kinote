@@ -130,9 +130,9 @@ const app = buildApiServer({
   controlPlaneTokens: config.CONTROL_PLANE_TOKENS,
   billingUrl: config.BILLING_URL ?? 'https://billing.example.test/upgrade',
   // Kinote-SaaS's dedicated-instance e2e runs a stack as a "release" (KINOTE_VERSION) whose first owner it
-  // bootstraps (the setup link needs PUBLIC_URL).
+  // bootstraps. The setup link and a partner's sign-in link are made from the public address.
   ...(config.KINOTE_VERSION ? { kinoteVersion: config.KINOTE_VERSION } : {}),
-  ...(config.PUBLIC_URL ? { publicUrl: config.PUBLIC_URL } : {}),
+  publicUrl: config.PUBLIC_URL ?? `http://${HOST}:${webPort}`,
 });
 await app.listen({ port: apiPort, host: HOST });
 

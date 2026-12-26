@@ -21,6 +21,7 @@ export function usePageView(pageId: string | undefined) {
         reviewRequired: space?.reviewRequired ?? false,
         archived,
         inbox: space?.kind === 'inbox',
+        fixed: page.fixed,
       })
     : null;
 

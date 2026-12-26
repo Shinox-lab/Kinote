@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   commentThreads,
   comments,
@@ -404,7 +404,8 @@ export async function listMentionable(actor: Actor, query: unknown): Promise<Men
         .select({ id: users.id, name: users.name, role: memberships.role })
         .from(memberships)
         .innerJoin(users, eq(users.id, memberships.userId))
-        .where(eq(memberships.tenantId, actor.tenantId))
+        // A partner's service user owns the workspace but is nobody to write to.
+        .where(and(eq(memberships.tenantId, actor.tenantId), sql`NOT (${users.passwordHash} = '!' AND ${users.email} LIKE 'partner-%@partners.invalid')`))
     )
       .filter((p) => term === '' || p.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(term)) || p.name.toLowerCase().startsWith(term))
       .sort((a, b) => a.name.localeCompare(b.name))

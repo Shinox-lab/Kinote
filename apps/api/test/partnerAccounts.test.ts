@@ -52,7 +52,7 @@ describe('opening and reading a partner account', () => {
       // Saved soon after typing stops, so the partner's dashboard shows an owner's edit within a minute.
       assert.equal(space!.quietSeconds, 20);
       const grants = await tx.select().from(spaceGrants);
-      assert.deepEqual(grants.map((g) => [g.spaceId, g.principalId, g.role]), [[a.space.id, agent!.id, 'editor']]);
+      assert.deepEqual(grants.map((g) => [g.spaceId, g.principalId, g.role]), [a.space.id, a.website_space.id].map((id) => [id, agent!.id, 'editor']));
     });
   });
 

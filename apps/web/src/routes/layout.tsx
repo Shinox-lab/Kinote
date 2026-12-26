@@ -23,6 +23,7 @@ import { useWorkspace } from '../lib/queries.js';
 import { useFocusTrap } from '../lib/useFocusTrap.js';
 import { useMediaQuery } from '../lib/useMediaQuery.js';
 import { usePeek } from '../lib/usePeek.js';
+import { CustomerRecordsNotice } from '../components/CustomerRecordsNotice.js';
 import { UsageBanner } from '../components/UsageBanner.js';
 import { rememberBeneathSettings } from '../lib/settingsReturn.js';
 
@@ -44,6 +45,7 @@ export function WorkspaceLayout() {
 }
 
 function Shell() {
+  const { partnerSignIn } = useWorkspace();
   const { peekId } = usePeek();
   const isDesktop = useMediaQuery(`(min-width: ${SIDEBAR_BREAKPOINT_PX}px)`);
   const [collapsed, setCollapsed] = useState(() => loadCollapsed());
@@ -215,7 +217,7 @@ function Shell() {
               </div>
             )}
             <main className="mx-auto w-full max-w-[1188px] px-5 py-6 md:px-7">
-              <UsageBanner />
+              {partnerSignIn ? <CustomerRecordsNotice /> : <UsageBanner />}
               <Outlet />
             </main>
           </div>

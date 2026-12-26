@@ -1,5 +1,5 @@
 import { and, eq, isNull } from 'drizzle-orm';
-import { withTenantTx, documents, pages, memberships, readBillingState, tenants } from '@kinote/db';
+import { withTenantTx, documents, pages, memberships, partnerPersonOf, readBillingState, tenants } from '@kinote/db';
 import { requireDocumentRole, type Actor } from '@kinote/core';
 import { AppError } from '@kinote/contracts';
 import { getCollabTokenSecret, parseDocumentName, verifyCollabToken } from '@kinote/shared';
@@ -54,6 +54,7 @@ export async function authenticateCollabConnection(
 
   return withTenantTx(tenantId, async (tx) => {
     let tenantRole: Actor['tenantRole'] = 'member';
+    let partnerPerson = false;
     if (claims.principalType === 'user') {
       const [membership] = await tx
         .select({ role: memberships.role })
@@ -69,6 +70,10 @@ export async function authenticateCollabConnection(
         );
       if (!membership) throw new AppError('page_not_found');
       tenantRole = membership.role;
+      // A token outlives by minutes the moment a partner suspended the account: ask again.
+      const partner = await partnerPersonOf(tx, claims.principalId);
+      if (partner?.blocked) throw new AppError('page_not_found');
+      partnerPerson = partner !== null;
     }
 
     const actor: Actor = {
@@ -76,6 +81,7 @@ export async function authenticateCollabConnection(
       principalType: claims.principalType,
       principalId: claims.principalId,
       tenantRole,
+      ...(partnerPerson ? { partnerPerson } : {}),
     };
 
     const [row] = await tx

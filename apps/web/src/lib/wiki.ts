@@ -263,6 +263,8 @@ export interface PageControlsInput {
   archived: boolean;
   /** The page is in the Inbox, where its creator may restore it. */
   inbox: boolean;
+  /** One of a partner account's folders: never renamed, moved or archived by people. */
+  fixed: boolean;
 }
 
 export interface PageControls {
@@ -286,7 +288,7 @@ const RANK: Record<SpaceRole, number> = { viewer: 0, editor: 1, reviewer: 2, adm
  * snapshot, retry, restore (of a page version too), move, archive and restoring an archived page need
  * editor, withdraw reviewer.
  */
-export function pageControls({ badge, role, reviewRequired, archived }: PageControlsInput): PageControls {
+export function pageControls({ badge, role, reviewRequired, archived, fixed }: PageControlsInput): PageControls {
   const rank = role === null ? -1 : RANK[role];
   const live = !archived;
   const editor = live && rank >= RANK.editor;
@@ -294,9 +296,9 @@ export function pageControls({ badge, role, reviewRequired, archived }: PageCont
     primary: editor ? (reviewRequired ? 'Submit for review' : 'Index now') : null,
     retry: editor && badge === 'Index failed',
     restoreIndexed: editor && badge.startsWith('Not indexed ·'),
-    move: editor,
+    move: editor && !fixed,
     withdraw: live && rank >= RANK.reviewer,
-    archive: live && rank >= RANK.editor,
+    archive: editor && !fixed,
     restorePage: archived && rank >= RANK.editor,
     restoreVersion: editor,
   };

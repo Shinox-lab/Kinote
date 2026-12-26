@@ -10,6 +10,8 @@ export interface Session {
   /** The workspace the requests act in (x-tenant-id); null until one is chosen. */
   tenantId: string | null;
   tenantSlug: string | null;
+  /** Opened by a partner's sign-in link: they have no password, so it ends at /signed-out. */
+  partnerSignIn?: true;
 }
 
 const SESSION_KEY = 'kinote.session';
@@ -20,13 +22,13 @@ const isStringOrNull = (v: unknown): v is string | null => v === null || typeof 
 /** The stored value as a Session, or null when it is not exactly that shape. */
 function parseSession(value: unknown): Session | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-  const { token, user, tenantId, tenantSlug } = value as Record<string, unknown>;
+  const { token, user, tenantId, tenantSlug, partnerSignIn } = value as Record<string, unknown>;
   if (!isString(token) || token === '') return null;
   if (typeof user !== 'object' || user === null) return null;
   const { id, name, email } = user as Record<string, unknown>;
   if (!isString(id) || !isString(name) || !isString(email)) return null;
   if (!isStringOrNull(tenantId) || !isStringOrNull(tenantSlug)) return null;
-  return { token, user: { id, name, email }, tenantId, tenantSlug };
+  return { token, user: { id, name, email }, tenantId, tenantSlug, ...(partnerSignIn === true ? { partnerSignIn } : {}) };
 }
 
 /** The saved session; null when there is none, storage is unavailable or the stored value is malformed. */
@@ -41,11 +43,11 @@ export function loadSession(): Session | null {
 
 /** Remembers the session across reloads (only the fields of Session; nothing else is stored). */
 export function saveSession(session: Session): void {
-  const { token, user, tenantId, tenantSlug } = session;
+  const { token, user, tenantId, tenantSlug, partnerSignIn } = session;
   try {
     localStorage.setItem(
       SESSION_KEY,
-      JSON.stringify({ token, user: { id: user.id, name: user.name, email: user.email }, tenantId, tenantSlug })
+      JSON.stringify({ token, user: { id: user.id, name: user.name, email: user.email }, tenantId, tenantSlug, partnerSignIn })
     );
   } catch {
     // Storage unavailable: the user signs in again after a reload.

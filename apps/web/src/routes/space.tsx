@@ -105,7 +105,7 @@ function ArchivedPages({ space, tenantSlug }: { space: SpaceResponse; tenantSlug
 
 /** `/w/$tenantSlug/s/$spaceSlug`: the space's page tree and a form to add a page. */
 export function SpacePage() {
-  const { tenant } = useWorkspace();
+  const { tenant, partnerSignIn } = useWorkspace();
   const { spaceSlug } = useParams({ from: '/w/$tenantSlug/s/$spaceSlug' });
   const { data: spaces, error, isPending } = useSpaces();
   const space = spaces?.find((s) => s.slug === spaceSlug);
@@ -135,7 +135,7 @@ export function SpacePage() {
         <h1 className="text-xl font-semibold">{space.name}</h1>
         {archived && <span className="rounded bg-dot-review/15 px-1.5 text-xs text-fg">Archived</span>}
         <span className="text-sm text-muted">Your role: {space.myRole}</span>
-        {canCreate && space.kind !== 'inbox' && (
+        {canCreate && space.kind !== 'inbox' && !partnerSignIn && (
           <Link
             to="/w/$tenantSlug/capture"
             params={{ tenantSlug: tenant.slug }}

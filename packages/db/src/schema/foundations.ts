@@ -64,6 +64,8 @@ export const sessions = pgTable('sessions', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  /** False for a session a partner's sign-in link opened: it ends at its expiry however much it is used. */
+  renews: boolean('renews').notNull().default(true),
 });
 
 export const memberships = pgTable(

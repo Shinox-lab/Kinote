@@ -1,3 +1,4 @@
+import { homeUploadSpace } from '../lib/partnerSignIn.js';
 import { useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import type { AttentionItem, AttentionReason, RecentItem, UpdateItem } from '@kinote/contracts';
@@ -172,7 +173,7 @@ export function WorkspaceHomePage() {
   if (error) return <ErrorNote error={error} />;
 
   const open = (spaces ?? []).filter((space) => space.archivedAt === null);
-  const inbox = open.find((space) => space.kind === 'inbox' && space.myRole !== 'viewer');
+  const dropTo = homeUploadSpace(open);
   const first = user?.name.trim().split(/\s+/)[0];
   const date = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   const items = updates.data ?? [];
@@ -274,10 +275,10 @@ export function WorkspaceHomePage() {
     <>
       <AppTopBar crumbs={<span className="text-sm font-medium text-fg">Home</span>} />
       <div className="mx-auto w-full max-w-[820px]">
-        {inbox ? (
+        {dropTo ? (
           <DropZone
-            target="your Inbox"
-            onFiles={(files) => enqueue(files, { spaceId: inbox.id, parentId: null })}
+            target={dropTo.kind === 'inbox' ? 'your Inbox' : dropTo.name}
+            onFiles={(files) => enqueue(files, { spaceId: dropTo.id, parentId: null })}
             buttonVariant="primary"
             align="end"
           >

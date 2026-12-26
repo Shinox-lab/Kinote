@@ -36,6 +36,7 @@ import { SearchPage } from './routes/search.js';
 import { SignInPage } from './routes/sign-in.js';
 import { SignUpPage } from './routes/sign-up.js';
 import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from './routes/email-links.js';
+import { PartnerSignInPage, SignedOutPage } from './routes/partner-sign-in.js';
 import { AccountPage } from './routes/account.js';
 import { SpacePage } from './routes/space.js';
 import { WorkspaceHomePage } from './routes/workspace-home.js';
@@ -62,8 +63,7 @@ async function loadMe(staleTime: number) {
     return await queryClient.fetchQuery({ queryKey: ME_KEY, queryFn: () => api.me(), staleTime });
   } catch (err) {
     if (isUnauthenticated(err)) {
-      endSession();
-      throw redirect({ to: '/sign-in', search: { redirect: undefined } });
+      throw redirect({ to: endSession(), search: { redirect: undefined } });
     }
     throw err;
   }
@@ -135,11 +135,16 @@ const resetPasswordRoute = createRoute({
 });
 const forgotPasswordRoute = createRoute({ getParentRoute: () => rootRoute, path: '/forgot-password', component: ForgotPasswordPage });
 
+// The link a partner's dashboard opens for someone of its client's, and where that session ends.
+const partnerSignInRoute = createRoute({ getParentRoute: () => rootRoute, path: '/partner-sign-in', component: PartnerSignInPage });
+const signedOutRoute = createRoute({ getParentRoute: () => rootRoute, path: '/signed-out', component: SignedOutPage });
+
 const accountRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/account',
   beforeLoad: ({ location }) => {
-    requireSession(location.href);
+    // No password to change, and no address of their own to show.
+    if (requireSession(location.href).partnerSignIn) throw redirect({ to: '/' });
   },
   component: AccountPage,
 });
@@ -160,7 +165,7 @@ const newWorkspaceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/new-workspace',
   beforeLoad: ({ location }) => {
-    requireSession(location.href);
+    if (requireSession(location.href).partnerSignIn) throw redirect({ to: '/' });
   },
   component: () => <CreateWorkspacePage additional />,
 });
@@ -176,7 +181,7 @@ const workspaceRoute = createRoute({
     const membership = me.memberships.find((m) => m.tenant.slug === params.tenantSlug);
     if (!membership) throw redirect({ to: '/' });
     saveSession({ ...session, tenantId: membership.tenant.id, tenantSlug: membership.tenant.slug });
-    return { tenant: membership.tenant, role: membership.role };
+    return { tenant: membership.tenant, role: membership.role, partnerSignIn: me.partnerSignIn };
   },
   component: WorkspaceLayout,
 });
@@ -289,6 +294,8 @@ const routeTree = rootRoute.addChildren([
   verifyEmailRoute,
   resetPasswordRoute,
   forgotPasswordRoute,
+  partnerSignInRoute,
+  signedOutRoute,
   accountRoute,
   oauthAuthorizeRoute,
   indexRoute,
@@ -321,6 +328,6 @@ declare module '@tanstack/react-router' {
 }
 
 // A rejected token anywhere (a query, a mutation) lands here after the session is cleared.
-setUnauthenticatedHandler(() => {
-  void router.navigate({ to: '/sign-in', search: { redirect: undefined } });
+setUnauthenticatedHandler((next) => {
+  void router.navigate({ to: next, search: { redirect: undefined } });
 });
