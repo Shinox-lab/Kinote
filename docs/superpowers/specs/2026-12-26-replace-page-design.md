@@ -26,5 +26,5 @@ What an app sees is in `docs/agent-results.md`, "Keeping a copy of a page". This
 
 ## Not covered
 
-- A feed of changes: a program has to read a page to see that it changed.
+- A feed of changes: see `2026-12-26-changes-feed-design.md`.
 - Files: `kinote_replace` already takes a `base_version`.

@@ -102,6 +102,25 @@ export const OUTPUT = {
     review_url: z.string().nullable().optional(),
     ...conflict,
   },
+  changes: {
+    changes: z.array(
+      z.object({
+        type: z.enum(['listed', 'created', 'edited', 'renamed', 'moved', 'deleted', 'restored', 'state_changed']),
+        kind: z.enum(['page', 'file']),
+        page_id: z.string(),
+        title: z.string().nullable(),
+        parent_id: z.string().nullable(),
+        folder: z.string().nullable(),
+        version: z.number().int().nullable(),
+        state: z.enum([...STATE.options, 'deleted']),
+        error: z.string().nullable(),
+        at: z.string(),
+        by: z.enum(['this_agent', 'person', 'other']),
+      })
+    ),
+    next_cursor: z.string(),
+    has_more: z.boolean(),
+  },
   /** A replace either answers the new version, or (no content sent) an upload link. */
   replace: {
     page_id: z.string(),

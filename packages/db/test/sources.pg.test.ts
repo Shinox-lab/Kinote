@@ -40,7 +40,7 @@ describe.skipIf(!APP_URL)('sources on real Postgres (app role)', () => {
   afterAll(async () => {
     if (owner) {
       const ids = [tenantA, tenantB];
-      for (const table of ['source_items', 'source_tokens', 'documents', 'sources', 'spaces', 'audit_events']) {
+      for (const table of ['source_items', 'source_tokens', 'documents', 'document_changes', 'sources', 'spaces', 'audit_events']) {
         await owner.query(`DELETE FROM public.${table} WHERE tenant_id = ANY($1::uuid[])`, [ids]);
       }
       await owner.query('DELETE FROM public.tenants WHERE id = ANY($1::uuid[])', [ids]);

@@ -39,6 +39,7 @@ server has no public address). Both are null when nothing is held.
 | `kinote_read` (every level, every part of a paged read) | `{ page_id, kind, title, space_id, version, state, indexed_version }`; level `markdown` adds `parent_id, markdown, formatting_lost, unsaved_changes` |
 | `kinote_replace` | `{ page_id, version, status, state, review_id, review_url }`, or for an upload link `{ page_id, upload_id, url, expires_at }` |
 | `kinote_whoami` | see below |
+| `kinote_changes` | `{ changes: [...], next_cursor, has_more }`, see "Following changes" |
 
 `version` is the latest version number (null for a page with none); `indexed_version` is the searchable one (null if
 none). `kinote_restore` puts a page back in search (`state: 'indexing'`, a new `version`) when it was there before it
@@ -87,8 +88,44 @@ false`) instead of making another. References are per agent. If that page was de
 **Delete** with `base_version` to delete only the version you know. A page changed since stays, with the same version
 conflict.
 
-Limits to know: a page a person emptied has no version of its own, so a replace from the version before it is written.
-Text typed into a block in the instant it is replaced can be lost, as with `kinote_edit`.
+### Following changes
+
+`kinote_changes { cursor, limit }` answers what happened since `cursor`, oldest first, up to 200 entries (100 unless you
+ask otherwise):
+
+```
+{ changes: [{ type, kind: 'page' | 'file', page_id, title, parent_id, folder, version, state, error, at, by }],
+  next_cursor, has_more }
+```
+
+1. Call with `cursor: null`. It lists every page and file as it is now, as `type: 'listed'`. Go on with `next_cursor`
+   while `has_more` is true. When it is false the list is complete: anything you hold that was not in it is gone.
+2. Store `next_cursor`, and call with it every 20 seconds or so. Save your own changes and the cursor together, so a
+   crash in between repeats entries instead of losing them.
+3. For a page whose `version` is not the one you have, read it with level `markdown`.
+
+- `type`: `created`, `edited`, `renamed`, `moved`, `deleted`, `restored`, or `state_changed` (approved, searchable,
+  failed and so on). One save is usually two entries: `edited`, then `state_changed` once it is searchable.
+- **`title`, `parent_id`, `folder`, `version` and `state` are as they are now**, not as they were at the change. Two
+  edits since your last call are two entries with the same, newest version. `state` is `deleted` for a page that is
+  deleted now.
+- `folder` is the top page above it. For a partner's client it is the nearest of the account's folders.
+- `by`: `this_agent` (any key of the calling agent), `person`, or `other` (another agent, a connected source, Kinote).
+  An edit a person took part in says `person`. So skip only `this_agent` entries, and never `listed` ones.
+- `error` says why a file is `failed`.
+- An entry can come twice, for instance when a call is repeated. None is left out.
+- A page moved to a space you cannot read is `deleted`, with no title or place; moved back, it is `created`.
+- `isError: true` with `{ error: 'cursor_expired' }` means start again with `null`: the cursor is over 90 days old, the
+  spaces you can read changed, or Kinote was put back from a backup.
+
+What someone types is in the feed once it is saved as a version: 2 minutes after they stop, or the delay set on the
+space (20 seconds for a partner's clients). It shares the 60 calls a minute of level `markdown`. Calls that find nothing
+are not in the agent's log.
+
+### Limits to know
+
+A page a person emptied has no version of its own, so a replace from the version before it is written, and emptying it is not in the
+feed. Text typed into a block in the instant it is replaced can be lost, as with `kinote_edit`.
 
 ## The review marker
 

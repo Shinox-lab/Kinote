@@ -66,7 +66,13 @@ export interface ToolMeta {
  */
 export type ToolOutput =
   | string
-  | { text: string; structured?: Record<string, unknown>; content?: Array<ImageContent | EmbeddedResource> };
+  | {
+      text: string;
+      structured?: Record<string, unknown>;
+      content?: Array<ImageContent | EmbeddedResource>;
+      /** Leaves this call out of the tool log: for a poll that found nothing. */
+      unlogged?: boolean;
+    };
 
 /** Declares a tool (typing only: the route lists and calls it). */
 export function defineTool<S extends ZodRawShape>(def: ToolDef<S>): ToolDef<S> {
@@ -80,7 +86,7 @@ export const MCP_CAPTURE_PER_MINUTE = 10;
 export const MCP_EDIT_PER_MINUTE = 30;
 /** File-panel upload calls (begin, chunk, cancel) a minute per agent: a 50 MB file is 50 one-MiB chunks. */
 export const MCP_UPLOAD_PER_MINUTE = 120;
-/** Exact reads a minute per agent, for a program that keeps its own copy: apart from search, so neither starves the other. */
+/** Exact reads and looks at the changes feed a minute per agent, for a program that keeps its own copy: apart from search, so neither starves the other. */
 export const MCP_SYNC_PER_MINUTE = 60;
 const SUSPENDED = 'This workspace is suspended for billing; it is read-only until the plan is renewed.';
 const MINUTE_MS = 60_000;
@@ -142,7 +148,8 @@ const text = (t: string, isError = false): CallToolResult => ({ content: [{ type
 /**
  * Runs one `tools/call`: refuses a tool the token's scopes do not cover, counts the per-agent rate limit,
  * validates the arguments, runs the tool in a usage scope, caps the result, turns refusals into `isError`
- * text, and writes one `mcp.tool_call` audit row (a failed audit write is logged, never fails the call).
+ * text, and writes one `mcp.tool_call` audit row unless the tool leaves it out (a failed audit write is logged,
+ * never fails the call).
  */
 export async function callTool(
   tools: readonly ToolDef[],
@@ -152,7 +159,8 @@ export async function callTool(
 ): Promise<CallToolResult> {
   const { actor, agent, log } = ctx;
   const pages = new Set<string>();
-  const { result, error } = await runCall(tools, ctx, name, rawArgs, pages);
+  const { result, error, unlogged } = await runCall(tools, ctx, name, rawArgs, pages);
+  if (unlogged) return result;
 
   const resultText = (result.content[0] as { text: string }).text;
   const kept = logged(tools, name, rawArgs ?? {}, error, agent.partnerAccount);
@@ -188,7 +196,7 @@ async function runCall(
   name: string,
   rawArgs: unknown,
   pages: Set<string>
-): Promise<{ result: CallToolResult; error: string | null }> {
+): Promise<{ result: CallToolResult; error: string | null; unlogged?: boolean }> {
   const { actor, agent, deps, log } = ctx;
   const refuse = (error: string, structured?: Record<string, unknown>) => ({
     result: { ...text(error, true), ...(structured ? { structuredContent: structured } : {}) },
@@ -242,6 +250,7 @@ async function runCall(
         ...(out.structured ? { structuredContent: out.structured } : {}),
       },
       error: null,
+      unlogged: out.unlogged,
     };
   } catch (err) {
     if (err instanceof ToolError) return refuse(err.message, err.structured);

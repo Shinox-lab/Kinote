@@ -456,6 +456,13 @@
       "when": 1797004800000,
       "tag": "0064_page_client_ref",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1797091200000,
+      "tag": "0065_document_changes",
+      "breakpoints": true
     }
   ]
 }

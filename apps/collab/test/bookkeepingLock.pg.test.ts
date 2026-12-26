@@ -84,7 +84,7 @@ describe.skipIf(!APP_URL)('collab bookkeeping waits for the snapshot document lo
 
   afterAll(async () => {
     if (owner) {
-      for (const table of ['page_pending_contributors', 'block_activity', 'jobs', 'pages', 'documents', 'spaces']) {
+      for (const table of ['page_pending_contributors', 'block_activity', 'jobs', 'pages', 'documents', 'document_changes', 'spaces']) {
         await owner.query(`DELETE FROM public.${table} WHERE tenant_id = $1`, [tenantId]);
       }
       await owner.query('DELETE FROM public.tenants WHERE id = $1', [tenantId]);

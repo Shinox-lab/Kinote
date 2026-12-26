@@ -225,6 +225,7 @@ describe('the /mcp endpoint', () => {
     assert.deepEqual(await listToolNames(app, w.token), [
       'kinote_ask',
       'kinote_browse',
+      'kinote_changes',
       'kinote_download',
       'kinote_read',
       'kinote_related',
@@ -241,7 +242,7 @@ describe('the /mcp endpoint', () => {
     const all = res.body.result.tools as Array<{ _meta?: { ui?: { visibility?: string[] } } }>;
     // The review panel's own tool is app-only: an MCP Apps host does not show it to the model.
     const tools = all.filter((t) => !(t._meta?.ui?.visibility && !t._meta.ui.visibility.includes('model')));
-    assert.equal(tools.length, 8);
+    assert.equal(tools.length, 9);
     // Annotations are for the host's approval defaults, and outputSchema for checking structuredContent, not the
     // model's prompt: not counted.
     const total = tools.reduce((n, t) => n + estimateTokens(JSON.stringify({ ...t, annotations: undefined, outputSchema: undefined })), 0);

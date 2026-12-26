@@ -113,7 +113,7 @@ describe.skipIf(!APP_URL)('search on real Postgres: chunk-row filter uses the HN
   afterAll(async () => {
     if (owner) {
       const ids = [tenantA, tenantB];
-      for (const table of ['chunks', 'versions', 'documents', 'spaces']) {
+      for (const table of ['chunks', 'versions', 'documents', 'document_changes', 'spaces']) {
         await owner.query(`DELETE FROM public.${table} WHERE tenant_id = ANY($1::uuid[])`, [ids]);
       }
       await owner.query('DELETE FROM public.tenants WHERE id = ANY($1::uuid[])', [ids]);

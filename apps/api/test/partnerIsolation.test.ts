@@ -64,6 +64,7 @@ const CASES: Record<string, (x: Ids, own: Client) => object[]> = {
   kinote_review: () => [],
   kinote_review_list: () => [],
   kinote_whoami: () => [],
+  kinote_changes: () => [],
 };
 
 describe("two clients with the same name: one's key and the other's content", () => {
@@ -161,6 +162,8 @@ describe("two clients with the same name: one's key and the other's content", ()
       ['kinote_related', { entity: 'bergamot' }],
       ['kinote_ask', { question: 'What is the bergamot price?' }],
       ['kinote_whoami', {}],
+      ['kinote_changes', { cursor: null }],
+      ['kinote_changes', { cursor: null, limit: 200 }],
       ['kinote_review', {}],
       ['kinote_review_list', {}],
     ] as const) {

@@ -32,6 +32,8 @@ type AccountRow = typeof partnerAccounts.$inferSelect;
 const DAY_MS = 86_400_000;
 /** Keys of one account that work at the same time, at most. */
 const MAX_LIVE_KEYS = 5;
+/** How long after someone stops typing a client's page is saved: short, so the partner's own screens soon show it. */
+const SAVED_AFTER_SECONDS = 20;
 /** Read and edit, never capture; the longest life a key can have. */
 const KEY = { name: 'Booking bot', scopes: ['read', 'edit'], expires_in_days: 365 };
 
@@ -143,7 +145,7 @@ export async function openAccount(p: Partner, input: unknown, o: AccountOptions)
     if (body.name === inboxSpace.name) {
       await tx.update(spaces).set({ name: `${inboxSpace.name} (private)` }).where(eq(spaces.id, inboxSpace.id));
     }
-    const space = await createSpace(actor, { name: body.name, slug: 'knowledge', review_required: false }, tx);
+    const space = await createSpace(actor, { name: body.name, slug: 'knowledge', review_required: false, quiet_seconds: SAVED_AFTER_SECONDS }, tx);
     const agent = await createAgent(actor, { name: KEY.name }, tx);
     await upsertSpaceGrant(actor, space.id, { principal_type: 'agent', principal_id: agent.id, role: 'editor' }, tx);
     const folders = {} as PartnerFolders;

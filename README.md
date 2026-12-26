@@ -131,6 +131,7 @@ A Read token gets six tools, a Capture token three more, and an Edit token six m
 | `kinote_upload` | Shows a Kinote panel in clients with MCP Apps (claude.ai, Claude Desktop, VS Code Copilot…): your user drops the original file, and Kinote files it on its own under the page or space the agent named, or where its description fits. No page is made and the file needs no readable text. |
 | `kinote_edit` | Replaces exact words in a block, adds blocks after one, sets a collection field, or renames the page, as the agent. Removals, blocks a person edited within the space's protection window, and spaces it can only read become suggestions on the page. |
 | `kinote_replace_page` | Replaces a whole page, for a program that keeps its own copy. Nothing is written if the page changed since the version it was made from: the agent gets the current text instead. See [Keeping a copy of a page](docs/agent-results.md#keeping-a-copy-of-a-page). |
+| `kinote_changes` | What changed since the last call, for a program that keeps its own copy: pages and files created, edited, renamed, moved, deleted or restored, and by whom. |
 | `kinote_create` | Creates a page exactly where the agent says: under a page, or at the top of a space. |
 | `kinote_move` | Moves a page under another page or to the top of a space. A move into a space with review sends it back to review. |
 | `kinote_delete` | Archives a page, saying why. Where the agent always reviews, or the space has review, it becomes a delete request a person accepts. |

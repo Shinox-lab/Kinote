@@ -22,3 +22,4 @@ export * from './usage.js';
 export * from './modelSettings.js';
 export * from './schema/exports.js';
 export * from './schema/partners.js';
+export * from './schema/changes.js';

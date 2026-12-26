@@ -36,7 +36,7 @@ describe('MCP tool annotations', () => {
       assert.ok(t, `${name} is not listed`);
       return t.annotations!;
     };
-    for (const name of ['kinote_browse', 'kinote_search', 'kinote_read', 'kinote_related', 'kinote_ask', 'kinote_review', 'kinote_review_list']) {
+    for (const name of ['kinote_browse', 'kinote_search', 'kinote_read', 'kinote_related', 'kinote_ask', 'kinote_review', 'kinote_review_list', 'kinote_changes']) {
       assert.equal(hint(name).readOnlyHint, true, name);
     }
     const writers = [
