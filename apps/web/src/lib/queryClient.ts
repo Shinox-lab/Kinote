@@ -12,12 +12,20 @@ export function setUnauthenticatedHandler(handler: (next: SignedOutAt) => void):
   onUnauthenticated = handler;
 }
 
-/** Forgets the session and every cached answer that belonged to it. Answers where its person goes next. */
+/** Where the person of the session that ended last goes. */
+let lastEnded: SignedOutAt = '/sign-in';
+export const signedOutAt = (): SignedOutAt => lastEnded;
+
+/**
+ * Forgets the session and every cached answer that belonged to it. Answers where its person goes next: the same place
+ * when it had just ended, as when they sign out while another call is being refused.
+ */
 export function endSession(): SignedOutAt {
-  const next = loadSession()?.partnerSignIn ? '/signed-out' : '/sign-in';
+  const session = loadSession();
+  if (session) lastEnded = session.partnerSignIn ? '/signed-out' : '/sign-in';
   clearSession();
   queryClient.clear();
-  return next;
+  return lastEnded;
 }
 
 function onError(err: unknown): void {

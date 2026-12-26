@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { homeUploadSpace, partnerLinkStep } from '../src/lib/partnerSignIn.js';
-import { endSession, startSession } from '../src/lib/queryClient.js';
+import { endSession, signedOutAt, startSession } from '../src/lib/queryClient.js';
 import { loadSession, saveSession, type Session } from '../src/lib/session.js';
 
 const user = { id: '3f1c2b0e-6d2c-4a52-9c83-8f1f7c2b1a11', name: 'Ada', email: 'ada@example.test' };
@@ -40,6 +40,24 @@ describe('the session of someone a partner let in', () => {
     startSession(auth);
     expect(loadSession()?.partnerSignIn).toBeUndefined();
     expect(endSession()).toBe('/sign-in');
+  });
+});
+
+describe('a session that ends twice at once: signing out, and a call the server refuses for it', () => {
+  beforeEach(() => {
+    const map = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) });
+  });
+  afterEach(() => void vi.unstubAllGlobals());
+  const auth = { user, session: { token: 'lws_b', expiresAt: '2027-01-01T00:00:00.000Z' } };
+
+  test('goes to the same place both times', () => {
+    startSession(auth, { partnerSignIn: true });
+    expect([endSession(), endSession()]).toEqual(['/signed-out', '/signed-out']);
+    expect(signedOutAt()).toBe('/signed-out');
+    startSession(auth);
+    expect([endSession(), endSession()]).toEqual(['/sign-in', '/sign-in']);
+    expect(signedOutAt()).toBe('/sign-in');
   });
 });
 

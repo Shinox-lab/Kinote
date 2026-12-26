@@ -11,7 +11,7 @@ import { api, isUnauthenticated } from './lib/api.js';
 import { collabSocket, collabUrl } from './lib/collab.js';
 import { pickWorkspace, safeRedirect } from './lib/console.js';
 import { ME_KEY } from './lib/queries.js';
-import { endSession, queryClient, setUnauthenticatedHandler } from './lib/queryClient.js';
+import { endSession, queryClient, setUnauthenticatedHandler, signedOutAt } from './lib/queryClient.js';
 import { loadSession, saveSession, type Session } from './lib/session.js';
 import { ErrorFallback } from './components/ErrorBoundary.js';
 import { AcceptInvitePage } from './routes/accept-invite.js';
@@ -51,6 +51,8 @@ import { OAuthAuthorizePage } from './routes/oauth-authorize.js';
 function requireSession(href: string): Session {
   const session = loadSession();
   if (!session) {
+    // Let in by a partner, they have no password to sign in with.
+    if (signedOutAt() === '/signed-out') throw redirect({ to: '/signed-out' });
     const target = safeRedirect(href);
     throw redirect({ to: '/sign-in', search: { redirect: target === '/' ? undefined : target } });
   }
