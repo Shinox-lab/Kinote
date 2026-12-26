@@ -10,6 +10,7 @@ import {
 import { api, isUnauthenticated } from './lib/api.js';
 import { collabSocket, collabUrl } from './lib/collab.js';
 import { pickWorkspace, safeRedirect } from './lib/console.js';
+import { accountPage } from './lib/partnerSignIn.js';
 import { ME_KEY } from './lib/queries.js';
 import { endSession, queryClient, setUnauthenticatedHandler, signedOutAt } from './lib/queryClient.js';
 import { loadSession, saveSession, type Session } from './lib/session.js';
@@ -36,7 +37,7 @@ import { SearchPage } from './routes/search.js';
 import { SignInPage } from './routes/sign-in.js';
 import { SignUpPage } from './routes/sign-up.js';
 import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from './routes/email-links.js';
-import { PartnerSignInPage, SignedOutPage } from './routes/partner-sign-in.js';
+import { ConfirmOwnLoginPage, PartnerSignInPage, SignedOutPage } from './routes/partner-sign-in.js';
 import { AccountPage } from './routes/account.js';
 import { SpacePage } from './routes/space.js';
 import { WorkspaceHomePage } from './routes/workspace-home.js';
@@ -139,14 +140,19 @@ const forgotPasswordRoute = createRoute({ getParentRoute: () => rootRoute, path:
 
 // The link a partner's dashboard opens for someone of its client's, and where that session ends.
 const partnerSignInRoute = createRoute({ getParentRoute: () => rootRoute, path: '/partner-sign-in', component: PartnerSignInPage });
+/** The emailed link that confirms a login of their own. */
+const ownLoginRoute = createRoute({ getParentRoute: () => rootRoute, path: '/own-login', component: ConfirmOwnLoginPage });
 const signedOutRoute = createRoute({ getParentRoute: () => rootRoute, path: '/signed-out', component: SignedOutPage });
 
 const accountRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/account',
-  beforeLoad: ({ location }) => {
-    // No password to change, and no address of their own to show.
-    if (requireSession(location.href).partnerSignIn) throw redirect({ to: '/' });
+  beforeLoad: async ({ location }) => {
+    requireSession(location.href);
+    const page = accountPage(await loadMe(30_000));
+    // Let in by a partner, with no login of their own and none on offer.
+    if (page === 'none') throw redirect({ to: '/' });
+    return { page };
   },
   component: AccountPage,
 });
@@ -166,8 +172,9 @@ const indexRoute = createRoute({
 const newWorkspaceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/new-workspace',
-  beforeLoad: ({ location }) => {
-    if (requireSession(location.href).partnerSignIn) throw redirect({ to: '/' });
+  beforeLoad: async ({ location }) => {
+    requireSession(location.href);
+    if ((await loadMe(30_000)).partnerSignIn) throw redirect({ to: '/' });
   },
   component: () => <CreateWorkspacePage additional />,
 });
@@ -182,8 +189,9 @@ const workspaceRoute = createRoute({
     const me = await loadMe(30_000);
     const membership = me.memberships.find((m) => m.tenant.slug === params.tenantSlug);
     if (!membership) throw redirect({ to: '/' });
-    saveSession({ ...session, tenantId: membership.tenant.id, tenantSlug: membership.tenant.slug });
-    return { tenant: membership.tenant, role: membership.role, partnerSignIn: me.partnerSignIn };
+    const ownLogin = me.partnerSignIn && !session.partnerSignIn ? { ownLogin: true as const } : {};
+    saveSession({ ...session, ...ownLogin, tenantId: membership.tenant.id, tenantSlug: membership.tenant.slug });
+    return { tenant: membership.tenant, role: membership.role, partnerSignIn: me.partnerSignIn, account: accountPage(me) };
   },
   component: WorkspaceLayout,
 });
@@ -297,6 +305,7 @@ const routeTree = rootRoute.addChildren([
   resetPasswordRoute,
   forgotPasswordRoute,
   partnerSignInRoute,
+  ownLoginRoute,
   signedOutRoute,
   accountRoute,
   oauthAuthorizeRoute,

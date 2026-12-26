@@ -31,7 +31,7 @@ function initials(name: string | undefined): string {
 export function AccountRow() {
   const router = useRouter();
   const user = loadSession()?.user;
-  const { tenant, role, partnerSignIn } = useWorkspace();
+  const { tenant, role, account } = useWorkspace();
   const settingsTo = adminScreens(role)[0]?.to;
   const [theme, setTheme] = useState<ThemeChoice>(() => loadTheme());
   const width = usePageWidth();
@@ -158,7 +158,7 @@ export function AccountRow() {
               Settings &amp; members
             </button>
           )}
-          {!partnerSignIn && (
+          {account !== 'none' && (
             <button
               type="button"
               role="menuitem"
@@ -168,7 +168,7 @@ export function AccountRow() {
                 router.history.push('/account');
               }}
             >
-              Account and security
+              {account === 'set-up' ? 'Set up my own login' : 'Account and security'}
             </button>
           )}
           <button

@@ -94,16 +94,33 @@ to `url` at once. It works once, for 60 seconds. Don't store, log or email it: w
 - `person_ref` is your own id for the person: 1 to 100 letters, digits, `_`, `.`, `:` or `-`. Not an email address: Kinote
   never matches people by email. The same `person_ref` is the same person each time; a new `name` replaces the old one.
 - They are signed in to this client's workspace only, for 12 hours, however much they use it. Then, or after signing out,
-  Kinote tells them to open it again from your dashboard. They have no Kinote password.
+  Kinote tells them to open it again from your dashboard. They have no Kinote password, unless you allow them a login of
+  their own (below).
 - They write, edit and upload in `space` and in Internal, and read `website_space`. They cannot make more spaces. They see no plan, price, member list, key or other
   workspace. They take no seat.
 - 20 people of one client can have access at a time.
 - Every page they see carries a notice to keep customer records out. Kinote cannot recognise such records, so say it in
   your dashboard too.
 
-**Taking access away:** `DELETE …/people/{person_ref}` ends the person's sessions, closes pages they have open and voids
-links they have not used. Call it when they leave the client or lose the right in your product: Kinote does not hear of
-that by itself. What they wrote stays. A later link lets them back in.
+**Taking access away:** `DELETE …/people/{person_ref}` ends the person's sessions, closes pages they have open, voids
+links they have not used and erases a login of their own. Call it when they leave the client or lose the right in your
+product: Kinote does not hear of that by itself. What they wrote stays. A later link lets them back in.
+
+**A login of their own.** Send `"own_login": true` with a sign-in link and the person can also set up an email and a
+password in Kinote, to sign in without your dashboard. Send it for the client's owner, not for all its staff.
+
+- They choose **Set up my own login** in their account menu. Kinote emails them a link, which asks for the password they
+  chose. You never see the address or the password, and have nothing to send.
+- It is the same person: your links go on working and open the same pages, and they see no more than before.
+- They stay signed in for 14 days, longer while they use it, up to 90. **Without the `DELETE` above, someone who left the
+  client can go on signing in,** since they no longer need your dashboard. After it, a new link lets them back in without a
+  login of their own, until you send `true` again.
+- `"own_login": false` takes it away: the login is erased and its sessions end, while your link still works. Left out,
+  nothing about it changes. To give a login another email address, take it away and allow it again.
+- `GET …/people` says for each person `"own_login"`: `no`, `allowed` (not set up yet) or `set`.
+- While the account is suspended or closed, signing in is refused.
+- An address can have one Kinote login. One that has an account already is refused, by email, so the owner of two
+  clients needs two addresses.
 
 `kinote_changes` tells you what they changed (`by: "person"`), about 20 seconds after they stop typing. A page they move
 into Internal is `deleted` to you, and one they move out is `created`. If a page you can read links to an Internal one,

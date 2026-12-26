@@ -172,6 +172,12 @@ async function run(): Promise<void> {
     check('10. the person edits the client space and Internal, and only reads the website', roles[a.space.id] === 'editor' && internal?.myRole === 'editor' && roles[a.website_space.id] === 'viewer' && list.length === 3, JSON.stringify(roles));
     const peek = await call(newer, 'kinote_search', { query: 'anything', space: internal?.id });
     check('10. the key cannot see Internal', peek.refused && !(await call(newer, 'kinote_browse', {})).text.includes(String(internal?.name)), peek.text);
+    const ownLogin = async (own_login?: boolean) => {
+      await partner('POST', `/accounts/${salon.external_id}/sign-in-links`, { person_ref: 'check-1', name: 'Partner check', ...(own_login === undefined ? {} : { own_login }) });
+      return (await partner('GET', `/accounts/${salon.external_id}/people`)).body.people?.[0]?.own_login;
+    };
+    const allowed = [await ownLogin(), await ownLogin(true), await ownLogin(), await ownLogin(false)];
+    check('10. a login of their own: only while the partner allows it', allowed.join() === 'no,allowed,allowed,no', allowed.join());
     check('10. the plan is refused to them', (await asPerson('/usage')).status === 403);
     await partner('DELETE', person);
     check('10. taken out, their session is over', (await asPerson('/spaces')).status === 401);

@@ -35,6 +35,8 @@ describe.skipIf(!APP_URL)('partner erase on real Postgres', () => {
     const externalId = randomUUID();
     const id = (await api.open(spa({ external_id: externalId }))).json().account_id as string;
     const { userId } = await signInPerson(app, api, externalId);
+    // A link to set a new password, as someone with a login of their own may have waiting.
+    await owner.query("INSERT INTO email_tokens (token_hash, user_id, purpose, expires_at) VALUES ($1, $2, 'reset', now() + interval '1 hour')", [randomUUID(), userId]);
     await api.close(externalId);
     await owner.query("UPDATE partner_accounts SET closed_at = now() - interval '31 days' WHERE workspace_id = $1", [id]);
     const storage = new InMemoryObjectStorage();
@@ -56,6 +58,7 @@ describe.skipIf(!APP_URL)('partner erase on real Postgres', () => {
     expect((await owner.query('SELECT 1 FROM tenants WHERE id = $1', [id])).rowCount).toBe(0);
     expect((await owner.query('SELECT 1 FROM users WHERE id = $1', [userId])).rowCount).toBe(0);
     expect((await owner.query('SELECT 1 FROM partner_people WHERE user_id = $1', [userId])).rowCount).toBe(0);
+    expect((await owner.query('SELECT 1 FROM email_tokens WHERE user_id = $1', [userId])).rowCount).toBe(0);
     expect((await api.read(externalId)).statusCode).toBe(404);
   });
 });

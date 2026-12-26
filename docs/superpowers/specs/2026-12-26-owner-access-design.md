@@ -30,6 +30,22 @@ use it is in `docs/partner-api.md`; this note is about why it works that way.
 - **The partner is not told Internal's id.** Its program can do nothing with it. Kinote's own screens learn which space it
   is (`internal` on a space), so a file dropped on Home never lands there unnoticed.
 
+## A login of their own
+
+- **The partner says who may have one,** with each link it asks for. Kinote does not know who owns the client.
+- **The address is confirmed with the password, not only by opening the link.** The person chooses the password where they
+  are signed in, and the link asks for it. A link that let its reader choose one would let in whoever has the inbox of an
+  address typed wrong.
+- **What they asked for waits in `partner_people`** and reaches the user row only when confirmed. Until then the user has no
+  password and no real address, so forgotten-password emails and sign-in know nothing of it.
+- **It is the same user,** so what they may call, see and write is decided as before, by who they are and not by how they
+  signed in.
+- **Every session given for a password is made in one place** (`openPasswordSession`), holding the account's row. A suspend,
+  a removal or taking the login away at that moment waits, and then ends the session.
+- **Taking it away erases it:** the address, the password, its sessions and its reset links. The address is then free for an
+  ordinary Kinote account.
+- **They take no seat.** Seats used to leave them out for having no password; now for being a partner's person.
+
 ## Accounts opened before
 
 Migration 0066 gives each one its Website space and moves the `website` page and all under it, keeping every id. The

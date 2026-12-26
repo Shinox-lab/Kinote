@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { and, asc, count, eq, gt, isNull, lte } from 'drizzle-orm';
+import { and, asc, count, eq, gt, isNull, lte, ne } from 'drizzle-orm';
 import {
+  emailTokens,
   getDb,
   memberships,
   partnerAccounts,
@@ -15,6 +16,7 @@ import {
 } from '@kinote/db';
 import { AppError, SignInLinkRequestSchema, type AuthResponse, type PartnerPeople, type SignInLink } from '@kinote/contracts';
 import { sha256Hex } from '@kinote/shared';
+import { isUsableHash } from '../auth/password.js';
 import { createSession, forgetSessions } from '../auth/sessions.js';
 import { dropMember } from '../routes/admin.js';
 import { upsertSpaceGrant } from '../routes/foundations.js';
@@ -31,16 +33,17 @@ const LINK_PREFIX = 'lwsil_';
 const listPeople = async (tx: DbTransaction, accountId: string): Promise<PartnerPeople> => ({
   people: (
     await tx
-      .select({ person: partnerPeople, name: users.name })
+      .select({ person: partnerPeople, name: users.name, passwordHash: users.passwordHash })
       .from(partnerPeople)
       .innerJoin(users, eq(users.id, partnerPeople.userId))
       .where(and(eq(partnerPeople.accountId, accountId), isNull(partnerPeople.removedAt)))
       .orderBy(asc(partnerPeople.createdAt), asc(partnerPeople.id))
-  ).map(({ person, name }) => ({
+  ).map(({ person, name, passwordHash }) => ({
     person_ref: person.personRef,
     name,
     created_at: person.createdAt.toISOString(),
     last_sign_in_at: person.lastSignInAt?.toISOString() ?? null,
+    own_login: isUsableHash(passwordHash) ? ('set' as const) : person.ownLoginAllowed ? ('allowed' as const) : ('no' as const),
   })),
 });
 
@@ -63,7 +66,7 @@ export const endAccountSessions = (tx: DbTransaction, account: Pick<AccountRow, 
 export async function makeSignInLink(p: Partner, externalId: string, input: unknown, o: AccountOptions): Promise<{ workspaceId: string; link: SignInLink }> {
   const body = SignInLinkRequestSchema.parse(input);
   if (!o.publicUrl) throw new AppError('internal_error');
-  return changeAccount(p, externalId, async (tx, account) => {
+  const made = await changeAccount(p, externalId, async (tx, account) => {
     if (account.closedAt) throw new AppError('account_closed');
     if (account.suspendedAt) throw new AppError('suspended');
     const [known] = await tx
@@ -81,6 +84,8 @@ export async function makeSignInLink(p: Partner, externalId: string, input: unkn
       await join(tx, p, account, person.userId);
     }
     await tx.update(users).set({ name: body.name }).where(eq(users.id, person.userId));
+    if (body.own_login) await tx.update(partnerPeople).set({ ownLoginAllowed: true }).where(eq(partnerPeople.id, person.id));
+    if (body.own_login === false) await endOwnLogin(tx, person);
 
     const now = new Date();
     await tx.delete(partnerSignInLinks).where(and(eq(partnerSignInLinks.personId, person.id), lte(partnerSignInLinks.expiresAt, now)));
@@ -93,6 +98,8 @@ export async function makeSignInLink(p: Partner, externalId: string, input: unkn
       link: { url: `${o.publicUrl!.replace(/\/+$/, '')}/partner-sign-in#${secret}`, expires_at: expiresAt.toISOString() },
     };
   });
+  if (body.own_login === false) forgetSessions();
+  return made;
 }
 
 async function makePerson(tx: DbTransaction, accountId: string, body: { person_ref: string; name: string }) {
@@ -157,6 +164,7 @@ export async function removePerson(
       await tx.update(partnerPeople).set({ removedAt: new Date() }).where(eq(partnerPeople.id, person.id));
       await tx.delete(partnerSignInLinks).where(eq(partnerSignInLinks.personId, person.id));
       await endSessions(tx, account, person.userId);
+      await endOwnLogin(tx, person);
       try {
         await dropMember(ownerOf(p, account.workspaceId), person.userId, 'member.removed', tx);
       } catch (err) {
@@ -212,5 +220,138 @@ export async function useSignInLink(secret: string): Promise<AuthResponse> {
       session: { token: session.token, expiresAt: session.expiresAt.toISOString() },
       joined: { tenant: { id: member.id, name: member.name, slug: member.slug }, role: member.role },
     };
+  });
+}
+
+const NOTHING_PENDING = { pendingEmail: null, pendingPasswordHash: null, pendingTokenHash: null, pendingExpiresAt: null };
+
+/**
+ * Takes away a person's own login, set up or only asked for, with the sessions and password links it gave. Their
+ * address is free again. The caller holds the account's row, and clears the session cache once it has committed.
+ */
+async function endOwnLogin(tx: DbTransaction, person: { id: string; userId: string }): Promise<void> {
+  await tx.update(partnerPeople).set({ ownLoginAllowed: false, ...NOTHING_PENDING }).where(eq(partnerPeople.id, person.id));
+  await tx
+    .update(users)
+    .set({ email: `person-${randomUUID()}@partners.invalid`, passwordHash: '!', emailVerifiedAt: null })
+    .where(and(eq(users.id, person.userId), ne(users.passwordHash, '!')));
+  await tx.delete(emailTokens).where(eq(emailTokens.userId, person.userId));
+  // A session from a partner's link is never renewed; one from a password is.
+  await tx
+    .update(sessions)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(sessions.userId, person.userId), eq(sessions.renews, true), isNull(sessions.revokedAt)));
+}
+
+/**
+ * The person behind a user, with their account's row held: a suspend, a removal or taking the login away at this
+ * moment waits, then sees what was done here. Null for anyone no partner let in.
+ */
+async function holdPerson(tx: DbTransaction, userId: string) {
+  const [named] = await tx.select({ accountId: partnerPeople.accountId }).from(partnerPeople).where(eq(partnerPeople.userId, userId));
+  if (!named) return null;
+  const [account] = await tx.select().from(partnerAccounts).where(eq(partnerAccounts.id, named.accountId)).for('share');
+  const [found] = await tx
+    .select({ person: partnerPeople, user: users })
+    .from(partnerPeople)
+    .innerJoin(users, eq(users.id, partnerPeople.userId))
+    .where(eq(partnerPeople.userId, userId));
+  return { account: account!, person: found!.person, user: found!.user };
+}
+type Held = NonNullable<Awaited<ReturnType<typeof holdPerson>>>;
+
+/** Refuses someone whose account is not open, or who may not have a login of their own. */
+function assertOwnLogin({ account, person }: Held): void {
+  if (account.closedAt) throw new AppError('account_closed');
+  if (account.suspendedAt) throw new AppError('suspended');
+  if (person.removedAt || !person.ownLoginAllowed) throw new AppError('invalid_credentials');
+}
+
+/** Refuses, before a password link is used up, someone a partner let in who could not sign in with the result. */
+export async function assertMaySignIn(userId: string): Promise<void> {
+  await getDb().transaction(async (tx) => {
+    const held = await holdPerson(tx, userId);
+    if (held) assertOwnLogin(held);
+  });
+}
+
+/** A session for someone who gave their password. Someone a partner let in gets one only while they may have a login. */
+export async function openPasswordSession(userId: string): Promise<{ token: string; expiresAt: Date }> {
+  return getDb().transaction(async (tx) => {
+    const held = await holdPerson(tx, userId);
+    if (held) {
+      assertOwnLogin(held);
+      if (!isUsableHash(held.user.passwordHash)) throw new AppError('invalid_credentials');
+      await tx.update(partnerPeople).set({ lastSignInAt: new Date() }).where(eq(partnerPeople.id, held.person.id));
+    }
+    return createSession(userId, { tx });
+  });
+}
+
+/** How long the emailed link to confirm a login works, as for a new account. */
+const CONFIRM_MS = 24 * 60 * 60 * 1000;
+const CONFIRM_PREFIX = 'lwpl_';
+
+/**
+ * Keeps the login a signed-in person asked for until they confirm it, and answers the secret to mail them. An earlier
+ * link stops working. `taken`: the address has an account, so nothing is kept.
+ */
+export async function askOwnLogin(
+  userId: string,
+  login: { email: string; passwordHash: string }
+): Promise<{ taken: true } | { taken: false; secret: string; workspaceName: string }> {
+  return getDb().transaction(async (tx) => {
+    const held = await holdPerson(tx, userId);
+    if (!held || isUsableHash(held.user.passwordHash) || held.person.removedAt || !held.person.ownLoginAllowed) throw new AppError('forbidden');
+    assertOwnLogin(held);
+    const [other] = await tx.select({ id: users.id }).from(users).where(eq(users.email, login.email));
+    if (other) return { taken: true as const };
+    const secret = CONFIRM_PREFIX + randomBytes(32).toString('base64url');
+    await tx
+      .update(partnerPeople)
+      .set({
+        pendingEmail: login.email,
+        pendingPasswordHash: login.passwordHash,
+        pendingTokenHash: sha256Hex(secret),
+        pendingExpiresAt: new Date(Date.now() + CONFIRM_MS),
+      })
+      .where(eq(partnerPeople.id, held.person.id));
+    const { workspaceId } = held.account;
+    const [workspace] = await withTenantTx(workspaceId, () => tx.select({ name: tenants.name }).from(tenants).where(eq(tenants.id, workspaceId)), tx);
+    return { taken: false as const, secret, workspaceName: workspace!.name };
+  });
+}
+
+/** What an emailed link would confirm, without using it: null when it is unknown, used or expired. */
+export async function pendingLogin(secret: string): Promise<{ userId: string; email: string; passwordHash: string } | null> {
+  if (!secret.startsWith(CONFIRM_PREFIX)) return null;
+  const [row] = await getDb()
+    .select()
+    .from(partnerPeople)
+    .where(and(eq(partnerPeople.pendingTokenHash, sha256Hex(secret)), gt(partnerPeople.pendingExpiresAt, new Date())));
+  return row ? { userId: row.userId, email: row.pendingEmail!, passwordHash: row.pendingPasswordHash! } : null;
+}
+
+/**
+ * Gives the person the login they asked for. The caller has checked the password. An address someone took meanwhile
+ * fails on users_email_unique (409 email_taken) and changes nothing.
+ */
+export async function confirmOwnLogin(secret: string, userId: string): Promise<{ id: string; email: string; name: string }> {
+  return getDb().transaction(async (tx) => {
+    const held = await holdPerson(tx, userId);
+    if (!held || held.person.pendingTokenHash !== sha256Hex(secret)) throw new AppError('link_invalid');
+    assertOwnLogin(held);
+    const [used] = await tx
+      .update(partnerPeople)
+      .set(NOTHING_PENDING)
+      .where(and(eq(partnerPeople.id, held.person.id), eq(partnerPeople.pendingTokenHash, sha256Hex(secret))))
+      .returning({ id: partnerPeople.id });
+    if (!used) throw new AppError('link_invalid');
+    const [user] = await tx
+      .update(users)
+      .set({ email: held.person.pendingEmail!, passwordHash: held.person.pendingPasswordHash!, emailVerifiedAt: new Date() })
+      .where(eq(users.id, userId))
+      .returning({ id: users.id, email: users.email, name: users.name });
+    return user!;
   });
 }

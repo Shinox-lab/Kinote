@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { homeUploadSpace, partnerLinkStep } from '../src/lib/partnerSignIn.js';
+import { accountPage, homeUploadSpace, ownLoginSecret, partnerLinkStep } from '../src/lib/partnerSignIn.js';
 import { endSession, signedOutAt, startSession } from '../src/lib/queryClient.js';
 import { loadSession, saveSession, type Session } from '../src/lib/session.js';
 
@@ -14,6 +14,9 @@ describe('opening a partner sign-in link', () => {
   test('asks first when someone is signed in to Kinote here, and not when it was a partner link before', () => {
     expect(partnerLinkStep(`#${SECRET}`, kinote)).toEqual({ do: 'ask', secret: SECRET, signedInAs: 'Ada' });
     expect(partnerLinkStep(`#${SECRET}`, { ...kinote, partnerSignIn: true })).toEqual({ do: 'sign-in', secret: SECRET });
+  });
+  test('does not ask someone it let in before, who is signed in with their own login', () => {
+    expect(partnerLinkStep(`#${SECRET}`, { ...kinote, ownLogin: true })).toEqual({ do: 'sign-in', secret: SECRET });
   });
   test('a link without its secret is over', () => {
     for (const hash of ['', '#', '#other']) expect(partnerLinkStep(hash, null)).toEqual({ do: 'over' });
@@ -40,6 +43,20 @@ describe('the session of someone a partner let in', () => {
     startSession(auth);
     expect(loadSession()?.partnerSignIn).toBeUndefined();
     expect(endSession()).toBe('/sign-in');
+  });
+});
+
+describe('the link that confirms their own login', () => {
+  test('is read from after the #', () => {
+    const secret = `lwpl_${'a'.repeat(43)}`;
+    expect(ownLoginSecret(`#${secret}`)).toBe(secret);
+    for (const hash of ['', '#', '#other', `#${SECRET}`]) expect(ownLoginSecret(hash)).toBeNull();
+  });
+  test('and what their account page shows follows what they have', () => {
+    expect(accountPage({ partnerSignIn: false })).toBe('account');
+    expect(accountPage({ partnerSignIn: true })).toBe('none');
+    expect(accountPage({ partnerSignIn: true, ownLogin: 'offered' })).toBe('set-up');
+    expect(accountPage({ partnerSignIn: true, ownLogin: 'set' })).toBe('account');
   });
 });
 

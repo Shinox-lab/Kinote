@@ -5,13 +5,16 @@ import { getDb, partnerPersonOf } from '@kinote/db';
 /**
  * What a person let in by a partner may call: reading, writing and uploading in their own workspace. Everything else
  * answers `forbidden`, so an address added later is closed to them until it is put here. Left out on purpose: members,
- * groups, keys and connections, other workspaces, the plan and its use, exports, spaces' settings, passwords, and
+ * groups, keys and connections, other workspaces, the plan and its use, exports, spaces' settings, and
  * Capture, which could file their words where the partner does not look.
  */
 export const ALLOWED_ROUTES: ReadonlySet<string> = new Set([
   'GET /api/v1/me',
   'POST /api/v1/auth/sign-out',
   'POST /api/v1/auth/sign-out-all',
+  // A login of their own: asking for one, and changing its password (which takes the current one).
+  'POST /api/v1/auth/own-login',
+  'POST /api/v1/auth/password',
   // Finding and reading.
   'GET /api/v1/spaces',
   'GET /api/v1/spaces/:id',

@@ -1,13 +1,71 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useRouter } from '@tanstack/react-router';
+import { Link, useRouteContext, useRouter } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../lib/api.js';
 import { endSession } from '../lib/queryClient.js';
 import { loadSession } from '../lib/session.js';
 import { AuthShell, Button, ErrorNote, TextField } from '../components/ui.js';
 
-/** /account: the signed-in person's password and sessions. */
+/** /account: the signed-in person's password and sessions, or for someone a partner let in, a login of their own. */
 export function AccountPage() {
+  const { page } = useRouteContext({ from: '/account' });
+  return page === 'set-up' ? <SetUpLogin /> : <PasswordAndSessions />;
+}
+
+function SetUpLogin() {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const ask = useMutation({ mutationFn: () => api.askOwnLogin({ email, password }) });
+  const back = (
+    <p className="mt-6 text-sm text-muted">
+      <Link to="/" className="font-medium text-accent-text underline">
+        Back to your workspace
+      </Link>
+    </p>
+  );
+  if (ask.isSuccess) {
+    return (
+      <AuthShell title="Check your email">
+        <p className="text-sm text-fg">
+          We've sent a link to <strong>{email}</strong>. Open it within a day and enter the password you just chose. Until then, open Kinote from your dashboard as before.
+        </p>
+        <Button variant="secondary" className="mt-4" onClick={() => ask.reset()}>
+          Use another address
+        </Button>
+        {back}
+      </AuthShell>
+    );
+  }
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    ask.mutate();
+  };
+  return (
+    <AuthShell title="Set up your own login">
+      <p className="mb-4 text-sm text-muted">Sign in to Kinote directly, with your email and a password. Opening it from your dashboard goes on working.</p>
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <TextField label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" required />
+        <TextField
+          label="Password"
+          type="password"
+          value={password}
+          onChange={setPassword}
+          autoComplete="new-password"
+          minLength={10}
+          hint="At least 10 characters, and not a common password."
+          required
+        />
+        <ErrorNote error={ask.error} />
+        <Button type="submit" disabled={ask.isPending}>
+          {ask.isPending ? 'Sending…' : 'Email me a link'}
+        </Button>
+      </form>
+      {back}
+    </AuthShell>
+  );
+}
+
+function PasswordAndSessions() {
   const router = useRouter();
   const user = loadSession()?.user;
   const [current, setCurrent] = useState('');
@@ -23,8 +81,7 @@ export function AccountPage() {
   const everywhere = useMutation({
     mutationFn: () => api.signOutAll(),
     onSettled: () => {
-      endSession();
-      router.history.push('/sign-in');
+      router.history.push(endSession());
     },
   });
 

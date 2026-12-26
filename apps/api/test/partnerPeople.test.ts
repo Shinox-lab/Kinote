@@ -111,7 +111,7 @@ describe("a partner's sign-in links", () => {
     const routes: Array<[string, string]> = [];
     for (const line of routeLines) routes.push(line);
     const refused = routes.filter(([method, url]) => !ALLOWED_ROUTES.has(`${method} ${url}`));
-    for (const must of ['GET /api/v1/usage', 'GET /api/v1/members', 'POST /api/v1/tenants', 'POST /api/v1/agents', 'POST /api/v1/agents/:id/tokens', 'POST /api/v1/exports', 'POST /api/v1/oauth/authorize', 'POST /api/v1/invitations/accept', 'DELETE /api/v1/members/me', 'POST /api/v1/spaces', 'POST /api/v1/auth/password', 'POST /api/v1/captures'])
+    for (const must of ['GET /api/v1/usage', 'GET /api/v1/members', 'POST /api/v1/tenants', 'POST /api/v1/agents', 'POST /api/v1/agents/:id/tokens', 'POST /api/v1/exports', 'POST /api/v1/oauth/authorize', 'POST /api/v1/invitations/accept', 'DELETE /api/v1/members/me', 'POST /api/v1/spaces', 'POST /api/v1/captures'])
       expect(refused.map((r) => r.join(' ')), must).toContain(must);
     for (const [method, url] of refused) {
       const res = await app.inject({ method: method as 'GET', url: url.replace(/:\w+/g, randomUUID()), headers: p.headers });
