@@ -7,6 +7,8 @@ const app = 'https://app.getkinote.app';
 export const EMAIL_SAMPLES: Record<string, EmailContent> = {
   'verify-email': en.verifyEmail({ email: 'mira@example.com', url: `${app}/verify-email/lwe_sample`, forgotUrl: `${app}/forgot-password` }),
   'account-exists': en.accountExists({ email: 'mira@example.com', signInUrl: `${app}/sign-in`, resetUrl: `${app}/forgot-password` }),
+  'own-login': en.ownLogin({ email: 'mira@example.com', workspaceName: 'Surf studio', url: `${app}/own-login#lwpl_sample` }),
+  'own-login-taken': en.ownLoginTaken({ email: 'mira@example.com', signInUrl: `${app}/sign-in` }),
   'password-reset': en.passwordReset({ email: 'mira@example.com', url: `${app}/reset-password/lwe_sample` }),
   invitation: en.invitation({
     inviter: 'Mira Tan',

@@ -99,6 +99,7 @@ import {
   type MoveFileRequest,
   type UpdateSourceRequest,
   type CreateSpaceRequest,
+  type OwnLoginRequest,
   type CreateTenantRequest,
   type InviteMemberRequest,
   type MovePageRequest,
@@ -308,6 +309,8 @@ export const api = {
   signOutAll: () => request('/api/v1/auth/sign-out-all', NO_CONTENT, send('POST')),
   signIn: (body: SignInRequest) => request('/api/v1/auth/sign-in', AuthResponseSchema, send('POST', body)),
   partnerSignIn: (token: string) => request('/api/v1/auth/partner-sign-in', AuthResponseSchema, send('POST', { token })),
+  askOwnLogin: (body: OwnLoginRequest) => request('/api/v1/auth/own-login', SignUpPendingSchema, send('POST', body)),
+  confirmOwnLogin: (body: VerifyEmailRequest) => request('/api/v1/auth/own-login/confirm', AuthResponseSchema, send('POST', body)),
   signOut: () => request('/api/v1/auth/sign-out', NO_CONTENT, send('POST')),
   authConfig: () => request('/api/v1/auth/config', AuthConfigSchema),
   previewInvitation: (token: string) =>

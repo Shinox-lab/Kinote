@@ -190,6 +190,9 @@ export type SignUpPending = z.infer<typeof SignUpPendingSchema>;
  */
 export const VerifyEmailRequestSchema = z.object({ token: z.string().max(512), password: z.string().min(1).max(1024) });
 export type VerifyEmailRequest = z.input<typeof VerifyEmailRequestSchema>;
+/** Someone a partner let in asks for a login of their own; the emailed link is confirmed with VerifyEmailRequestSchema. */
+export const OwnLoginRequestSchema = z.object({ email: EmailSchema, password: z.string().min(10).max(1024) }).strict();
+export type OwnLoginRequest = z.input<typeof OwnLoginRequestSchema>;
 export const PasswordResetRequestSchema = z.object({ email: EmailSchema });
 export const PasswordResetConfirmSchema = z.object({
   token: z.string().max(512),
@@ -246,8 +249,10 @@ export const MeResponseSchema = z.object({
       role: TenantRoleSchema,
     })
   ),
-  /** Let in by a partner's sign-in link: one workspace, no password, and no plan, members or keys to see. */
+  /** Let in by a partner: one workspace, and no plan, members or keys to see. */
   partnerSignIn: z.boolean(),
+  /** For someone a partner let in who may have a login of their own: `offered` to set one up, or `set`. */
+  ownLogin: z.enum(['offered', 'set']).optional(),
 });
 export type MeResponse = z.infer<typeof MeResponseSchema>;
 

@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { getDb, hitLimit, partnerPersonOf, rowsOf, users } from '@kinote/db';
 import {
   AppError,
@@ -9,6 +9,7 @@ import {
   AuthResponseSchema,
   AuthConfigSchema,
   ChangePasswordRequestSchema,
+  OwnLoginRequestSchema,
   VerifyEmailRequestSchema,
   InvitationPreviewSchema,
   PartnerSignInRequestSchema,
@@ -22,7 +23,7 @@ import {
   type MeResponse,
 } from '@kinote/contracts';
 import { assertPasswordAllowed, getDummyHash, hashPassword, isUsableHash, verifyPassword } from '../auth/password.js';
-import { createSession, revokeAllSessions, revokeSession } from '../auth/sessions.js';
+import { revokeAllSessions, revokeSession } from '../auth/sessions.js';
 import { consumeEmailToken, createEmailToken, peekEmailToken } from '../auth/emailTokens.js';
 import { composeMail, trySend, type Mail, type Mailer } from '../mail.js';
 import { emails } from '@kinote/shared';
@@ -30,7 +31,7 @@ import { mailPasswordChanged, mailWelcome } from '../accountMail.js';
 import { assertSignInAllowed, recordFailedSignIn, recordSuccessfulSignIn } from '../auth/signInThrottle.js';
 import type { AuthSession } from '../auth/actor.js';
 import { parseReply } from '../reply.js';
-import { useSignInLink } from '../partner/people.js';
+import { askOwnLogin, assertMaySignIn, confirmOwnLogin, openPasswordSession, pendingLogin, useSignInLink } from '../partner/people.js';
 import { previewInvitation, signUpWithInvitation } from './foundations.js';
 
 export interface AuthRateLimit {
@@ -43,7 +44,7 @@ function toAuthUser(user: { id: string; email: string; name: string }): AuthUser
 }
 
 async function authResponse(user: AuthUser, joined?: AuthResponse['joined']): Promise<AuthResponse> {
-  const session = await createSession(user.id);
+  const session = await openPasswordSession(user.id);
   return parseReply(AuthResponseSchema, {
     user,
     session: { token: session.token, expiresAt: session.expiresAt.toISOString() },
@@ -187,6 +188,43 @@ export async function authRoutes(
     return reply.header('cache-control', 'no-store').send(parseReply(AuthResponseSchema, await useSignInLink(token)));
   });
 
+  /**
+   * Someone a partner let in asks for a login of their own. The answer never says whether the address has an account:
+   * the email does. The password is chosen here, where they are signed in, and asked for again with the link, so an
+   * address typed wrong lets nobody in.
+   */
+  app.post('/api/v1/auth/own-login', { config: { auth: 'session', rateLimit } }, async (req, reply) => {
+    const { userId } = sessionOf(req);
+    const { email, password } = OwnLoginRequestSchema.parse(req.body);
+    // Asked first, so nobody else spends a try or a hash.
+    if (!mailer || !(await partnerPersonOf(getDb(), userId))?.ownLoginAllowed) throw new AppError('forbidden');
+    assertPasswordAllowed(password, email);
+    for (const [key, max] of [[`own-login:${userId}`, 5], [`own-login-to:${email}`, 5]] as const) {
+      if (!(await hitLimit(key, max, 60 * 60 * 1000)).allowed) throw new AppError('rate_limited');
+    }
+    const asked = await askOwnLogin(userId, { email, passwordHash: await hashPassword(password) });
+    const content = asked.taken
+      ? emails.ownLoginTaken({ email, signInUrl: `${mailer.publicUrl}/sign-in` })
+      : emails.ownLogin({ email, workspaceName: asked.workspaceName, url: `${mailer.publicUrl}/own-login#${asked.secret}` });
+    await sendMail(req, mailer, composeMail(mailer, email, content));
+    return reply.status(202).send(parseReply(SignUpPendingSchema, { checkEmail: true }));
+  });
+
+  /** Opens that link: with the password they chose, the login is theirs and they are signed in. */
+  app.post('/api/v1/auth/own-login/confirm', { config: { auth: 'public', rateLimit } }, async (req, reply) => {
+    const { token, password } = VerifyEmailRequestSchema.parse(req.body);
+    const pending = await pendingLogin(token);
+    if (!pending) throw new AppError('link_invalid');
+    await assertSignInAllowed(pending.email, reply);
+    if (!(await verifyPassword(password, pending.passwordHash))) {
+      await recordFailedSignIn(pending.email);
+      throw new AppError('invalid_credentials');
+    }
+    const user = await confirmOwnLogin(token, pending.userId);
+    await recordSuccessfulSignIn(user.email);
+    return reply.send(await authResponse(user));
+  });
+
   app.post('/api/v1/auth/sign-out', { config: { auth: 'session' } }, async (req, reply) => {
     await revokeSession(sessionOf(req).token);
     return reply.status(204).send();
@@ -273,13 +311,15 @@ export async function authRoutes(
     if (!owner) throw new AppError('link_invalid');
     const [account] = await getDb().select({ email: users.email }).from(users).where(eq(users.id, owner));
     assertPasswordAllowed(parsed.password, account?.email);
+    await assertMaySignIn(owner);
     const passwordHash = await hashPassword(parsed.password);
     const userId = await consumeEmailToken(parsed.token, purpose);
     if (!userId) throw new AppError('link_invalid');
     const [user] = await getDb()
       .update(users)
       .set({ passwordHash, emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())` })
-      .where(eq(users.id, userId))
+      // Only a setup link gives a first password: one taken away while this ran stays away.
+      .where(and(eq(users.id, userId), purpose === 'reset' ? ne(users.passwordHash, '!') : undefined))
       .returning();
     if (!user) throw new AppError('link_invalid');
     await revokeAllSessions(userId);
@@ -298,10 +338,13 @@ export async function authRoutes(
       throw new AppError('invalid_credentials');
     }
     assertPasswordAllowed(parsed.new_password, user.email);
-    await getDb()
+    const [changed] = await getDb()
       .update(users)
       .set({ passwordHash: await hashPassword(parsed.new_password) })
-      .where(eq(users.id, user.id));
+      // Only over the password just checked: a login taken away meanwhile stays away.
+      .where(and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash)))
+      .returning({ id: users.id });
+    if (!changed) throw new AppError('invalid_credentials');
     await revokeAllSessions(user.id, { except: session.token });
     if (mailer) await mailPasswordChanged(mailer, user.email, req.log);
     return reply.status(204).send();
@@ -320,13 +363,16 @@ export async function authRoutes(
     const rows = rowsOf<{ tenant_id: string; name: string; slug: string; role: string }>(
       await getDb().execute(sql`SELECT tenant_id, name, slug, role FROM my_tenants(${userId}::uuid)`)
     );
+    const person = await partnerPersonOf(getDb(), userId);
+    const ownLogin = !person ? undefined : isUsableHash(user.passwordHash) ? 'set' : person.ownLoginAllowed && mailer ? 'offered' : undefined;
     const body: MeResponse = {
       user: toAuthUser(user),
       memberships: rows.map((r) => ({
         tenant: { id: r.tenant_id, name: r.name, slug: r.slug },
         role: TenantRoleSchema.parse(r.role),
       })),
-      partnerSignIn: (await partnerPersonOf(getDb(), userId)) !== null,
+      partnerSignIn: person !== null,
+      ...(ownLogin ? { ownLogin } : {}),
     };
     return reply.send(parseReply(MeResponseSchema, body));
   });

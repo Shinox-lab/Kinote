@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { tenants, users } from './foundations.js';
 
 // Partner accounts (migration 0061). Global like users and sessions (no tenant_id, no RLS): a partner's call finds
@@ -98,8 +98,9 @@ export const partnerAccounts = pgTable(
 );
 
 /**
- * The people a partner lets into one client's workspace (migration 0066). Each is a user made for that client alone
- * (no password, an address that cannot receive mail), never an account someone already has.
+ * The people a partner lets into one client's workspace (migration 0066). Each is a user made for that client alone,
+ * never an account someone already has: with no password and an address that cannot receive mail, until they set up a
+ * login of their own (0068).
  */
 export const partnerPeople = pgTable(
   'partner_people',
@@ -118,6 +119,14 @@ export const partnerPeople = pgTable(
     lastSignInAt: timestamp('last_sign_in_at', { withTimezone: true }),
     /** Set when the partner takes their access away; a new sign-in link gives it back. */
     removedAt: timestamp('removed_at', { withTimezone: true }),
+    /** Whether the partner says they may have a login of their own. */
+    ownLoginAllowed: boolean('own_login_allowed').notNull().default(false),
+    /** The login they asked for, until they confirm it: only then does it reach their user row. */
+    pendingEmail: text('pending_email'),
+    pendingPasswordHash: text('pending_password_hash'),
+    /** SHA-256 of the secret in the link that was mailed. */
+    pendingTokenHash: text('pending_token_hash').unique(),
+    pendingExpiresAt: timestamp('pending_expires_at', { withTimezone: true }),
   },
   (t) => [uniqueIndex('partner_people_ref_unique').on(t.accountId, t.personRef)]
 );

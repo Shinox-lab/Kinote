@@ -39,6 +39,42 @@ export function accountExists(o: { email: string; signInUrl: string; resetUrl: s
   };
 }
 
+/** To the address someone a partner let in gave for a login of their own. */
+export function ownLogin(o: { email: string; workspaceName: string; url: string }): EmailContent {
+  const workspace = oneLine(o.workspaceName);
+  return {
+    subject: 'Confirm your Kinote login',
+    preheader: 'Open the link within a day and enter the password you chose.',
+    eyebrow: 'Your own login',
+    heading: 'Confirm your login',
+    workspaceName: workspace,
+    paragraphs: [
+      `Open this link within a day to confirm ${o.email}, and enter the password you chose. It works once.`,
+      `After that you can sign in to ${workspace} on Kinote directly. Opening it from your dashboard goes on working.`,
+    ],
+    button: { label: 'Confirm my login', url: o.url },
+    outro: ["If you didn't ask for this, you can ignore this email. The link does nothing without the password."],
+    reason: `You're receiving this because someone gave ${o.email} for a Kinote login.`,
+  };
+}
+
+/** The same, when the address already has an account. */
+export function ownLoginTaken(o: { email: string; signInUrl: string }): EmailContent {
+  return {
+    subject: 'This email already has a Kinote account',
+    preheader: 'Choose another address for the new login.',
+    eyebrow: 'Address already used',
+    heading: 'This email already has a Kinote account',
+    paragraphs: [
+      `Someone, maybe you, gave ${o.email} for a new Kinote login. It already has an account, and one address can have only one.`,
+      'To set up the new login, open Kinote from your dashboard again and give another address.',
+    ],
+    button: { label: 'Sign in to the account you have', url: o.signInUrl },
+    outro: ["If it wasn't you, you can ignore this email. Nothing has changed on your account."],
+    reason: `You're receiving this because someone gave ${o.email} for a Kinote login.`,
+  };
+}
+
 export function passwordReset(o: { email: string; url: string }): EmailContent {
   return {
     subject: 'Set a new Kinote password',

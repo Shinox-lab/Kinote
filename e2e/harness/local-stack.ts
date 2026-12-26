@@ -11,6 +11,7 @@
 //   E2E_WORKER_POLL_MS=250        worker poll interval (the worker's own default is 1000)
 //   E2E_COLLAB_DEBOUNCE_MS=300    collab store debounce (default 1000)
 //   E2E_COLLAB_MAX_DEBOUNCE_MS=1000
+//   E2E_MAIL_FILE=<path>          turns email on and writes it there (sign-ups then need confirming)
 // The quiet window of a space (120 s by default) is a space setting, not a service
 // one: the specs submit explicitly, and a spec that needs the quiet snapshot sets the
 // space's `quiet_seconds` (at least 10) through the API.
@@ -29,7 +30,7 @@ import {
   defaultEmbeddingProvider,
   modelFactoriesFrom,
 } from '@kinote/core';
-import { InMemoryObjectStorage, loadConfig } from '@kinote/shared';
+import { InMemoryObjectStorage, loadConfig, type Mail, type Mailer } from '@kinote/shared';
 import { buildApiServer } from '../../apps/api/src/server.js';
 import { HttpCollabClient } from '@kinote/shared';
 import { collabSettle, createCollabServer } from '../../apps/collab/src/server.js';
@@ -111,8 +112,20 @@ await collab.server.listen(collabPort);
 const storage = new InMemoryObjectStorage();
 const extractor = new FakeExtractor();
 
+// Email is off, so the specs' sign-ups need no confirming. With E2E_MAIL_FILE it is on, and each email is a line of
+// JSON in that file (e2e/partner-own-login.spec.ts, run on its own).
+const mailFile = process.env.E2E_MAIL_FILE;
+const mailer: Mailer | undefined = mailFile
+  ? {
+      publicUrl: `http://${HOST}:${webPort}`,
+      brand: { companyLine: null, supportAddress: 'support@example.test' },
+      send: async (mail: Mail) => fs.appendFileSync(mailFile, `${JSON.stringify(mail)}\n`),
+    }
+  : undefined;
+
 const app = buildApiServer({
   storage,
+  ...(mailer ? { mailer } : {}),
   maxUploadBytes: config.MAX_UPLOAD_BYTES,
   // Every spec signs accounts up from this one address.
   authRateLimit: { max: 10_000, timeWindow: '1 minute' },

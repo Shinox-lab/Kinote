@@ -499,6 +499,8 @@ for both addresses. A failed send is logged and never fails the request that cau
 |---|---|---|---|
 | Confirm your email | the new account | sign-up with email on (link works for a day) | api |
 | Someone tried to create an account | the existing account | sign-up with a taken address | api |
+| Confirm your Kinote login | the address given | someone a partner let in sets up a login of their own (link works for a day, with the password they chose) | api |
+| This email already has a Kinote account | the existing account | the same, with a taken address | api |
 | Set a new password | the account | "Forgot your password?" (link works for an hour) | api |
 | Invitation | the invitee | an invitation with "send email" (20 an hour per workspace) | api |
 | Welcome | the person | the first time their address is confirmed | api |

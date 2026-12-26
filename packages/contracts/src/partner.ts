@@ -72,6 +72,8 @@ export const SignInLinkRequestSchema = z
     /** The partner's own id for the person. No `@`: a person is never found by an email address. */
     person_ref: z.string().regex(/^[A-Za-z0-9_.:-]{1,100}$/),
     name: z.string().trim().min(1).max(120),
+    /** Whether they may set up a login of their own. False takes one away; left out, nothing about it changes. */
+    own_login: z.boolean().optional(),
   })
   .strict();
 
@@ -85,6 +87,8 @@ export const PartnerPeopleSchema = z.object({
       name: z.string(),
       created_at: z.string(),
       last_sign_in_at: z.string().nullable(),
+      /** A login of their own: may not have one, may set one up, or has. */
+      own_login: z.enum(['no', 'allowed', 'set']),
     })
   ),
 });
