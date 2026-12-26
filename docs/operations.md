@@ -633,6 +633,15 @@ last use, then `revoke` it.
 **Who owns the workspaces.** Each partner has a service user, `partner-<key>@partners.invalid`. Nobody can sign in as it, it
 gets no mail and takes no seat. Do not remove it from a workspace: the client's keys would stop working.
 
+**The client's people.** A person a partner lets in by a sign-in link is a user `person-<uuid>@partners.invalid` with no
+password, made for that one workspace: a member who edits the client's space and reads its Website space. They take no
+seat and get no mail. What they may call is a list in the API (`ALLOWED_ROUTES` in `apps/api/src/auth/partnerPeople.ts`);
+**a new address is closed to them until it is added there.** Sessions last 12 hours. If a partner's dashboard may have let
+the wrong people in, have the partner suspend the account: that signs everyone out.
+
+**The fixed folders.** People, staff included, cannot rename, move or delete the seven folder pages (`folder_fixed`).
+The partner's key can.
+
 **Closed accounts are erased.** Once a day (and when it starts) the worker erases accounts closed 30 days ago or more:
 everything stored under the workspace's id in object storage, then every row. This cannot be undone. The S3 user therefore
 needs permission to **list** the bucket (`s3:ListBucket`) as well as to delete objects. In a bucket that keeps old

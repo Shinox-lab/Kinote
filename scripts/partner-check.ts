@@ -153,6 +153,24 @@ async function run(): Promise<void> {
     check('7. suspended: 423 suspended', stopped.status === 423 && stopped.body.error === 'suspended');
     await partner('POST', `/accounts/${salon.external_id}/resume`);
     check('7. resumed: everything is there', (await call(newer, 'kinote_browse', { depth: 4 })).text === before.text);
+
+    // Test 10: a person of the client's, let in by a link and taken out again.
+    const person = `/accounts/${salon.external_id}/people/check-1`;
+    const link = await partner('POST', `/accounts/${salon.external_id}/sign-in-links`, { person_ref: 'check-1', name: 'Partner check' });
+    const secret = String(link.body.url ?? '').split('#')[1] ?? '';
+    const enter = () => http('POST', `${url}/api/v1/auth/partner-sign-in`, credential, { token: secret });
+    const [entered, twice] = [await enter(), await enter()];
+    check('10. a sign-in link works once', link.status === 201 && entered.status === 200 && twice.status === 404, `${link.status} ${entered.status} ${twice.status}`);
+    const asPerson = async (path: string) => {
+      const res = await fetch(`${url}/api/v1${path}`, { headers: { authorization: `Bearer ${entered.body.session?.token}`, 'x-tenant-id': String(entered.body.joined?.tenant?.id) } });
+      return { status: res.status, body: (await res.json().catch(() => null)) as any };
+    };
+    const spaces = await asPerson('/spaces');
+    const roles = Object.fromEntries((Array.isArray(spaces.body) ? spaces.body : []).map((s: Json) => [s.id, s.myRole]));
+    check('10. the person edits the client space and only reads the website', roles[a.space.id] === 'editor' && roles[a.website_space.id] === 'viewer' && Object.keys(roles).length === 2, JSON.stringify(roles));
+    check('10. the plan is refused to them', (await asPerson('/usage')).status === 403);
+    await partner('DELETE', person);
+    check('10. taken out, their session is over', (await asPerson('/spaces')).status === 401);
   } finally {
     for (const { external_id } of [salon, clinic]) {
       const closed = await partner('DELETE', `/accounts/${external_id}`);

@@ -311,6 +311,7 @@ describe('error model', () => {
       'collection_exists',
       'change_already_undone',
       'suggestion_not_open',
+      'folder_fixed',
       'fact_not_open',
       'block_changed',
       'version_conflict',
