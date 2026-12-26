@@ -81,6 +81,8 @@ export const partnerAccounts = pgTable(
     spaceId: uuid('space_id').notNull(),
     /** Holds the Website folder: the client's people may read it, the key may change it. */
     websiteSpaceId: uuid('website_space_id').notNull(),
+    /** For the client's people alone: the key has no role in it, and the partner API does not name it. */
+    internalSpaceId: uuid('internal_space_id').notNull(),
     agentId: uuid('agent_id').notNull(),
     folders: jsonb('folders').$type<PartnerFolders>().notNull(),
     templateKey: text('template_key').notNull(),

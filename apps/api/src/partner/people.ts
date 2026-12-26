@@ -109,7 +109,7 @@ async function letBackIn(tx: DbTransaction, personId: string) {
   return person!;
 }
 
-/** Makes the person a member who edits the client's space and reads its website's. */
+/** Makes the person a member who edits the client's space and its Internal one, and reads its website's. */
 async function join(tx: DbTransaction, p: Partner, account: AccountRow, userId: string): Promise<void> {
   const owner = ownerOf(p, account.workspaceId);
   await withTenantTx(
@@ -128,7 +128,7 @@ async function join(tx: DbTransaction, p: Partner, account: AccountRow, userId: 
     },
     tx
   );
-  for (const [spaceId, role] of [[account.spaceId, 'editor'], [account.websiteSpaceId, 'viewer']] as const) {
+  for (const [spaceId, role] of [[account.spaceId, 'editor'], [account.internalSpaceId, 'editor'], [account.websiteSpaceId, 'viewer']] as const) {
     await upsertSpaceGrant(owner, spaceId, { principal_type: 'user', principal_id: userId, role }, tx);
   }
 }

@@ -69,4 +69,9 @@ describe('where a file dropped on Home goes', () => {
     expect(homeUploadSpace([read, write])?.id).toBe('spa');
     expect(homeUploadSpace([read])).toBeNull();
   });
+  test('never the Internal space, whatever comes first: what is there is hidden from the booking bot', () => {
+    const [spa, internal] = [space('spa', 'normal', 'editor'), { ...space('internal', 'normal', 'editor'), internal: true }];
+    expect(homeUploadSpace([internal, spa])?.id).toBe('spa');
+    expect(homeUploadSpace([internal])).toBeNull();
+  });
 });

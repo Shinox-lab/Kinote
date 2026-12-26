@@ -96,7 +96,7 @@ describe("a partner's sign-in links", () => {
   it('they edit and upload in the client space, only read the website, and have no Inbox', async () => {
     const p = await signInPerson(app, api, ID);
     const list = (await get('/api/v1/spaces', p.headers)).json();
-    expect(list.map((s: { id: string; myRole: string }) => [s.id, s.myRole]).sort()).toEqual([[a.space.id, 'editor'], [a.website_space.id, 'viewer']].sort());
+    expect(list.map((s: { name: string; myRole: string }) => [s.name, s.myRole]).sort()).toEqual([['Internal', 'editor'], [a.space.name, 'editor'], [a.website_space.name, 'viewer']].sort());
     const write = (space_id: string, parent_id: string) =>
       app.inject({ method: 'POST', url: '/api/v1/pages', headers: p.headers, payload: { space_id, parent_id, title: 'Mine', slug: 'mine', markdown: 'Hello' } });
     expect((await write(a.space.id, a.folders.topics)).statusCode).toBe(201);

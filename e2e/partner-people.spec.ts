@@ -50,6 +50,7 @@ test('an owner opens the link, writes and uploads, and sees no plan, members or 
   const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
   await expect(sidebar.getByText('Rose Spa').first()).toBeVisible();
   await expect(sidebar.getByRole('button', { name: 'Expand Website' })).toBeVisible();
+  await expect(sidebar.getByText('Internal', { exact: true })).toBeVisible();
   await sidebar.getByRole('button', { name: 'Expand Rose Spa' }).click();
   await expect(sidebar.getByText('Typed topics')).toBeVisible();
   for (const hidden of ['Capture', 'Reviews', 'Inbox', 'New workspace']) await expect(sidebar.getByText(hidden, { exact: true })).toHaveCount(0);
@@ -82,6 +83,21 @@ test('an owner opens the link, writes and uploads, and sees no plan, members or 
   await page.keyboard.type('Free parking behind the shop.');
   await expect(editorOf(page)).toContainText('Free parking behind the shop.');
   await page.screenshot({ path: 'test-results/partner-page.png' });
+
+  // Internal: theirs to write in, and it says who reads it. The key finds none of it.
+  await page.goto(`${home}/s/internal`);
+  await expect(page.getByText('Only your team can read this space. The booking bot cannot.')).toBeVisible();
+  await page.screenshot({ path: 'test-results/partner-internal.png' });
+  await page.getByLabel('Title', { exact: true }).fill('Supplier prices');
+  await page.getByRole('button', { name: 'Create page' }).click();
+  await page.waitForURL(/\/p\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Supplier prices' })).toBeVisible();
+  const seen = await request.post(`${API}/mcp`, {
+    headers: { authorization: `Bearer ${spa.account.key!.secret}`, accept: 'application/json, text/event-stream' },
+    data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'kinote_browse', arguments: { depth: 4 } } },
+  });
+  expect(await seen.text()).toContain('Parking');
+  expect(await seen.text()).not.toMatch(/Supplier prices|Internal/);
 
   // The website's pages open, and only to read.
   await page.goto(`${home}/p/${spa.account.folders.website}`);

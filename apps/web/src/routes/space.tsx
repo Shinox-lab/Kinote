@@ -146,6 +146,7 @@ export function SpacePage() {
           </Link>
         )}
       </div>
+      {space.internal && <p className="text-sm text-muted">Only your team can read this space. The booking bot cannot.</p>}
       <Card title="Pages">
         {treeError ? (
           <ErrorNote error={treeError} />

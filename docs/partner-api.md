@@ -67,6 +67,8 @@ Every answer about an account has this shape.
 - `website_space` holds the `website` folder and what is under it. Your key writes there; the client's people only read
   it. Everything else is in `space`, which they edit. **A search that names no space covers both.** One that names
   `space` alone leaves the website out.
+- The client's people also have a space named **Internal**, for what your program should not see. Your key has no role in
+  it, and nothing from it appears in any tool, in `kinote_changes` or in these answers.
 - `suggested_topics` are titles to offer your client. Kinote makes no pages from them. An account keeps the template
   version it was opened with.
 
@@ -93,7 +95,7 @@ to `url` at once. It works once, for 60 seconds. Don't store, log or email it: w
   never matches people by email. The same `person_ref` is the same person each time; a new `name` replaces the old one.
 - They are signed in to this client's workspace only, for 12 hours, however much they use it. Then, or after signing out,
   Kinote tells them to open it again from your dashboard. They have no Kinote password.
-- They write, edit and upload in `space` and read `website_space`. They see no plan, price, member list, key or other
+- They write, edit and upload in `space` and in Internal, and read `website_space`. They cannot make more spaces. They see no plan, price, member list, key or other
   workspace. They take no seat.
 - 20 people of one client can have access at a time.
 - Every page they see carries a notice to keep customer records out. Kinote cannot recognise such records, so say it in
@@ -103,7 +105,9 @@ to `url` at once. It works once, for 60 seconds. Don't store, log or email it: w
 links they have not used. Call it when they leave the client or lose the right in your product: Kinote does not hear of
 that by itself. What they wrote stays. A later link lets them back in.
 
-`kinote_changes` tells you what they changed (`by: "person"`), about 20 seconds after they stop typing.
+`kinote_changes` tells you what they changed (`by: "person"`), about 20 seconds after they stop typing. A page they move
+into Internal is `deleted` to you, and one they move out is `created`. If a page you can read links to an Internal one,
+the link's text (that page's title) is there for you to read, as any text on the page is.
 
 ### Suspending and closing
 
