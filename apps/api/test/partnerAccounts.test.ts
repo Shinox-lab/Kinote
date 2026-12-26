@@ -49,8 +49,10 @@ describe('opening and reading a partner account', () => {
       assert.equal(agent!.alwaysReview, false);
       const [space] = await tx.select().from(spaces).where(eq(spaces.id, a.space.id));
       assert.equal(space!.reviewRequired, false);
+      // Saved soon after typing stops, so the partner's dashboard shows an owner's edit within a minute.
+      assert.equal(space!.quietSeconds, 20);
       const grants = await tx.select().from(spaceGrants);
-      assert.deepEqual(grants.map((g) => [g.spaceId, g.principalId, g.role]), [[a.space.id, agent!.id, 'editor']]);
+      assert.deepEqual(grants.map((g) => [g.spaceId, g.principalId, g.role]), [a.space.id, a.website_space.id].map((id) => [id, agent!.id, 'editor']));
     });
   });
 
@@ -63,6 +65,21 @@ describe('opening and reading a partner account', () => {
       'Typed topics': null, Website: null, Files: null,
       Treatments: files, 'Care guides': files, Promotions: files, Policies: files,
     });
+  });
+
+  test('the changes feed names the folder a page is in, and a person only when one did it', async () => {
+    const a = await opened();
+    const changes = async (cursor: string | null) =>
+      (await callToolFull(app, a.key!.secret, 'kinote_changes', { cursor })).structured as { changes: Array<Record<string, unknown>>; next_cursor: string };
+    const start = await changes(null);
+    const treatments = start.changes.find((c) => c.page_id === a.folders.treatments);
+    assert.deepEqual([start.changes.length, treatments!.folder, treatments!.by], [7, a.folders.files, 'other']);
+    const made = (await callToolFull(app, a.key!.secret, 'kinote_create', { title: 'Peel', under: a.folders.treatments, markdown: 'A light peel.' })).structured!;
+    await callToolFull(app, a.key!.secret, 'kinote_create', { title: 'Peel aftercare', under: made.page_id, markdown: 'Stay out of the sun.' });
+    const now = await changes(start.next_cursor);
+    assert.ok(now.changes.length >= 2);
+    // The nearest folder, not Files above it; also for a page two levels down.
+    assert.deepEqual([...new Set(now.changes.map((c) => `${c.folder} ${c.by}`))], [`${a.folders.treatments} this_agent`]);
   });
 
   test('a repeat returns the same account with no secret, whatever else it says', async () => {

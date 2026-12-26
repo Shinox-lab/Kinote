@@ -10,6 +10,7 @@ import {
   spaces,
   versions,
   versionContributors,
+  auditEvents,
   pagePendingContributors,
   blockActivity,
   chunks,
@@ -61,8 +62,11 @@ import {
   pageFieldEntries,
   versionDrawings,
   withDrawingText,
+  capturesAlwaysReviewed,
   withoutDrawingText,
   publishStoredVersion,
+  assertNotFixedFolder,
+  isFixedFolder,
 } from '@kinote/core';
 import {
   signCollabToken,
@@ -149,7 +153,7 @@ export async function encodePageYDoc(title: string, markdown: string): Promise<B
   return Buffer.from(Y.encodeStateAsUpdate(ydoc));
 }
 
-export async function createPage(actor: Actor, input: unknown, existingTx?: DbTransaction): Promise<PageSummary> {
+export async function createPage(actor: Actor, input: unknown, existingTx?: DbTransaction, clientRef: string | null = null): Promise<PageSummary> {
   const parsed = CreatePageRequestSchema.parse(input);
 
   return withTenantTx(actor.tenantId, async (tx) => {
@@ -172,6 +176,7 @@ export async function createPage(actor: Actor, input: unknown, existingTx?: DbTr
         placement: 'pinned',
         createdByType: actor.principalType,
         createdBy: actor.principalId,
+        clientRef,
       })
       .returning();
 
@@ -356,6 +361,7 @@ export async function getPageDetails(
         changedAt: a.changedAt.toISOString(),
       })),
       ...(await pageCollectionInfo(tx, actor.tenantId, doc)),
+      fixed: await isFixedFolder(tx, actor.tenantId, doc.id),
     };
   });
 }
@@ -1252,6 +1258,7 @@ export async function renamePage(
     if (!doc || doc.kind !== 'page') throw new AppError('page_not_found');
     await requireDocumentRole(tx, actor, doc, 'editor', { notFound: 'page_not_found' });
     if (doc.archivedAt) throw new AppError('page_archived');
+    if (hasTitle) await assertNotFixedFolder(tx, actor, pageId);
   });
 
   if (hasTitle) {
@@ -1341,6 +1348,7 @@ export async function movePage(
     if (doc.archivedAt) {
       throw new AppError('page_archived', 'Page is archived.');
     }
+    await assertNotFixedFolder(tx, actor, pageId);
     const { space: targetSpace, effectiveRole: targetRole } = await requireSpaceRole(
       tx,
       actor,
@@ -1464,12 +1472,13 @@ export async function archivePage(actor: Actor, pageId: string): Promise<Documen
 
 /**
  * Archives a locked page as `actor` without a role check (the caller
- * decided who may): 409 `has_children` while a live child exists; its live
+ * decided who may): 409 `folder_fixed` for a partner account's folder, 409 `has_children` while a live child exists; its live
  * versions are withdrawn and its open suggestions go stale. Shared by archivePage, capture undo and an
  * accepted delete request.
  */
 export async function archivePageTx(tx: DbTransaction, actor: Actor, doc: DocumentRow): Promise<DocumentRow> {
   const pageId = doc.id;
+  await assertNotFixedFolder(tx, actor, pageId);
   const [liveChild] = await tx
     .select({ id: documents.id })
     .from(documents)
@@ -1479,6 +1488,9 @@ export async function archivePageTx(tx: DbTransaction, actor: Actor, doc: Docume
     throw new AppError('has_children', 'Cannot archive a page while active child documents exist.');
   }
 
+  const [latest] = doc.latestVersionId
+    ? await tx.select({ status: versions.status }).from(versions).where(and(eq(versions.tenantId, actor.tenantId), eq(versions.id, doc.latestVersionId)))
+    : [];
   await withdrawLiveVersions(tx, actor.tenantId, pageId);
   await tx
     .update(suggestions)
@@ -1498,8 +1510,8 @@ export async function archivePageTx(tx: DbTransaction, actor: Actor, doc: Docume
     actorId: actor.principalId,
     subjectType: 'page',
     subjectId: pageId,
-    // What Stop and undo needs to bring it back as it was.
-    payload: { wasSearchable: doc.indexedVersionId !== null },
+    // What bringing it back as it was needs: `latestApproved` is false when its last text was held, refused or withdrawn.
+    payload: { wasSearchable: doc.indexedVersionId !== null, latestApproved: latest?.status === 'indexed' || latest?.status === 'indexing' },
   });
 
   return updated!;
@@ -1576,6 +1588,49 @@ export async function restorePage(actor: Actor, pageId: string): Promise<Documen
 
     return toDocumentSummary(updated);
   });
+}
+
+/**
+ * `restorePage`, and back into search when the page left it only because it was deleted: its last text was approved
+ * (or needed no approval) then, and a change by this actor needs none now. Otherwise it stays `withdrawn` until a
+ * person puts it back in.
+ */
+export async function restorePageToSearch(actor: Actor, pageId: string): Promise<DocumentSummary> {
+  assertValidUuid(pageId, 'page_not_found');
+  const { tenantId } = actor;
+  const approved = await withTenantTx(tenantId, async (tx) => {
+    const [doc] = await tx.select({ archivedAt: documents.archivedAt }).from(documents).where(and(eq(documents.tenantId, tenantId), eq(documents.id, pageId)));
+    if (!doc?.archivedAt) return false;
+    const [last] = await tx
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(and(eq(auditEvents.tenantId, tenantId), eq(auditEvents.type, 'page.archived'), eq(auditEvents.subjectId, pageId)))
+      .orderBy(desc(auditEvents.createdAt))
+      .limit(1);
+    return (last?.payload as { latestApproved?: boolean } | undefined)?.latestApproved === true;
+  });
+  const restored = await restorePage(actor, pageId);
+  if (!approved) return restored;
+
+  const reviewed = await withTenantTx(tenantId, async (tx) => {
+    const [space] = await tx.select({ required: spaces.reviewRequired }).from(spaces).where(and(eq(spaces.tenantId, tenantId), eq(spaces.id, restored.spaceId)));
+    // Text an "always review" agent left on the page after its last version counts too.
+    const pending = await tx
+      .select({ type: pagePendingContributors.principalType, id: pagePendingContributors.principalId })
+      .from(pagePendingContributors)
+      .where(and(eq(pagePendingContributors.tenantId, tenantId), eq(pagePendingContributors.pageId, pageId)));
+    let held = space?.required !== false;
+    for (const p of [{ type: actor.principalType as 'user' | 'agent', id: actor.principalId }, ...pending]) held ||= await capturesAlwaysReviewed(tx, { tenantId, ...p });
+    return held;
+  });
+  if (reviewed) return restored;
+  try {
+    await takePageSnapshot({ tenantId, pageId, reason: 'restore', actorType: actor.principalType as 'user' | 'agent', actorId: actor.principalId, manual: true });
+  } catch (err) {
+    // Restored all the same: it was emptied, or someone saved it or deleted it again first.
+    if (!(err instanceof AppError)) throw err;
+  }
+  return restored;
 }
 
 /**

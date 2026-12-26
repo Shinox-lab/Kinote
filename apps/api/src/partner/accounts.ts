@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { and, asc, count, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import {
   agentTokens,
   getDb,
@@ -20,6 +20,7 @@ import { createAgent, issueAgentToken, revokeAgentToken } from '../routes/agents
 import { createSpace, insertTenantWithInbox, upsertSpaceGrant } from '../routes/foundations.js';
 import { slugFrom } from '../routes/internal.js';
 import { createPage } from '../routes/pages.js';
+import { endAccountSessions } from './people.js';
 import { currentTemplate, FOLDERS, suggestedTopics } from './templates.js';
 
 export type Partner = PartnerAuth;
@@ -27,11 +28,13 @@ export interface AccountOptions {
   /** The public address of this Kinote; `mcp_url` is made from it. */
   publicUrl: string | undefined;
 }
-type AccountRow = typeof partnerAccounts.$inferSelect;
+export type AccountRow = typeof partnerAccounts.$inferSelect;
 
 const DAY_MS = 86_400_000;
 /** Keys of one account that work at the same time, at most. */
 const MAX_LIVE_KEYS = 5;
+/** How long after someone stops typing a client's page is saved: short, so the partner's own screens soon show it. */
+const SAVED_AFTER_SECONDS = 20;
 /** Read and edit, never capture; the longest life a key can have. */
 const KEY = { name: 'Booking bot', scopes: ['read', 'edit'], expires_in_days: 365 };
 
@@ -44,7 +47,7 @@ function mcpUrl(o: AccountOptions): string {
 const freshSlug = (name: string) => `${slugFrom(name).slice(0, 35).replace(/-+$/, '')}-${randomBytes(3).toString('hex')}`;
 
 /** What this module does inside a workspace, it does as the partner's service user, its owner. */
-const ownerOf = (p: Partner, workspaceId: string): Actor => ({
+export const ownerOf = (p: Partner, workspaceId: string): Actor => ({
   tenantId: workspaceId,
   principalType: 'user',
   principalId: p.serviceUserId,
@@ -61,7 +64,10 @@ async function viewAccount(
   return withTenantTx(
     row.workspaceId,
     async () => {
-      const [space] = await tx.select({ id: spaces.id, name: spaces.name }).from(spaces).where(eq(spaces.id, row.spaceId));
+      const named = await tx
+        .select({ id: spaces.id, name: spaces.name })
+        .from(spaces)
+        .where(inArray(spaces.id, [row.spaceId, row.websiteSpaceId]));
       const keys = await tx
         .select()
         .from(agentTokens)
@@ -73,7 +79,8 @@ async function viewAccount(
         state: row.closedAt ? 'closed' : row.suspendedAt ? 'suspended' : 'ready',
         content_kept_until: row.closedAt && new Date(row.closedAt.getTime() + KEEP_CLOSED_DAYS * DAY_MS).toISOString(),
         mcp_url: mcpUrl(o),
-        space: space!,
+        space: named.find((s) => s.id === row.spaceId)!,
+        website_space: named.find((s) => s.id === row.websiteSpaceId)!,
         folders: row.folders,
         template: {
           key: row.templateKey,
@@ -96,7 +103,7 @@ async function viewAccount(
 }
 
 /** This partner's account; another partner's, or none, is the same `not_found`. */
-async function findAccount(tx: DbTransaction, p: Partner, externalId: string, lock = false): Promise<AccountRow> {
+export async function findAccount(tx: DbTransaction, p: Partner, externalId: string, lock = false): Promise<AccountRow> {
   const parsed = PartnerExternalIdSchema.safeParse(externalId);
   if (!parsed.success) throw new AppError('not_found');
   const query = tx
@@ -143,12 +150,18 @@ export async function openAccount(p: Partner, input: unknown, o: AccountOptions)
     if (body.name === inboxSpace.name) {
       await tx.update(spaces).set({ name: `${inboxSpace.name} (private)` }).where(eq(spaces.id, inboxSpace.id));
     }
-    const space = await createSpace(actor, { name: body.name, slug: 'knowledge', review_required: false }, tx);
+    const space = await createSpace(actor, { name: body.name, slug: 'knowledge', review_required: false, quiet_seconds: SAVED_AFTER_SECONDS }, tx);
+    // The website's pages: the client's people may read them, only the key may change them.
+    const website = await createSpace(
+      actor,
+      { name: body.name.toLowerCase() === 'website' ? 'Website pages' : 'Website', slug: 'website', review_required: false, quiet_seconds: SAVED_AFTER_SECONDS },
+      tx
+    );
     const agent = await createAgent(actor, { name: KEY.name }, tx);
-    await upsertSpaceGrant(actor, space.id, { principal_type: 'agent', principal_id: agent.id, role: 'editor' }, tx);
+    for (const s of [space, website]) await upsertSpaceGrant(actor, s.id, { principal_type: 'agent', principal_id: agent.id, role: 'editor' }, tx);
     const folders = {} as PartnerFolders;
     for (const f of FOLDERS) {
-      const page = await createPage(actor, { space_id: space.id, parent_id: f.under && folders[f.under], title: f.title, slug: f.slug }, tx);
+      const page = await createPage(actor, { space_id: f.key === 'website' ? website.id : space.id, parent_id: f.under && folders[f.under], title: f.title, slug: f.slug }, tx);
       folders[f.key] = page.id;
     }
     const issued = await issueAgentToken(actor, agent.id, KEY, tx);
@@ -159,6 +172,7 @@ export async function openAccount(p: Partner, input: unknown, o: AccountOptions)
         externalId: body.external_id,
         workspaceId: tenant.id,
         spaceId: space.id,
+        websiteSpaceId: website.id,
         agentId: agent.id,
         folders,
         templateKey: template.key,
@@ -174,7 +188,7 @@ export async function readAccount(p: Partner, externalId: string, o: AccountOpti
 }
 
 /** Changes to one account run one at a time: `fn` holds its row. */
-function changeAccount<T>(p: Partner, externalId: string, fn: (tx: DbTransaction, row: AccountRow) => Promise<T>): Promise<T> {
+export function changeAccount<T>(p: Partner, externalId: string, fn: (tx: DbTransaction, row: AccountRow) => Promise<T>): Promise<T> {
   return getDb().transaction(async (tx) => fn(tx, await findAccount(tx, p, externalId, true)));
 }
 
@@ -217,7 +231,7 @@ export async function revokeKey(p: Partner, externalId: string, keyId: string, o
   });
 }
 
-/** Marks the account suspended, or takes the mark off. Every bot call is refused while it is on; nothing else changes. */
+/** Marks the account suspended, or takes the mark off. Every bot call and sign-in link is refused while it is on, and the people signed in are signed out. */
 async function setSuspended(p: Partner, externalId: string, on: boolean, o: AccountOptions): Promise<PartnerAccount> {
   return changeAccount(p, externalId, async (tx, row) => {
     if (row.closedAt) throw new AppError('account_closed');
@@ -227,6 +241,7 @@ async function setSuspended(p: Partner, externalId: string, on: boolean, o: Acco
       .set({ suspendedAt: on ? new Date() : null })
       .where(eq(partnerAccounts.id, row.id))
       .returning();
+    if (on) await endAccountSessions(tx, row);
     return viewAccount(tx, changed!, o, null);
   });
 }
@@ -234,7 +249,7 @@ export const suspendAccount = (p: Partner, externalId: string, o: AccountOptions
 export const resumeAccount = (p: Partner, externalId: string, o: AccountOptions) => setSuspended(p, externalId, false, o);
 
 /**
- * Closes the account: its keys stop at once and the workspace is hidden, as deleting one does. The content stays
+ * Closes the account: its keys and its people's sessions stop at once and the workspace is hidden, as deleting one does. The content stays
  * for KEEP_CLOSED_DAYS (`restoreAccount` brings it back), then the worker erases it. Closing again changes nothing.
  */
 export async function closeAccount(p: Partner, externalId: string, o: AccountOptions): Promise<PartnerAccount> {
@@ -264,6 +279,7 @@ export async function closeAccount(p: Partner, externalId: string, o: AccountOpt
       },
       tx
     );
+    await endAccountSessions(tx, row);
     const [closed] = await tx.update(partnerAccounts).set({ closedAt: now }).where(eq(partnerAccounts.id, row.id)).returning();
     return viewAccount(tx, closed!, o, null);
   });

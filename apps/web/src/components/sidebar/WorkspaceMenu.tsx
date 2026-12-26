@@ -8,8 +8,31 @@ import { Button, ErrorNote } from '../ui.js';
 import { ChevronsUpDownIcon } from '../icons.js';
 import { ROW } from './NavRow.js';
 
-/** The workspace's name at the top of the sidebar; opens a list to switch to another workspace. */
+/** The workspace's initial in a square, and its name. */
+function WorkspaceName({ name }: { name: string }) {
+  return (
+    <>
+      <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded bg-fg text-xs font-bold text-page">
+        {name.slice(0, 1).toUpperCase()}
+      </span>
+      <span className="truncate">{name}</span>
+    </>
+  );
+}
+
+/** The top of the sidebar: the workspace's name, and the way to others. Someone a partner let in has just the one. */
 export function WorkspaceMenu() {
+  const { tenant, partnerSignIn } = useWorkspace();
+  if (!partnerSignIn) return <WorkspaceSwitcher />;
+  return (
+    <p className="flex min-w-0 items-center gap-2 px-2 py-1.5 text-sm font-medium text-fg">
+      <WorkspaceName name={tenant.name} />
+    </p>
+  );
+}
+
+/** The workspace's name; opens a list to switch to another workspace, make one or leave. */
+function WorkspaceSwitcher() {
   const { tenant } = useWorkspace();
   const { data: me } = useQuery({ queryKey: ME_KEY, queryFn: () => api.me(), staleTime: 30_000 });
   const router = useRouter();
@@ -62,13 +85,7 @@ export function WorkspaceMenu() {
         aria-controls={listId}
         onClick={() => setOpen((v) => !v)}
       >
-        <span
-          aria-hidden="true"
-          className="flex size-5 shrink-0 items-center justify-center rounded bg-fg text-xs font-bold text-page"
-        >
-          {tenant.name.slice(0, 1).toUpperCase()}
-        </span>
-        <span className="truncate">{tenant.name}</span>
+        <WorkspaceName name={tenant.name} />
         <span className="ml-auto text-muted">
           <ChevronsUpDownIcon />
         </span>

@@ -1,0 +1,34 @@
+# Owner access and the Website space
+
+A partner's dashboard lets its client's people into that client's workspace, without a Kinote account or password. How to
+use it is in `docs/partner-api.md`; this note is about why it works that way.
+
+## Decisions
+
+- **A login made for this client, never one matched by email.** A partner states who a person is and Kinote cannot check
+  it. Matching an address would let a partner open an existing person's account and every workspace in it. So each person
+  is a user of their own, known by the partner's `person_ref` within one account.
+- **The secret is after the `#`.** Browsers do not send that part, so it is in no server or proxy log, nor in a `Referer`.
+  The page takes it out of the address bar, then exchanges it. Only its hash is stored.
+- **60 seconds, one use; the session 12 hours, not renewed by use.** The partner's own sign-in decides who may come back,
+  so nobody stays in for weeks after the partner stopped them there and forgot to say so.
+- **A list of what they may call, not of what they may not.** A route added later is closed to them until someone decides
+  otherwise. A test compares the list with every registered route. The screens hide the same things, but the server is
+  what refuses.
+- **The link's exchange locks the account row first,** as every partner call does. A suspend or a removal at the same
+  moment waits for it, and then ends the session it made.
+- **Website is a space, not a lock.** Roles already say who reads and who writes, and search, export and the editor already
+  respect them. A lock on pages would have been a second rule to check in each of those places.
+- **The folder pages are fixed for people, not for the key.** Programs find them by id, so a renamed or deleted one breaks
+  the partner's sync. In the live editor a person's new title is put back when the page is stored.
+- **No Capture and no Inbox for them.** Capture files text where it thinks best, or in the Inbox, which the partner's key
+  cannot read. What they wrote would then be missing from the partner's copy.
+
+## Accounts opened before
+
+Migration 0066 gives each one its Website space and moves the `website` page and all under it, keeping every id. The
+key can now read one more space, so a cursor of `kinote_changes` made before answers `cursor_expired` once.
+
+## Not included
+
+Releasing a client from its partner, with an email and a password of their own.

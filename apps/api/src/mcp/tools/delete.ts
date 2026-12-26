@@ -4,9 +4,11 @@ import { documents, spaces, suggestions, withTenantTx, type DbTransaction, type 
 import { AppError } from '@kinote/contracts';
 import { capturesAlwaysReviewed, requireDocumentRole, type Actor } from '@kinote/core';
 import { archivePageTx, lockPage } from '../../routes/pages.js';
+import { pageFingerprint, settlePage, type SettledPage } from '../../pages/settle.js';
 import { shortId } from '../format.js';
 import { resolvePageRef, ToolError } from '../refs.js';
 import { OUTPUT, reviewMarker, reviewRef } from '../results.js';
+import { ATTEMPTS, BUSY, versionConflict } from './replacePage.js';
 import { defineTool, type ToolContext, type ToolOutput } from '../tool.js';
 
 export const NO_DELETE_ACCESS = 'no edit access: a person can delete it';
@@ -29,6 +31,15 @@ async function livePage(tx: DbTransaction, actor: Actor, ref: string): Promise<D
   }
 }
 
+async function requireEditor(tx: DbTransaction, actor: Actor, doc: DocumentRow): Promise<void> {
+  try {
+    await requireDocumentRole(tx, actor, doc, 'editor');
+  } catch (err) {
+    if (err instanceof AppError) throw new ToolError(NO_DELETE_ACCESS);
+    throw err;
+  }
+}
+
 /**
  * Archives a page, or asks a person to: an agent that always reviews, or a space that requires review, makes a
  * delete request (an `archive` suggestion) instead. Archiving is reversible; nothing is removed for good.
@@ -40,23 +51,47 @@ export const deleteTool = defineTool({
   limit: 'edit',
   writes: true,
   description:
-    'Delete (archive) a page, saying why. Where changes need review it becomes a request a person decides. A person can restore a deleted page, and so can kinote_restore. A page with sub-pages cannot be deleted: delete or move them first.',
+    'Delete (archive) a page, saying why. Where changes need review it becomes a request a person decides. A person can restore a deleted page, and so can kinote_restore. A page with sub-pages cannot be deleted: delete or move them first. With base_version, a page that changed since stays: error "version_conflict" and its current text.',
   input: {
     page_id: z.string().min(1).max(64),
     reason: z.string().trim().min(1).max(500),
+    base_version: z.number().int().min(1).optional().describe('Delete only if the page is still at this version'),
   },
   output: OUTPUT.delete,
   async run(args, ctx) {
-    const { actor, agent } = ctx;
-    return withTenantTx(actor.tenantId, async (tx) => {
+    const { actor, agent, deps } = ctx;
+    for (let attempt = 1; ; attempt++) {
+      const page = args.base_version === undefined ? null : await settled(ctx, args.page_id);
+      const out = await withTenantTx(actor.tenantId, (tx) => remove(tx, page));
+      if (out) return out;
+      // Someone changed the page after it was read: look again.
+      if (attempt === ATTEMPTS) throw new ToolError(BUSY);
+    }
+
+    /** The page as saved now, whatever was typed included; a page the agent may not delete is refused before that. */
+    async function settled(context: ToolContext, ref: string): Promise<SettledPage> {
+      if (!deps.collab) throw new AppError('internal_error');
+      const id = await withTenantTx(actor.tenantId, async (tx) => {
+        const doc = await livePage(tx, actor, ref);
+        if (doc.kind === 'file') throw new ToolError(FILE_REFUSED);
+        await requireEditor(tx, actor, doc);
+        return doc.id;
+      });
+      context.touch([id]);
+      const page = await settlePage(deps.collab, actor.tenantId, id);
+      if ((page.latest?.number ?? null) !== args.base_version) throw await versionConflict(page, args.base_version ?? null, 'Nothing was deleted. Look at what changed, then send again');
+      return page;
+    }
+
+    /** Null when the page is no longer what `page` says. */
+    async function remove(tx: DbTransaction, page: SettledPage | null): Promise<ToolOutput | null> {
       const doc = await livePage(tx, actor, args.page_id);
       if (doc.kind === 'file') throw new ToolError(FILE_REFUSED);
       ctx.touch([doc.id]);
-      try {
-        await requireDocumentRole(tx, actor, doc, 'editor');
-      } catch (err) {
-        if (err instanceof AppError) throw new ToolError(NO_DELETE_ACCESS);
-        throw err;
+      await requireEditor(tx, actor, doc);
+      if (page) {
+        await lockPage(tx, actor.tenantId, doc.id);
+        if ((await pageFingerprint(tx, actor.tenantId, doc.id)) !== page.fingerprint) return null;
       }
       const [{ n }] = (await tx
         .select({ n: count() })
@@ -99,6 +134,6 @@ export const deleteTool = defineTool({
         text: `Deleted "${doc.title}". A person can restore it from the page.`,
         structured: { page_id: doc.id, result: 'deleted', ...reviewRef(ctx, null) },
       };
-    });
+    }
   },
 });

@@ -162,7 +162,7 @@ import {
   movePage,
   renamePage,
   archivePage,
-  restorePage,
+  restorePageToSearch,
   withdrawPage,
   listPageVersions,
   getVersionDetail,
@@ -240,6 +240,7 @@ import type { EmailBrand } from '@kinote/shared';
 import { authRoutes, type AuthRateLimit, type SignUpModeSetting } from './routes/auth.js';
 import { PgRateLimitStore } from './rateLimitStore.js';
 import type { Mailer } from '@kinote/shared';
+import { listSignedInRoutes, refusePartnerPeople } from './auth/partnerPeople.js';
 import { aiActionsLeftOrUnknown, assertNotSuspended, chargeAi, refuseWhenSuspended, requestLimit, requireCredits, uploadSlots } from './usageLimits.js';
 import { demoSeedRunning, demoSeedStatus, startDemoSeed } from './routes/demoSeed.js';
 import {
@@ -426,6 +427,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     routerOptions: { maxParamLength: 4096 },
   });
   registerErrorHandler(app);
+  listSignedInRoutes(app);
   warnOnTrustProxyMismatch(app, opts.trustProxy);
   // Every api response is data, never a page: nothing in it may run, be framed
   // or be sniffed into another type. File and media routes replace the CSP
@@ -515,6 +517,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     if (mode === 'tenant') req.actor = await resolveActor(req);
   });
   // A workspace suspended for billing is read-only (after the auth hook: it needs the actor).
+  app.addHook('onRequest', refusePartnerPeople);
   app.addHook('onRequest', refuseWhenSuspended());
 
   // Rate limiting is opt-in per route (sign-up, sign-in). The plugin's onRoute
@@ -953,7 +956,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
 
   app.post('/api/v1/pages/:id/restore', async (req, reply) => {
     const actor = actorOf(req);
-    const res = await restorePage(actor, (req.params as any).id);
+    const res = await restorePageToSearch(actor, (req.params as any).id);
     invalidateTreeCache(actor.tenantId, res.spaceId);
     return reply.send(parseReply(DocumentSummarySchema, res));
   });
@@ -1400,7 +1403,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
 
   registerPartnerRoutes(app, {
     publicUrl: opts.publicUrl,
-    ...(opts.collab ? { revokeTenant: (tenantId: string) => opts.collab!.revoke({ tenantId }) } : {}),
+    ...(opts.collab ? { revoke: (target: { tenantId: string; userId?: string }) => opts.collab!.revoke(target) } : {}),
   });
 
   registerInternalRoutes(app, opts.controlPlaneTokens ?? [], {

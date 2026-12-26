@@ -19,6 +19,7 @@ export function serverInstructions(spaceNames: readonly string[], scopes: readon
     ...(scopes.includes('edit')
       ? [
           'Use kinote_edit for precise fixes: read the section first and quote the exact words to change. Check kinote_related so a fact written on several pages is fixed everywhere.',
+          'To rewrite a whole page, read it with level "markdown" and call kinote_replace_page with that version as base_version. A version_conflict means someone changed it: merge their text, then send again.',
           'To put a new page at an exact place, call kinote_create; to move one, kinote_move; to remove one, kinote_delete with why (it may wait for a person); kinote_restore brings a deleted page back (kinote_browse with archived lists them).',
         ]
       : []),

@@ -100,6 +100,7 @@ export const ErrorCodeSchema = z.enum([
   'account_closed',
   'limit_reached',
   'suspended',
+  'folder_fixed',
   'internal_error',
 ]);
 
@@ -130,7 +131,7 @@ export const ERROR_SENTENCES: Record<ErrorCode, string> = {
   managed_by_source: 'This file is managed by an external source and cannot be edited by hand.',
   whatsapp_not_linked: 'Connect a WhatsApp number before performing this action.',
   empty_file: 'The page body or uploaded file cannot be empty.',
-  file_too_large: 'This file exceeds your plan size limit.',
+  file_too_large: 'This file is too large.',
   unsupported_file_type: 'This file type is not supported for security reasons.',
   file_unreadable: 'This file could not be read. It may be encrypted or damaged.',
   file_read_timeout: 'Reading this file took too long. Try again later, or split it into smaller files.',
@@ -206,6 +207,7 @@ export const ERROR_SENTENCES: Record<ErrorCode, string> = {
   account_closed: 'This account is closed.',
   limit_reached: 'The limit for this has been reached.',
   suspended: 'This account is suspended.',
+  folder_fixed: 'This folder is part of how the workspace is set up. It cannot be renamed, moved or deleted.',
   internal_error: 'Something went wrong.',
 };
 
@@ -258,6 +260,7 @@ const STATUS_OVERRIDES: Partial<Record<ErrorCode, number>> = {
   account_closed: 409,
   limit_reached: 409,
   suspended: 423,
+  folder_fixed: 409,
   internal_error: 500,
 };
 

@@ -343,8 +343,8 @@ describe('page lifecycle: withdraw, archive, move', () => {
       assert.notEqual((await searchHits(ctx.ownerHeaders, pageId)).length, 0);
     });
 
-    test('an archived page restored and submitted unchanged is indexed again', async () => {
-      const { pageId, v1 } = await indexedV1InOpenSpace('archive-restore-resubmit');
+    test('an archived page that was searchable is indexed again when it is restored', async () => {
+      const { pageId, v1 } = await indexedV1InOpenSpace('archive-restore');
       for (const action of ['archive', 'restore']) {
         const res = await app.inject({
           method: 'POST',
@@ -353,12 +353,11 @@ describe('page lifecycle: withdraw, archive, move', () => {
         });
         assert.equal(res.statusCode, 200, res.body);
       }
-      assert.equal(await badge(ctx.editor.headers, pageId), 'Withdrawn');
-
-      const v2 = await snapshot(ctx.editor.headers, pageId);
-      assert.equal(v2.status, 'indexing');
+      const v2 = (await documentRow(pageId)).latestVersionId!;
+      assert.notEqual(v2, v1.id);
+      assert.equal(await versionStatus(v2), 'indexing');
       await runPendingJobsForTenant(ctx.tenant.id);
-      assert.equal(await versionStatus(v2.id), 'indexed');
+      assert.equal(await versionStatus(v2), 'indexed');
       assert.equal(await versionStatus(v1.id), 'withdrawn');
       assert.notEqual((await searchHits(ctx.ownerHeaders, pageId)).length, 0);
     });

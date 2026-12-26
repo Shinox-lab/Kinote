@@ -11,6 +11,7 @@ export {
   type SpaceRoleOptions,
   type DocumentRoleOptions,
 } from './permissions.js';
+export { assertNotFixedFolder, isFixedFolder } from './fixedFolders.js';
 export { takePageSnapshot, type TakePageSnapshotHooks } from './snapshot.js';
 export { indexVersion, type IndexVersionResult, type IndexDeps } from './indexing/indexVersion.js';
 export { enqueueReindex, indexedChildPages, reindexDocument } from './indexing/reindex.js';
@@ -135,7 +136,9 @@ export {
   type SearchOptions,
 } from './search/hybridSearch.js';
 export { capturesAlwaysReviewed, senderActor, senderAccess, type SenderAccess } from './routing/access.js';
-export { readLiveBlocks, blockText, blockMarkdown, markdownBlocks, encodeBlocksYDoc } from './routing/liveBlocks.js';
+export { docFingerprint } from './edit/docFingerprint.js';
+export { formattingLost, pageBlocksMarkdown, planPageReplace, type PagePart } from './edit/replacePage.js';
+export { blockUnits, readLiveBlocks, blockText, blockMarkdown, markdownBlocks, encodeBlocksYDoc } from './routing/liveBlocks.js';
 export {
   planCapture,
   splitCaptureText,

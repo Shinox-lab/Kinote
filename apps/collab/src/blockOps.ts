@@ -114,3 +114,35 @@ export function applyBlockOps(fragment: Y.XmlFragment, ops: BlockOp[]): void {
     }
   });
 }
+
+/** One piece of a replaced page, in order: a top-level block that stays untouched, or one to write. */
+export type PagePart = { keep: string } | { block: Record<string, unknown> };
+
+/**
+ * Makes the page's top-level blocks exactly `parts`: every block not kept is removed, with what is nested in it, and
+ * the new ones are written between the kept ones, which are never touched. A kept block that is missing, or kept
+ * blocks in another order than on the page, throw `block_not_found` before anything changes.
+ * Call it inside one Yjs transaction so it lands as one change.
+ */
+export function replacePageParts(fragment: Y.XmlFragment, parts: PagePart[]): void {
+  const group = rootGroup(fragment);
+  const ids = group ? group.toArray().map((c) => (c instanceof Y.XmlElement ? c.getAttribute('id') : undefined)) : [];
+  let from = 0;
+  for (const part of parts) {
+    if (!('keep' in part)) continue;
+    const at = ids.indexOf(part.keep, from);
+    if (at === -1) throw new AppError('block_not_found');
+    from = at + 1;
+  }
+  const kept = new Set(parts.flatMap((p) => ('keep' in p ? [p.keep] : [])));
+  const fresh = parts.flatMap((p) => ('block' in p ? [p.block] : []));
+  if (!group) {
+    blockNote.blocksToYXmlFragment(fresh as any, fragment);
+    return;
+  }
+  const ready = containers(fresh);
+  for (let i = ids.length - 1; i >= 0; i--) if (!kept.has(ids[i] as string)) group.delete(i, 1);
+  parts.forEach((part, i) => {
+    if ('block' in part) group.insert(i, [ready.shift()!]);
+  });
+}

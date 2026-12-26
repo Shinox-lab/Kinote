@@ -390,6 +390,7 @@ describe('restore a version', () => {
         return real.replaceBlocks(a);
       },
       applyBlockOps: (a) => real.applyBlockOps(a),
+      replacePage: (a) => real.replacePage(a),
       setTitle: (a) => real.setTitle(a),
       setFields: (a) => real.setFields(a),
       revoke: (t) => real.revoke(t),

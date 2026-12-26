@@ -246,6 +246,8 @@ export const MeResponseSchema = z.object({
       role: TenantRoleSchema,
     })
   ),
+  /** Let in by a partner's sign-in link: one workspace, no password, and no plan, members or keys to see. */
+  partnerSignIn: z.boolean(),
 });
 export type MeResponse = z.infer<typeof MeResponseSchema>;
 
@@ -599,6 +601,8 @@ export const PageDetailsSchema = z.object({
   /** The page's own collection, when it is one, and the collection it is a row of. */
   collection: CollectionSchema.nullable(),
   rowOf: CollectionSchema.nullable(),
+  /** One of a partner account's folders: people cannot rename, move or delete it. */
+  fixed: z.boolean(),
 });
 export type PageDetails = z.infer<typeof PageDetailsSchema>;
 
@@ -1060,6 +1064,9 @@ export const CollabSetTitleRequestSchema = z.object({
 });
 export type CollabSetTitleRequest = z.infer<typeof CollabSetTitleRequestSchema>;
 
+/** The most top-level blocks a replaced page may have. */
+export const MAX_PAGE_PARTS = 10_000;
+
 const BlocksSchema = z.array(z.record(z.unknown())).min(1).max(1_000);
 
 /**
@@ -1135,6 +1142,23 @@ export const CollabApplyBlockOpsRequestSchema = z
     }
   });
 export type CollabApplyBlockOpsRequest = z.infer<typeof CollabApplyBlockOpsRequestSchema>;
+
+/**
+ * Body of POST /internal/replace-page: an agent's new title and text for a live page, as the blocks to keep and the
+ * blocks to write, in order. `expected` is `docFingerprint` of the page the plan was made from: any change since is
+ * 409 `block_changed`, and nothing is applied.
+ */
+export const CollabReplacePageRequestSchema = z.object({
+  documentName: z.string().min(1).max(200),
+  title: z.string().trim().min(1).max(200),
+  actor: z.object({ type: z.literal('agent'), id: z.string().uuid() }),
+  expected: z.string().length(64),
+  parts: z
+    .array(z.union([z.object({ keep: z.string().min(1).max(100) }).strict(), z.object({ block: z.record(z.unknown()) }).strict()]))
+    .min(1)
+    .max(MAX_PAGE_PARTS),
+});
+export type CollabReplacePageRequest = z.infer<typeof CollabReplacePageRequestSchema>;
 
 // ---------------------------------------------------------------------------
 // Files (Slice 2)

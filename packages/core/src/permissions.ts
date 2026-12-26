@@ -16,6 +16,8 @@ export interface Actor {
    * An agent never reaches more than its owner can.
    */
   owner?: { userId: string; tenantRole: 'owner' | 'admin' | 'member' | 'viewer' };
+  /** A person a partner let into its client's workspace. They have no Inbox: the partner's key could not read it. */
+  partnerPerson?: true;
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -122,7 +124,7 @@ async function resolveSpaceAccess(
   // Tenant owners and admins act as space admins everywhere
   if (tenantAdmin) {
     effectiveRole = 'admin';
-  } else if (space.kind === 'inbox') {
+  } else if (space.kind === 'inbox' && !actor.partnerPerson) {
     // Every tenant member and agent may use the Inbox. Item-level visibility
     // (creator or tenant admin only) is applied by `requireDocumentRole` and
     // in search via `chunks.inbox_owner`.
@@ -324,7 +326,7 @@ async function readableSpaceIdsOf(
     .where(eq(spaceGrants.tenantId, actor.tenantId));
 
   const readable = new Set<string>();
-  if (inboxSpace) readable.add(inboxSpace.id);
+  if (inboxSpace && !actor.partnerPerson) readable.add(inboxSpace.id);
 
   for (const grant of allGrants) {
     const matchesDirect =

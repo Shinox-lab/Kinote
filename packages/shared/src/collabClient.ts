@@ -1,4 +1,4 @@
-import { AppError, type CollabApplyBlockOpsRequest, type DrawingElement } from '@kinote/contracts';
+import { AppError, type CollabApplyBlockOpsRequest, type CollabReplacePageRequest, type DrawingElement } from '@kinote/contracts';
 import { documentName } from './collabToken.js';
 
 /**
@@ -45,6 +45,20 @@ export interface CollabClient {
     ops: CollabApplyBlockOpsRequest['ops'];
   }): Promise<void>;
   /**
+   * An agent's new title and text for a live page, in one attributed change: the blocks to keep and to write, in
+   * order. A page that is not exactly `expected` (`docFingerprint`) any more is `block_changed` and nothing changes.
+   *
+   * Never call it while holding `lockDocument` on that page, for the same reason as `replaceBlocks`.
+   */
+  replacePage(a: {
+    tenantId: string;
+    pageId: string;
+    agentId: string;
+    title: string;
+    expected: string;
+    parts: CollabReplacePageRequest['parts'];
+  }): Promise<void>;
+  /**
    * Renames a live page (its title only; the blocks are untouched),
    * attributed to `actor` as a human change: the title is part of the
    * indexed text, so a rename is a content change.
@@ -82,6 +96,11 @@ export interface CollabClient {
 
 /** How long one internal call may take before it is abandoned. */
 export const COLLAB_CALL_TIMEOUT_MS = 5_000;
+/** The same for a whole page: a million characters take a few seconds, more on a busy server. */
+export const COLLAB_PAGE_TIMEOUT_MS = 30_000;
+
+const connectionClosed = (err: unknown): boolean =>
+  ['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET'].includes(String(((err as { cause?: { code?: unknown } } | null)?.cause ?? {}).code));
 
 /**
  * Calls the collab internal endpoints over HTTP with the shared secret in
@@ -102,7 +121,7 @@ export class HttpCollabClient implements CollabClient {
   }
 
   async flush(name: string): Promise<void> {
-    await this.#post('/internal/flush', { documentName: name });
+    await this.#post('/internal/flush', { documentName: name }, { repeatable: true });
   }
 
   async replaceBlocks(a: Parameters<CollabClient['replaceBlocks']>[0]): Promise<void> {
@@ -135,6 +154,16 @@ export class HttpCollabClient implements CollabClient {
     });
   }
 
+  async replacePage(a: Parameters<CollabClient['replacePage']>[0]): Promise<void> {
+    await this.#post('/internal/replace-page', {
+      documentName: documentName(a.tenantId, a.pageId),
+      actor: { type: 'agent', id: a.agentId },
+      title: a.title,
+      expected: a.expected,
+      parts: a.parts,
+    }, { repeatable: true, timeoutMs: COLLAB_PAGE_TIMEOUT_MS });
+  }
+
   async setTitle(a: Parameters<CollabClient['setTitle']>[0]): Promise<void> {
     await this.#post('/internal/set-title', {
       documentName: documentName(a.tenantId, a.pageId),
@@ -150,16 +179,25 @@ export class HttpCollabClient implements CollabClient {
     });
   }
 
-  async #post(path: string, body: unknown): Promise<void> {
+  /**
+   * `repeatable`: applying it twice does no harm, so it is sent once more when the connection turns out to be closed
+   * (an idle one is closed after 5 seconds, which a busy API may only notice when it uses it).
+   */
+  async #post(path: string, body: unknown, opts: { timeoutMs?: number; repeatable?: boolean } = {}): Promise<void> {
     let res: Response;
-    try {
-      res = await fetch(`${this.#baseUrl}${path}`, {
+    const send = () =>
+      fetch(`${this.#baseUrl}${path}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-internal-secret': this.#secret },
         body: JSON.stringify(body),
         // A redirect is not the collab server answering: never follow one.
         redirect: 'manual',
-        signal: AbortSignal.timeout(COLLAB_CALL_TIMEOUT_MS),
+        signal: AbortSignal.timeout(opts.timeoutMs ?? COLLAB_CALL_TIMEOUT_MS),
+      });
+    try {
+      res = await send().catch((err) => {
+        if (opts.repeatable && connectionClosed(err)) return send();
+        throw err;
       });
     } catch (err) {
       console.error(

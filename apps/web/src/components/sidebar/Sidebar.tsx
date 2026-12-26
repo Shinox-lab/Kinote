@@ -13,9 +13,7 @@ import { WorkspaceMenu } from './WorkspaceMenu.js';
  * column that can be hidden.
  */
 export function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
-  const { tenant } = useWorkspace();
-  const { data: waiting } = useReviews();
-  const { data: requests } = useReviewRequests();
+  const { tenant, partnerSignIn } = useWorkspace();
   const { data: notes } = useNotifications();
 
   return (
@@ -50,16 +48,18 @@ export function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
               <RowContent icon={<HomeIcon />} label="Home" />
             </Link>
           </li>
-          <li>
-            <Link
-              to="/w/$tenantSlug/capture"
-              params={{ tenantSlug: tenant.slug }}
-              className={ROW}
-              activeProps={{ className: ROW_ACTIVE, 'aria-current': 'page' }}
-            >
-              <RowContent icon={<CaptureIcon />} label="Capture" />
-            </Link>
-          </li>
+          {!partnerSignIn && (
+            <li>
+              <Link
+                to="/w/$tenantSlug/capture"
+                params={{ tenantSlug: tenant.slug }}
+                className={ROW}
+                activeProps={{ className: ROW_ACTIVE, 'aria-current': 'page' }}
+              >
+                <RowContent icon={<CaptureIcon />} label="Capture" />
+              </Link>
+            </li>
+          )}
           <li>
             <Link
               to="/w/$tenantSlug/search"
@@ -70,16 +70,7 @@ export function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
               <RowContent icon={<SearchIcon />} label="Search" />
             </Link>
           </li>
-          <li>
-            <Link
-              to="/w/$tenantSlug/reviews"
-              params={{ tenantSlug: tenant.slug }}
-              className={ROW}
-              activeProps={{ className: ROW_ACTIVE, 'aria-current': 'page' }}
-            >
-              <RowContent icon={<ReviewsIcon />} label="Reviews" count={(waiting?.length ?? 0) + (requests?.length ?? 0)} countLabel="waiting" />
-            </Link>
-          </li>
+          {!partnerSignIn && <ReviewsRow />}
           <li>
             <Link
               to="/w/$tenantSlug/notifications"
@@ -98,5 +89,24 @@ export function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
       <UploadPanel />
       <AccountRow />
     </div>
+  );
+}
+
+/** Reviews, with how many wait for the person. */
+function ReviewsRow() {
+  const { tenant } = useWorkspace();
+  const { data: waiting } = useReviews();
+  const { data: requests } = useReviewRequests();
+  return (
+    <li>
+      <Link
+        to="/w/$tenantSlug/reviews"
+        params={{ tenantSlug: tenant.slug }}
+        className={ROW}
+        activeProps={{ className: ROW_ACTIVE, 'aria-current': 'page' }}
+      >
+        <RowContent icon={<ReviewsIcon />} label="Reviews" count={(waiting?.length ?? 0) + (requests?.length ?? 0)} countLabel="waiting" />
+      </Link>
+    </li>
   );
 }

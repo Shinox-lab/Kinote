@@ -31,7 +31,7 @@ function initials(name: string | undefined): string {
 export function AccountRow() {
   const router = useRouter();
   const user = loadSession()?.user;
-  const { tenant, role } = useWorkspace();
+  const { tenant, role, partnerSignIn } = useWorkspace();
   const settingsTo = adminScreens(role)[0]?.to;
   const [theme, setTheme] = useState<ThemeChoice>(() => loadTheme());
   const width = usePageWidth();
@@ -44,8 +44,7 @@ export function AccountRow() {
     mutationFn: () => api.signOut(),
     // Signed out here even when the server could not be told: the token is dropped either way.
     onSettled: () => {
-      endSession();
-      router.history.push('/sign-in');
+      router.history.push(endSession());
     },
   });
 
@@ -159,17 +158,19 @@ export function AccountRow() {
               Settings &amp; members
             </button>
           )}
-          <button
-            type="button"
-            role="menuitem"
-            className="w-full rounded-md px-2 py-1.5 text-left text-sm text-muted hover:bg-hover"
-            onClick={() => {
-              setOpen(false);
-              router.history.push('/account');
-            }}
-          >
-            Account and security
-          </button>
+          {!partnerSignIn && (
+            <button
+              type="button"
+              role="menuitem"
+              className="w-full rounded-md px-2 py-1.5 text-left text-sm text-muted hover:bg-hover"
+              onClick={() => {
+                setOpen(false);
+                router.history.push('/account');
+              }}
+            >
+              Account and security
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"

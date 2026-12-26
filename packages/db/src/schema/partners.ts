@@ -79,6 +79,8 @@ export const partnerAccounts = pgTable(
       .unique()
       .references(() => tenants.id),
     spaceId: uuid('space_id').notNull(),
+    /** Holds the Website folder: the client's people may read it, the key may change it. */
+    websiteSpaceId: uuid('website_space_id').notNull(),
     agentId: uuid('agent_id').notNull(),
     folders: jsonb('folders').$type<PartnerFolders>().notNull(),
     templateKey: text('template_key').notNull(),
@@ -91,4 +93,45 @@ export const partnerAccounts = pgTable(
     uniqueIndex('partner_accounts_external_idx').on(t.partnerId, t.externalId),
     index('partner_accounts_closed_idx').on(t.closedAt).where(sql`${t.closedAt} IS NOT NULL`),
   ]
+);
+
+/**
+ * The people a partner lets into one client's workspace (migration 0066). Each is a user made for that client alone
+ * (no password, an address that cannot receive mail), never an account someone already has.
+ */
+export const partnerPeople = pgTable(
+  'partner_people',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => partnerAccounts.id),
+    /** The partner's own id for the person; never an email address. */
+    personRef: text('person_ref').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .unique()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSignInAt: timestamp('last_sign_in_at', { withTimezone: true }),
+    /** Set when the partner takes their access away; a new sign-in link gives it back. */
+    removedAt: timestamp('removed_at', { withTimezone: true }),
+  },
+  (t) => [uniqueIndex('partner_people_ref_unique').on(t.accountId, t.personRef)]
+);
+
+export const partnerSignInLinks = pgTable(
+  'partner_sign_in_links',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    personId: uuid('person_id')
+      .notNull()
+      .references(() => partnerPeople.id, { onDelete: 'cascade' }),
+    /** SHA-256 of the link's secret; the link itself is shown once. */
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('partner_sign_in_links_person_idx').on(t.personId)]
 );

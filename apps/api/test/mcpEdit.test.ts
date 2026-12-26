@@ -217,6 +217,15 @@ describe('kinote_edit', () => {
     expect(await k.pageText(w.tenant.id, w.george)).toBe('George is a client. Launch is in November.');
   });
 
+  test('words in a nested list item: the refusal says where they are and what changes them', async () => {
+    const w = await k.world();
+    const s = await setup(w);
+    const ops = await opsPage(w);
+    const parent = short(ops.blocks[1]!.id);
+    const res = await s.edit([{ block_id: parent, old: 'child', new: 'x' }], ops.id);
+    expect(res.text).toContain(`• ${parent} — refused: these words are in a nested item, which kinote_edit cannot change: use kinote_replace_page`);
+  });
+
   test('refusals: missing or repeated words, unknown, ambiguous and repeated blocks', async () => {
     const w = await k.world();
     const s = await setup(w);
@@ -339,6 +348,10 @@ describe('kinote_edit', () => {
     expect(serverInstructions(['Docs'], ['read', 'edit'])).toContain(
       'To put a new page at an exact place, call kinote_create; to move one, kinote_move; to remove one, kinote_delete with why (it may wait for a person); kinote_restore brings a deleted page back (kinote_browse with archived lists them).'
     );
+    expect(serverInstructions(['Docs'], ['read', 'edit'])).toContain(
+      'To rewrite a whole page, read it with level "markdown" and call kinote_replace_page with that version as base_version. A version_conflict means someone changed it: merge their text, then send again.'
+    );
+    expect(serverInstructions(['Docs'], ['read'])).not.toContain('kinote_replace_page');
     expect(serverInstructions(['Docs'], ['read'])).toContain('When your user wants to see or decide what is waiting for review, call kinote_review.');
     expect(serverInstructions(['Docs'], ['read', 'capture'])).not.toContain('kinote_edit');
   });

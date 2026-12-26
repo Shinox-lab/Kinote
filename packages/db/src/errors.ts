@@ -12,6 +12,16 @@ const UNIQUE_CONSTRAINT_CODES: Record<string, ErrorCode> = {
   users_email_unique: 'email_taken',
 };
 
+/** Whether `err` is a unique violation of this one constraint (Drizzle wraps driver errors: the causes are checked). */
+export function violatesUnique(err: unknown, constraint: string): boolean {
+  for (let current = err, depth = 0; depth < 5 && current && typeof current === 'object'; depth++) {
+    const e = current as { code?: unknown; constraint?: unknown; cause?: unknown };
+    if (e.code === UNIQUE_VIOLATION && e.constraint === constraint) return true;
+    current = e.cause;
+  }
+  return false;
+}
+
 /**
  * Maps a Postgres unique-violation (SQLSTATE 23505) to the contract error for
  * the violated constraint. Drizzle wraps driver errors, so both the error and

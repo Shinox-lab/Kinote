@@ -5,6 +5,7 @@ import { renderDrawingSvg } from './export/drawingSvg.js';
 import { runWorkerLoop } from './runner.js';
 import { LIMIT_SWEEP_INTERVAL_MS, runLimitNotices } from './limitNotices.js';
 import { PARTNER_PURGE_INTERVAL_MS, runPartnerPurge } from './partnerPurge.js';
+import { CHANGES_PRUNE_INTERVAL_MS, pruneDocumentChanges } from './changesPrune.js';
 import { scheduleSweep } from './schedule.js';
 
 const POLL_INTERVAL_MS = 1000;
@@ -65,6 +66,13 @@ async function main(): Promise<void> {
     log: sweepLog,
     failed: 'partner erase sweep failed',
   });
+  const changesSweep = scheduleSweep({
+    intervalMs: CHANGES_PRUNE_INTERVAL_MS,
+    signal: controller.signal,
+    run: pruneDocumentChanges,
+    log: sweepLog,
+    failed: 'clearing old changes failed',
+  });
 
   console.log(`[worker] started (router: ${config.ROUTER_PROVIDER} ${modelCache.current().routerModel ?? ''})`.trimEnd());
   try {
@@ -85,7 +93,7 @@ async function main(): Promise<void> {
     });
   } finally {
     controller.abort();
-    await Promise.all([limitSweep, purgeSweep]);
+    await Promise.all([limitSweep, purgeSweep, changesSweep]);
     stopModelRefresh();
     await closeDb();
   }

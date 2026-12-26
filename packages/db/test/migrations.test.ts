@@ -127,7 +127,8 @@ describe('migration chain', () => {
     // tenant_defaults (0042) is one row of control-plane settings for new workspaces; model_settings (0043) likewise for the deployment's models; 0044 adds the `setup` email-token purpose.
     // oauth_clients (0046) are MCP clients registered for browser sign-in, before anyone picks a workspace.
     // partners, partner_credentials, partner_events and partner_accounts (0061) are global: a partner's call finds its account before any workspace is known. They hold ids and dates, no content.
-    assert.deepEqual(withoutTenantId, ['email_tokens', 'model_settings', 'oauth_clients', 'partner_accounts', 'partner_credentials', 'partner_events', 'partners', 'rate_limit_counters', 'sessions', 'tenant_defaults', 'tenants', 'users']);
+    // partner_people and partner_sign_in_links (0066) likewise: a sign-in link is exchanged before any workspace is known.
+    assert.deepEqual(withoutTenantId, ['email_tokens', 'model_settings', 'oauth_clients', 'partner_accounts', 'partner_credentials', 'partner_events', 'partner_people', 'partner_sign_in_links', 'partners', 'rate_limit_counters', 'sessions', 'tenant_defaults', 'tenants', 'users']);
 
     const tenants = tables.find((t) => t.relname === 'tenants')!;
     assert.equal(tenants.relrowsecurity, true, 'tenants: row level security not enabled');

@@ -143,6 +143,7 @@ describe('undo, wrong page and needs a home', () => {
       setTitle: (a) => collab.setTitle(a),
       setFields: (a) => collab.setFields(a),
       revoke: (t) => collab.revoke(t),
+      replacePage: (a) => collab.replacePage(a),
       async applyBlockOps(a) {
         if (!raced) {
           raced = true;

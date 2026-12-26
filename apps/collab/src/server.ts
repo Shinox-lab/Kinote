@@ -1,9 +1,11 @@
 import { Server, type Extension, type Hocuspocus } from '@hocuspocus/server';
 import { guardDrawings } from './drawingGuard.js';
+import { guardTitle } from './titleGuard.js';
 import { Database } from '@hocuspocus/extension-database';
 import { and, eq, sql } from 'drizzle-orm';
 import * as Y from 'yjs';
-import { withTenantTx, pages, pageFieldValues } from '@kinote/db';
+import { isFixedFolder } from '@kinote/core';
+import { documents, withTenantTx, pages, pageFieldValues } from '@kinote/db';
 import { FIELDS_MAP, storableFields } from '@kinote/contracts';
 import { DEFAULT_COLLAB_MAX_MESSAGE_BYTES, parseDocumentName } from '@kinote/shared';
 import { authenticateCollabConnection, type CollabContext } from './auth.js';
@@ -62,6 +64,15 @@ async function mirrorFieldValues(
     .map(([fieldId, value]) => ({ tenantId, pageId, fieldId, value }));
   await tx.delete(pageFieldValues).where(and(eq(pageFieldValues.tenantId, tenantId), eq(pageFieldValues.pageId, pageId)));
   if (rows.length > 0) await tx.insert(pageFieldValues).values(rows);
+}
+
+/** The title of a partner account's folder, which people cannot change; null for every other page. */
+function titleToKeep({ tenantId, pageId }: { tenantId: string; pageId: string }): Promise<string | null> {
+  return withTenantTx(tenantId, async (tx) => {
+    if (!(await isFixedFolder(tx, tenantId, pageId))) return null;
+    const [doc] = await tx.select({ title: documents.title }).from(documents).where(and(eq(documents.tenantId, tenantId), eq(documents.id, pageId)));
+    return doc?.title ?? null;
+  });
 }
 
 /** Postgres store: the page's whole Yjs state lives in `pages.ydoc_state`. */
@@ -150,6 +161,8 @@ export function createCollabServer(
       recordPageTransactions(state, document, documentName);
       // Drawing elements keep Excalidraw's merge rule whatever order Yjs settled them in.
       guardDrawings(document);
+      const fixedTitle = await titleToKeep(requireDocumentName(documentName));
+      if (fixedTitle !== null) guardTitle(document, fixedTitle);
     },
     async afterStoreDocument(payload) {
       // Runs only when every onStoreDocument hook succeeded: the evidence

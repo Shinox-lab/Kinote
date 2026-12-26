@@ -35,6 +35,7 @@ const CASES: Record<string, (x: Ids, own: Client) => object[]> = {
     { page_id: x.page },
     { page_id: x.file, level: 'full' },
     { page_id: x.page, level: 'info' },
+    { page_id: x.page, level: 'markdown' },
     { page_id: x.page, level: 'versions' },
     { page_id: x.page, level: 'section', section_id: x.version },
   ],
@@ -42,6 +43,7 @@ const CASES: Record<string, (x: Ids, own: Client) => object[]> = {
   kinote_related: (x) => [{ page_id: x.page }, { page_id: x.file, hops: 2 }],
   kinote_ask: (x) => [{ question: 'What is the price?', space: x.space }],
   kinote_edit: (x) => [{ page_id: x.page, edits: [{ after_block_id: null, markdown: 'Hello' }] }],
+  kinote_replace_page: (x) => [{ page_id: x.page, base_version: 1, markdown: 'Hello' }, { page_id: x.file, base_version: 1, markdown: 'Hello' }],
   kinote_replace: (x, own) => [
     { page_id: x.file, base_version: 1, content_text: 'changed' },
     { page_id: own.file, base_version: 1, upload_id: x.version },
@@ -53,7 +55,7 @@ const CASES: Record<string, (x: Ids, own: Client) => object[]> = {
     { page_id: own.page, under: x.space },
   ],
   kinote_restore: (x) => [{ page_id: x.page }],
-  kinote_delete: (x) => [{ page_id: x.page, reason: 'test' }, { page_id: x.file, reason: 'test' }],
+  kinote_delete: (x) => [{ page_id: x.page, reason: 'test' }, { page_id: x.file, reason: 'test' }, { page_id: x.page, reason: 'test', base_version: 1 }],
   kinote_review_decide: (x) => [
     { type: 'version', id: x.version, decision: 'approve' },
     { type: 'version', id: x.version, decision: 'reject', note: 'no' },
@@ -62,6 +64,7 @@ const CASES: Record<string, (x: Ids, own: Client) => object[]> = {
   kinote_review: () => [],
   kinote_review_list: () => [],
   kinote_whoami: () => [],
+  kinote_changes: () => [],
 };
 
 describe("two clients with the same name: one's key and the other's content", () => {
@@ -159,6 +162,8 @@ describe("two clients with the same name: one's key and the other's content", ()
       ['kinote_related', { entity: 'bergamot' }],
       ['kinote_ask', { question: 'What is the bergamot price?' }],
       ['kinote_whoami', {}],
+      ['kinote_changes', { cursor: null }],
+      ['kinote_changes', { cursor: null, limit: 200 }],
       ['kinote_review', {}],
       ['kinote_review_list', {}],
     ] as const) {

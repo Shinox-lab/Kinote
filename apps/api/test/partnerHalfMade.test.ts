@@ -57,6 +57,6 @@ describe('an account that fails halfway', () => {
     const a = PartnerAccountSchema.parse(res.json());
     assert.equal(Object.keys(a.folders).length, 7);
     const all = await withTenantTx(a.account_id, (tx) => tx.select().from(spaces));
-    assert.deepEqual(all.map((s) => s.reviewRequired), [false, false]);
+    assert.deepEqual(all.map((s) => s.reviewRequired), [false, false, false]);
   });
 });

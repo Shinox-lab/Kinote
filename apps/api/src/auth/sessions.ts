@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { and, eq, gt, isNull, ne } from 'drizzle-orm';
-import { getDb, sessions } from '@kinote/db';
+import { getDb, sessions, type DbTransaction } from '@kinote/db';
 import { sha256Hex } from '@kinote/shared';
 import { TtlCache } from '../cache.js';
 
@@ -27,6 +27,11 @@ const sessionCache = new TtlCache<{ userId: string; expiresAt: number }>({
   maxEntries: 10_000,
 });
 
+/** After sessions were revoked outside this module: this process stops answering for them at once. */
+export function forgetSessions(): void {
+  sessionCache.clear();
+}
+
 /** Test isolation: a new database must not be served entries from the old one. */
 export function clearSessionCache(): void {
   sessionCache.clear();
@@ -36,10 +41,13 @@ export function clearSessionCache(): void {
  * Issues a new session for a user. The token (`lws_` + 32 random bytes,
  * base64url) is returned once and only its SHA-256 is stored.
  */
-export async function createSession(userId: string): Promise<{ token: string; expiresAt: Date }> {
+export async function createSession(
+  userId: string,
+  o: { tx?: DbTransaction; /** Ends after this long, however much it is used. */ hours?: number } = {}
+): Promise<{ token: string; expiresAt: Date }> {
   const token = SESSION_TOKEN_PREFIX + randomBytes(32).toString('base64url');
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-  await getDb().insert(sessions).values({ userId, tokenHash: sha256Hex(token), expiresAt });
+  const expiresAt = new Date(Date.now() + (o.hours ? o.hours * 60 * 60 * 1000 : SESSION_TTL_MS));
+  await (o.tx ?? getDb()).insert(sessions).values({ userId, tokenHash: sha256Hex(token), expiresAt, renews: !o.hours });
   return { token, expiresAt };
 }
 
@@ -57,7 +65,7 @@ export async function resolveSession(
   }
 
   const [row] = await getDb()
-    .select({ userId: sessions.userId, expiresAt: sessions.expiresAt, createdAt: sessions.createdAt })
+    .select({ userId: sessions.userId, expiresAt: sessions.expiresAt, createdAt: sessions.createdAt, renews: sessions.renews })
     .from(sessions)
     .where(
       and(
@@ -68,7 +76,7 @@ export async function resolveSession(
     );
   if (!row) return null;
   let expiresAt = row.expiresAt;
-  if (expiresAt.getTime() - now.getTime() < SESSION_RENEW_BELOW_MS) {
+  if (row.renews && expiresAt.getTime() - now.getTime() < SESSION_RENEW_BELOW_MS) {
     const renewed = new Date(Math.min(now.getTime() + SESSION_TTL_MS, row.createdAt.getTime() + SESSION_MAX_AGE_MS));
     if (renewed > expiresAt) {
       await getDb()

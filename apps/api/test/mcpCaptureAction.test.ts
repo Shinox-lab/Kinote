@@ -24,7 +24,7 @@ describe('kinote_capture_action', () => {
   const factsOf = (tenantId: string, captureId: string) =>
     withTenantTx(tenantId, (tx) => tx.select().from(captureFacts).where(eq(captureFacts.captureId, captureId)).orderBy(captureFacts.ordinal));
 
-  test('a read and capture token shows the model eleven tools within 2,100 tokens', async () => {
+  test('a read and capture token shows the model twelve tools within 2,200 tokens', async () => {
     const w = await k.world();
     const a = await agentWith(w);
     const res = await mcpRequest(k.app, a.token, 'tools/list');
@@ -40,6 +40,7 @@ describe('kinote_capture_action', () => {
       'kinote_ask',
       'kinote_review',
       'kinote_whoami',
+      'kinote_changes',
       'kinote_capture',
       'kinote_capture_action',
       'kinote_upload',
@@ -47,8 +48,8 @@ describe('kinote_capture_action', () => {
     // Annotations are for the host's approval defaults, and outputSchema for checking structuredContent, not the
     // model's prompt (a host's tool definition is name, description and input schema): not counted.
     const total = tools.reduce((n, t) => n + estimateTokens(JSON.stringify({ ...t, annotations: undefined, outputSchema: undefined })), 0);
-    // 2,000 until kinote_whoami (about 70 tokens) joined the read tools.
-    expect(total).toBeLessThan(2100);
+    // 2,000 until kinote_whoami (about 70 tokens) joined the read tools, 2,100 until kinote_changes (about 90) did.
+    expect(total).toBeLessThan(2200);
   });
 
   test('status shows the receipt', async () => {

@@ -1,13 +1,16 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { chunks, documents, sources, spaces, versions, withTenantTx, type DbTransaction, type DocumentRow } from '@kinote/db';
+import { chunks, documents, pages, sources, spaces, versions, withTenantTx, type DbTransaction, type DocumentRow } from '@kinote/db';
 import {
-  blockMarkdown,
   blockText,
+  blockUnits,
   currentFileVersion,
+  formattingLost,
+  pageBlocksMarkdown,
   pageFieldEntries,
   readLiveBlocks,
   requireDocumentRole,
+  withoutDrawingText,
   type VersionRow,
 } from '@kinote/core';
 import { resolveActorNames } from '../../people.js';
@@ -18,7 +21,7 @@ import { resolvePageRef, ToolError } from '../refs.js';
 import { OUTPUT, pageState } from '../results.js';
 import { defineTool, type ToolContext, type ToolOutput } from '../tool.js';
 
-type Level = 'outline' | 'section' | 'full' | 'info' | 'versions';
+type Level = 'outline' | 'section' | 'full' | 'markdown' | 'info' | 'versions';
 interface ReadCursor {
   p: string;
   l: Level | 'file';
@@ -30,6 +33,7 @@ interface ReadCursor {
 
 const BAD_CURSOR = 'This cursor belongs to another read. Start again without a cursor.';
 const NO_SECTIONS = 'A file has no sections. Read level "full" for its text.';
+const NO_MARKDOWN = 'Level "markdown" is for pages. kinote_download gets a file.';
 const VERSIONS_PER_CALL = 20;
 const OUTLINE_HINT = 'Read level "outline" to find section IDs.';
 /** Room kept for the content tags, the cursor line and escaping. */
@@ -333,6 +337,47 @@ async function liveBlocksOf(ctx: ToolContext, doc: DocumentRow): Promise<{ title
   return { title: v?.title ?? doc.title, blocks: Array.isArray(v?.blocks) ? (v!.blocks as BlockLike[]) : [], fields: v?.fields ?? null };
 }
 
+/**
+ * Level "markdown": the last saved version, whole, so the text and the version number always belong together. What
+ * someone is typing now is not in it (`unsaved_changes`), and reading it never saves anything.
+ */
+async function readExact(ctx: ToolContext, doc: DocumentRow, f: ReadFacts, pageObj: Record<string, unknown>): Promise<ToolOutput> {
+  if (doc.kind === 'file') throw new ToolError(NO_MARKDOWN);
+  await flushLive(ctx, doc);
+  const live = await withTenantTx(ctx.actor.tenantId, async (tx) => {
+    const [row] = await tx
+      .select({ changed: pages.liveChangedSinceSnapshot })
+      .from(pages)
+      .where(and(eq(pages.tenantId, ctx.actor.tenantId), eq(pages.documentId, doc.id)));
+    // The flag also goes up when nothing readable changed, so the text decides.
+    return !f.latest || row?.changed ? readLiveBlocks(tx, ctx.actor.tenantId, doc.id) : null;
+  });
+  const title = f.latest?.title ?? (live?.title || doc.title);
+  const blocks = f.latest ? withoutDrawingText(f.latest.blocks as BlockLike[]) : (live?.blocks ?? []);
+  const markdown = await pageBlocksMarkdown(blocks);
+  const structured = {
+    ...pageObj,
+    title,
+    parent_id: doc.parentId,
+    markdown,
+    formatting_lost: await formattingLost(blocks),
+    unsaved_changes: live !== null && (!f.latest || live.title !== title || (await pageBlocksMarkdown(live.blocks)) !== markdown),
+  };
+  const head = header(ctx, doc, f).join('\n');
+  const body = contentBlock(shortId(doc.id), `# ${title}\n\n${markdown}`);
+  const fits = head.length + body.length + RESERVE_CHARS <= MAX_RESULT_TOKENS * 4;
+  return { text: `${head}\n${fits ? body : `The page is ${markdown.length} characters: the whole text is in structuredContent.markdown. To read it in parts use level "full".`}`, structured };
+}
+
+/** Stores what people typed a moment ago, so the read sees it; without the collab server the stored state is read. */
+async function flushLive(ctx: ToolContext, doc: DocumentRow): Promise<void> {
+  try {
+    await ctx.deps.collab?.flush(documentName(ctx.actor.tenantId, doc.id));
+  } catch (err) {
+    ctx.log.warn({ err, pageId: doc.id }, 'mcp read: collab flush failed; reading the stored state');
+  }
+}
+
 /** A collection row's field values in one line (`Fields: Status: Done · Owner: Jane`); null for any other page. */
 async function fieldsLineOf(ctx: ToolContext, doc: DocumentRow, fields: unknown): Promise<string | null> {
   const entries = await withTenantTx(ctx.actor.tenantId, (tx) => pageFieldEntries(tx, ctx.actor.tenantId, doc.id, fields));
@@ -359,17 +404,18 @@ export const readTool = defineTool({
   annotations: { title: 'Read a page', readOnlyHint: true, openWorldHint: false },
   scope: 'read',
   limit: 'search',
+  limitOf: (args) => ((args as { level?: unknown } | undefined)?.level === 'markdown' ? 'sync' : 'search'),
   description:
-    'Read a page or file. Start with level "outline" (headings with IDs and sizes), then "section" with its section_id, or "full". "info": type, size, current version and how to change it; "versions": its versions, newest first. A file returns its extracted text (outline = info), which can be incomplete. Long results end with a cursor.',
+    'Read a page or file. Start with level "outline" (headings with IDs and sizes), then "section" with its section_id, or "full". "info": type, size, current version and how to change it; "versions": its versions, newest first. "markdown": the whole last saved page in structuredContent, for kinote_replace_page. A file returns its extracted text (outline = info), which can be incomplete. Long results end with a cursor.',
   input: {
     page_id: z.string().min(1).max(64),
-    level: z.enum(['outline', 'section', 'full', 'info', 'versions']).optional(),
+    level: z.enum(['outline', 'section', 'full', 'markdown', 'info', 'versions']).optional(),
     section_id: z.string().min(1).max(64).optional(),
     cursor: z.string().max(2000).optional(),
   },
   output: OUTPUT.read,
   async run(args, ctx) {
-    const { actor, deps } = ctx;
+    const { actor } = ctx;
     const doc = await withTenantTx(actor.tenantId, (tx) => resolvePageRef(tx, actor, args.page_id));
     ctx.touch([doc.id]);
 
@@ -401,6 +447,7 @@ export const readTool = defineTool({
     };
     const respond = (text: string): ToolOutput => ({ text, structured: pageObj });
     if (args.level === 'versions') return respond(await readVersions(ctx, doc, facts, cursor?.i ?? 0));
+    if (args.level === 'markdown') return readExact(ctx, doc, facts, pageObj);
     if (doc.kind === 'file') {
       if (args.level === 'section') throw new ToolError(NO_SECTIONS);
       if (args.level === 'info' || args.level === 'outline') return respond(await readInfo(ctx, doc, facts));
@@ -408,13 +455,7 @@ export const readTool = defineTool({
     }
 
     const level: Level = (cursor?.l as Level | undefined) ?? args.level ?? 'outline';
-    if (level !== 'outline' && deps.collab) {
-      try {
-        await deps.collab.flush(documentName(actor.tenantId, doc.id));
-      } catch (err) {
-        ctx.log.warn({ err, pageId: doc.id }, 'mcp read: collab flush failed; reading the stored state');
-      }
-    }
+    if (level !== 'outline') await flushLive(ctx, doc);
     const { title, blocks, fields } = await liveBlocksOf(ctx, doc);
     const head = header(ctx, doc, facts);
     const fieldsLine = await fieldsLineOf(ctx, doc, fields);
@@ -437,7 +478,7 @@ export const readTool = defineTool({
       sectionId = blocks[start]!.id;
     }
     const slice = blocks.slice(from, to);
-    const units = await Promise.all(slice.map(async (b) => `[${shortId(b.id)}] ${await blockMarkdown(b)}`));
+    const units = (await blockUnits(slice)).map((unit, i) => `[${shortId(slice[i]!.id)}] ${unit}`);
     return respond(paged(head, title, doc.id, units, cursor?.i ?? 0, cursor?.o ?? 0, (i, o) => ({
       p: doc.id,
       l: level,

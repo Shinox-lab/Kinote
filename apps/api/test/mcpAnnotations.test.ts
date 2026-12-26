@@ -36,13 +36,14 @@ describe('MCP tool annotations', () => {
       assert.ok(t, `${name} is not listed`);
       return t.annotations!;
     };
-    for (const name of ['kinote_browse', 'kinote_search', 'kinote_read', 'kinote_related', 'kinote_ask', 'kinote_review', 'kinote_review_list']) {
+    for (const name of ['kinote_browse', 'kinote_search', 'kinote_read', 'kinote_related', 'kinote_ask', 'kinote_review', 'kinote_review_list', 'kinote_changes']) {
       assert.equal(hint(name).readOnlyHint, true, name);
     }
     const writers = [
       'kinote_capture',
       'kinote_capture_action',
       'kinote_edit',
+      'kinote_replace_page',
       'kinote_create',
       'kinote_move',
       'kinote_restore',
@@ -52,6 +53,7 @@ describe('MCP tool annotations', () => {
     ];
     for (const name of writers) assert.equal(hint(name).readOnlyHint, false, name);
     assert.equal(hint('kinote_delete').destructiveHint, true);
+    assert.equal(hint('kinote_replace_page').destructiveHint, true);
     assert.equal(hint('kinote_edit').destructiveHint, false);
   });
 });

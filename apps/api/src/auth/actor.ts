@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import { recordRefusal, refusalOf, type RefusalReason } from './refusals.js';
 import { and, eq, isNull, lt, or, type SQL } from 'drizzle-orm';
-import { withTenantTx, agents, agentTokens, memberships, partnerAccounts, sources, sourceTokens, tenants } from '@kinote/db';
+import { withTenantTx, agents, agentTokens, memberships, partnerAccounts, partnerPersonOf, sources, sourceTokens, tenants } from '@kinote/db';
 import { AppError, AGENT_SCOPES, type AgentScope } from '@kinote/contracts';
 import type { Actor } from '@kinote/core';
 import { TtlCache } from '../cache.js';
@@ -16,7 +16,7 @@ export type AuthMode = 'public' | 'session' | 'tenant' | 'source' | 'agent' | 'p
  * entry; another process may use the old role for at most this window.
  */
 const ACTOR_CACHE_TTL_MS = 5_000;
-const actorCache = new TtlCache<NonNullable<Actor['tenantRole']>>({
+const actorCache = new TtlCache<Pick<Actor, 'tenantRole' | 'partnerPerson'>>({
   ttlMs: ACTOR_CACHE_TTL_MS,
   maxEntries: 10_000,
 });
@@ -146,10 +146,8 @@ export async function resolveActor(req: FastifyRequest): Promise<Actor> {
  */
 export async function actorForUser(tenantId: string, userId: string): Promise<Actor> {
   const cacheKey = `${tenantId}:${userId.toLowerCase()}`;
-  const cachedRole = actorCache.get(cacheKey);
-  if (cachedRole) {
-    return { tenantId, principalType: 'user', principalId: userId, tenantRole: cachedRole };
-  }
+  const cached = actorCache.get(cacheKey);
+  if (cached) return { tenantId, principalType: 'user', principalId: userId, ...cached };
 
   const membership = await withTenantTx(tenantId, async (tx) => {
     const [row] = await tx
@@ -164,11 +162,15 @@ export async function actorForUser(tenantId: string, userId: string): Promise<Ac
           isNull(tenants.deletedAt)
         )
       );
-    return row ?? null;
+    return row ? { role: row.role, partner: await partnerPersonOf(tx, userId) } : null;
   });
-  if (!membership) throw new AppError('tenant_not_found');
-  actorCache.set(cacheKey, membership.role);
-  return { tenantId, principalType: 'user', principalId: userId, tenantRole: membership.role };
+  // Someone a partner let in is out while the account is suspended, and never in any other workspace.
+  if (!membership || (membership.partner && (membership.partner.blocked || membership.partner.workspaceId !== tenantId))) {
+    throw new AppError('tenant_not_found');
+  }
+  const found = { tenantRole: membership.role, ...(membership.partner ? { partnerPerson: true as const } : {}) };
+  actorCache.set(cacheKey, found);
+  return { tenantId, principalType: 'user', principalId: userId, ...found };
 }
 
 export const LAST_USED_EVERY_MS = 60_000;

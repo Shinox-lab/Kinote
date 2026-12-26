@@ -7,7 +7,7 @@ import { InMemoryObjectStorage } from '@kinote/shared';
 import { closeDb, initDb } from '../src/index.js';
 import { runPartnerPurge } from '../../../apps/worker/src/partnerPurge.js';
 import { buildTestApp } from '../../../apps/api/test/support/testkit.js';
-import { makePartner, partnerClient, PUBLIC_URL, spa } from '../../../apps/api/test/support/partnerkit.js';
+import { makePartner, partnerClient, PUBLIC_URL, signInPerson, spa } from '../../../apps/api/test/support/partnerkit.js';
 
 const APP_URL = process.env.TEST_DATABASE_URL;
 
@@ -34,6 +34,7 @@ describe.skipIf(!APP_URL)('partner erase on real Postgres', () => {
     const api = partnerClient(app, (await makePartner(key)).token);
     const externalId = randomUUID();
     const id = (await api.open(spa({ external_id: externalId }))).json().account_id as string;
+    const { userId } = await signInPerson(app, api, externalId);
     await api.close(externalId);
     await owner.query("UPDATE partner_accounts SET closed_at = now() - interval '31 days' WHERE workspace_id = $1", [id]);
     const storage = new InMemoryObjectStorage();
@@ -53,6 +54,8 @@ describe.skipIf(!APP_URL)('partner erase on real Postgres', () => {
       expect(rowCount, table_name).toBe(0);
     }
     expect((await owner.query('SELECT 1 FROM tenants WHERE id = $1', [id])).rowCount).toBe(0);
+    expect((await owner.query('SELECT 1 FROM users WHERE id = $1', [userId])).rowCount).toBe(0);
+    expect((await owner.query('SELECT 1 FROM partner_people WHERE user_id = $1', [userId])).rowCount).toBe(0);
     expect((await api.read(externalId)).statusCode).toBe(404);
   });
 });

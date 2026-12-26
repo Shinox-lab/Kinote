@@ -543,11 +543,12 @@ describe('tree, archived list, space archive, page restore', () => {
       };
     }
 
-    test('returns the page Withdrawn with its versions still withdrawn', async () => {
+    test('returns the page Withdrawn with its versions still withdrawn where changes need review', async () => {
       const page = await createPage(ctx.editor.headers, ctx.docs.id, 'p', 'P');
       const snap = await post(ctx.editor.headers, `/api/v1/pages/${page}/snapshot`);
       assert.equal(snap.statusCode, 201, snap.body);
       assert.equal((await archivePage(ctx.spaceAdmin.headers, page)).statusCode, 200);
+      await withTenantTx(ctx.tenant.id, (tx) => tx.execute(sql`update spaces set review_required = true where id = ${ctx.docs.id}`));
 
       const res = await post(ctx.spaceAdmin.headers, `/api/v1/pages/${page}/restore`);
       assert.equal(res.statusCode, 200, res.body);

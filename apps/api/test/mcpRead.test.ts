@@ -83,6 +83,21 @@ describe('kinote_read', () => {
     assert.ok(!res.text.includes('Intro line'));
   });
 
+  test('full and section show nested list items, and number a list as the page does', async () => {
+    const w = await world('read-lists');
+    const list = '## Steps\n\n1. Wash\n   - warm water\n     - no soap\n2. Dry\n3. Pay\n\nThen:\n\n4. Leave\n5. Rest';
+    const id = await publishPage(app, w.ownerHeaders, w.open.id, 'Visit', list);
+    const blocks = (await live(w, id))!.blocks;
+    const at = (n: number) => `[${short(blocks[n]!.id)}]`;
+    const wanted = [`${at(1)} 1. Wash`, '   * warm water', '     * no soap', `${at(2)} 2. Dry`, `${at(3)} 3. Pay`, `${at(4)} Then:`, `${at(5)} 4. Leave`, `${at(6)} 5. Rest`];
+    for (const args of [{ level: 'full' }, { level: 'section', section_id: short(blocks[0]!.id) }]) {
+      const res = await read(w, { page_id: short(id), ...args });
+      assert.equal(res.isError, false, res.text);
+      const lines = res.text.split('\n').filter((l) => l.trim() !== '');
+      assert.deepEqual(lines.slice(-wanted.length - 1, -1), wanted);
+    }
+  });
+
   test('a section id that is not a heading says so', async () => {
     const w = await world('read-notheading');
     const id = await publishPage(app, w.ownerHeaders, w.open.id, 'Tool guide', PAGE);
@@ -202,6 +217,7 @@ describe('kinote_read', () => {
       },
       async replaceBlocks() {},
       async applyBlockOps() {},
+      async replacePage() {},
       async setTitle() {},
       async setFields() {},
       async revoke() {},

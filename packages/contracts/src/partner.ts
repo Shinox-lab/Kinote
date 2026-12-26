@@ -45,6 +45,8 @@ export const PartnerAccountSchema = z.object({
   content_kept_until: z.string().nullable(),
   mcp_url: z.string(),
   space: z.object({ id: z.string().uuid(), name: z.string() }),
+  /** Holds the Website folder: the client's people may read it, only the key may change it. */
+  website_space: z.object({ id: z.string().uuid(), name: z.string() }),
   folders: z.object({
     topics: z.string().uuid(),
     website: z.string().uuid(),
@@ -64,3 +66,29 @@ export const PartnerAccountSchema = z.object({
   key: z.object({ id: z.string().uuid(), secret: z.string(), expires_at: z.string() }).nullable(),
 });
 export type PartnerAccount = z.infer<typeof PartnerAccountSchema>;
+
+export const SignInLinkRequestSchema = z
+  .object({
+    /** The partner's own id for the person. No `@`: a person is never found by an email address. */
+    person_ref: z.string().regex(/^[A-Za-z0-9_.:-]{1,100}$/),
+    name: z.string().trim().min(1).max(120),
+  })
+  .strict();
+
+export const SignInLinkSchema = z.object({ url: z.string(), expires_at: z.string() });
+export type SignInLink = z.infer<typeof SignInLinkSchema>;
+
+export const PartnerPeopleSchema = z.object({
+  people: z.array(
+    z.object({
+      person_ref: z.string(),
+      name: z.string(),
+      created_at: z.string(),
+      last_sign_in_at: z.string().nullable(),
+    })
+  ),
+});
+export type PartnerPeople = z.infer<typeof PartnerPeopleSchema>;
+
+/** POST /api/v1/auth/partner-sign-in: the secret of a sign-in link. */
+export const PartnerSignInRequestSchema = z.object({ token: z.string().max(200) }).strict();

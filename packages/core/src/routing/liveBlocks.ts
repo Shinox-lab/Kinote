@@ -47,6 +47,23 @@ export async function blockMarkdown(block: BlockLike): Promise<string> {
 }
 
 /**
+ * Each top-level block as Markdown, whole: with what is nested in it, and a numbered item with the number the page
+ * shows. For reading; what is compared or written goes through `blockMarkdown`.
+ */
+export async function blockUnits(blocks: BlockLike[]): Promise<string[]> {
+  let number = 0;
+  const numbered = blocks.map((b) => {
+    if (b.type !== 'numberedListItem') {
+      number = 0;
+      return b;
+    }
+    number = number > 0 ? number + 1 : Number(b.props?.start ?? 1) || 1;
+    return { ...b, props: { ...b.props, start: number } };
+  });
+  return Promise.all(numbered.map(async (b) => (await editor.blocksToMarkdownLossy([b as any])).trim()));
+}
+
+/**
  * BlockNote blocks for engine-written Markdown. Images and other media that
  * point at another site become plain links (stripRemoteMedia): a model told by
  * planted text to add one must not make every reader's browser fetch it.

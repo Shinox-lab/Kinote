@@ -6,7 +6,10 @@ import { mapDbError } from '@kinote/db';
 export function registerErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof AppError) {
-      return reply.status(err.statusCode).send({ ...err.details, error: err.code, message: err.message });
+      const details = { ...err.details };
+      // Where to pay or upgrade is not for someone a partner let in.
+      if (req.actor?.partnerPerson) for (const link of ['billingUrl', 'manageUrl'] as const) delete details[link];
+      return reply.status(err.statusCode).send({ ...details, error: err.code, message: err.message });
     }
     if (err instanceof ZodError) {
       return reply.status(400).send({
