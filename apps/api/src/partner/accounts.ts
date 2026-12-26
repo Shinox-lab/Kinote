@@ -150,13 +150,13 @@ export async function openAccount(p: Partner, input: unknown, o: AccountOptions)
     if (body.name === inboxSpace.name) {
       await tx.update(spaces).set({ name: `${inboxSpace.name} (private)` }).where(eq(spaces.id, inboxSpace.id));
     }
-    const space = await createSpace(actor, { name: body.name, slug: 'knowledge', review_required: false, quiet_seconds: SAVED_AFTER_SECONDS }, tx);
+    const makeSpace = (name: string, slug: string) => createSpace(actor, { name, slug, review_required: false, quiet_seconds: SAVED_AFTER_SECONDS }, tx);
+    const besideClient = (name: string) => (body.name.toLowerCase() === name.toLowerCase() ? `${name} pages` : name);
+    const space = await makeSpace(body.name, 'knowledge');
     // The website's pages: the client's people may read them, only the key may change them.
-    const website = await createSpace(
-      actor,
-      { name: body.name.toLowerCase() === 'website' ? 'Website pages' : 'Website', slug: 'website', review_required: false, quiet_seconds: SAVED_AFTER_SECONDS },
-      tx
-    );
+    const website = await makeSpace(besideClient('Website'), 'website');
+    // What the client's people keep to themselves: the key gets no role in it below.
+    const internal = await makeSpace(besideClient('Internal'), 'internal');
     const agent = await createAgent(actor, { name: KEY.name }, tx);
     for (const s of [space, website]) await upsertSpaceGrant(actor, s.id, { principal_type: 'agent', principal_id: agent.id, role: 'editor' }, tx);
     const folders = {} as PartnerFolders;
@@ -173,6 +173,7 @@ export async function openAccount(p: Partner, input: unknown, o: AccountOptions)
         workspaceId: tenant.id,
         spaceId: space.id,
         websiteSpaceId: website.id,
+        internalSpaceId: internal.id,
         agentId: agent.id,
         folders,
         templateKey: template.key,

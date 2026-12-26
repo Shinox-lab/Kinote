@@ -470,6 +470,13 @@
       "when": 1797177600000,
       "tag": "0066_partner_people",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797264000000,
+      "tag": "0067_partner_internal_space",
+      "breakpoints": true
     }
   ]
 }

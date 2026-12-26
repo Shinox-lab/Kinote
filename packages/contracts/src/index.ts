@@ -392,6 +392,8 @@ export type Space = z.infer<typeof SpaceSchema>;
 /** Reply of GET and POST /api/v1/spaces, GET /api/v1/spaces/:id and POST .../archive: the space plus the asking actor's role in it. */
 export const SpaceResponseSchema = SpaceSchema.extend({
   myRole: SpaceRoleSchema,
+  /** True for the Internal space of a partner's client, which the partner's key cannot read; absent for every other. */
+  internal: z.boolean().optional(),
 });
 export type SpaceResponse = z.infer<typeof SpaceResponseSchema>;
 

@@ -166,8 +166,12 @@ async function run(): Promise<void> {
       return { status: res.status, body: (await res.json().catch(() => null)) as any };
     };
     const spaces = await asPerson('/spaces');
-    const roles = Object.fromEntries((Array.isArray(spaces.body) ? spaces.body : []).map((s: Json) => [s.id, s.myRole]));
-    check('10. the person edits the client space and only reads the website', roles[a.space.id] === 'editor' && roles[a.website_space.id] === 'viewer' && Object.keys(roles).length === 2, JSON.stringify(roles));
+    const list: Json[] = Array.isArray(spaces.body) ? spaces.body : [];
+    const roles = Object.fromEntries(list.map((s) => [s.id, s.myRole]));
+    const internal = list.find((s) => s.internal);
+    check('10. the person edits the client space and Internal, and only reads the website', roles[a.space.id] === 'editor' && internal?.myRole === 'editor' && roles[a.website_space.id] === 'viewer' && list.length === 3, JSON.stringify(roles));
+    const peek = await call(newer, 'kinote_search', { query: 'anything', space: internal?.id });
+    check('10. the key cannot see Internal', peek.refused && !(await call(newer, 'kinote_browse', {})).text.includes(String(internal?.name)), peek.text);
     check('10. the plan is refused to them', (await asPerson('/usage')).status === 403);
     await partner('DELETE', person);
     check('10. taken out, their session is over', (await asPerson('/spaces')).status === 401);

@@ -19,6 +19,7 @@ import {
   readTenantDefaults,
   rowsOf,
   tenantLimits,
+  partnerAccounts,
   type DbTransaction,
 } from '@kinote/db';
 import {
@@ -69,8 +70,14 @@ export function toSpace(row: typeof spaces.$inferSelect): Space {
   };
 }
 
-function toSpaceResponse(row: typeof spaces.$inferSelect, myRole: SpaceRole): SpaceResponse {
-  return { ...toSpace(row), myRole };
+function toSpaceResponse(row: typeof spaces.$inferSelect, myRole: SpaceRole, internalId?: string | null): SpaceResponse {
+  return { ...toSpace(row), myRole, ...(row.id === internalId ? { internal: true } : {}) };
+}
+
+/** The Internal space of a partner's client; null in any other workspace. */
+async function internalSpaceOf(tx: DbTransaction, tenantId: string): Promise<string | null> {
+  const [account] = await tx.select({ id: partnerAccounts.internalSpaceId }).from(partnerAccounts).where(eq(partnerAccounts.workspaceId, tenantId));
+  return account?.id ?? null;
 }
 
 /**
@@ -235,17 +242,18 @@ export async function createSpace(actor: Actor, input: unknown, existingTx?: DbT
 export async function getSpaceForActor(actor: Actor, spaceId: string): Promise<SpaceResponse> {
   return withTenantTx(actor.tenantId, async (tx) => {
     const { space, effectiveRole } = await requireSpaceRole(tx, actor, spaceId, 'viewer');
-    return toSpaceResponse(space, effectiveRole);
+    return toSpaceResponse(space, effectiveRole, await internalSpaceOf(tx, actor.tenantId));
   });
 }
 
 export async function listSpacesForActor(actor: Actor): Promise<SpaceResponse[]> {
   return withTenantTx(actor.tenantId, async (tx) => {
     const { readableSpaceIds } = await getReadableSpaceIds(tx, actor);
+    const internalId = await internalSpaceOf(tx, actor.tenantId);
     const results: SpaceResponse[] = [];
     for (const spaceId of readableSpaceIds) {
       const { space, effectiveRole } = await requireSpaceRole(tx, actor, spaceId, 'viewer');
-      results.push(toSpaceResponse(space, effectiveRole));
+      results.push(toSpaceResponse(space, effectiveRole, internalId));
     }
     return results;
   });

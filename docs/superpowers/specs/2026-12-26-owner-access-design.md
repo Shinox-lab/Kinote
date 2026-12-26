@@ -24,10 +24,19 @@ use it is in `docs/partner-api.md`; this note is about why it works that way.
 - **No Capture and no Inbox for them.** Capture files text where it thinks best, or in the Inbox, which the partner's key
   cannot read. What they wrote would then be missing from the partner's copy.
 
+- **Internal is a third space, made with the account.** It gives the client's people a place the partner's program cannot
+  read. The key simply has no role there, so every tool, search and the changes feed leave it out by the rule they
+  already follow. Letting people make spaces instead would need an admin role, which also opens members and keys.
+- **The partner is not told Internal's id.** Its program can do nothing with it. Kinote's own screens learn which space it
+  is (`internal` on a space), so a file dropped on Home never lands there unnoticed.
+
 ## Accounts opened before
 
 Migration 0066 gives each one its Website space and moves the `website` page and all under it, keeping every id. The
 key can now read one more space, so a cursor of `kinote_changes` made before answers `cursor_expired` once.
+
+Migration 0067 gives each one its Internal space and lets in the people the partner had let in, never a key. What the key
+can read stays the same, so cursors go on working.
 
 ## Not included
 
