@@ -4,7 +4,7 @@ import { guardTitle } from './titleGuard.js';
 import { Database } from '@hocuspocus/extension-database';
 import { and, eq, sql } from 'drizzle-orm';
 import * as Y from 'yjs';
-import { embeddedFileIds, isFixedFolder, listPageFiles, openYDoc, pageHasText } from '@kinote/core';
+import { embeddedFileIds, isFixedFolder, listPageFiles, openYDoc, pageHasText, samePageContent } from '@kinote/core';
 import { documents, withTenantTx, pages, pageFieldValues } from '@kinote/db';
 import { AppError, EDITOR_FORMAT, EDITOR_FORMAT_PARAM, FIELDS_MAP, mayWriteFormat, storableFields } from '@kinote/contracts';
 import { DEFAULT_COLLAB_MAX_MESSAGE_BYTES, parseDocumentName } from '@kinote/shared';
@@ -93,18 +93,29 @@ function pageStateStore(): Database {
       const bytes = Buffer.from(state);
       const ydoc = openYDoc(bytes);
       await withTenantTx(tenantId, async (tx) => {
-        // A store that changes the stored state also marks the page
+        // A store that changes what the page says also marks the page
         // live-changed (R20), so a snapshot that read the older state just
         // before this landed cannot leave the page looking unchanged since
         // it. Identical bytes change nothing and are not written again.
+        const [before] = await tx
+          .select({ ydocState: pages.ydocState })
+          .from(pages)
+          .where(and(eq(pages.tenantId, tenantId), eq(pages.documentId, pageId)))
+          .for('no key update');
+        if (!before || bytes.equals(before.ydocState)) return;
+        const same = samePageContent(openYDoc(before.ydocState), ydoc);
         const changed = await tx
           .update(pages)
-          .set({ ydocState: bytes, hasText: pageHasText(ydoc), filesListedAt: sql`now()`, liveUpdatedAt: sql`now()`, liveChangedSinceSnapshot: true })
+          .set({
+            ydocState: bytes,
+            hasText: pageHasText(ydoc),
+            filesListedAt: sql`now()`,
+            ...(same ? {} : { liveUpdatedAt: sql`now()`, liveChangedSinceSnapshot: true }),
+          })
           .where(
             and(
               eq(pages.tenantId, tenantId),
-              eq(pages.documentId, pageId),
-              sql`${pages.ydocState} IS DISTINCT FROM ${bytes}`
+              eq(pages.documentId, pageId)
             )
           )
           .returning({ id: pages.documentId });

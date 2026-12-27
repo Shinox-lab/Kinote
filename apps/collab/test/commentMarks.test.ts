@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { createServerEditor } from '@kinote/shared';
 import { changesPage } from '../src/attribution.js';
-import { BLOCK_FRAGMENT } from './support/blocks.js';
+import { BLOCK_FRAGMENT, readBlocks, writeBlocks } from './support/blocks.js';
 
 const editor = createServerEditor();
 
@@ -57,5 +57,23 @@ describe('comment marks are not page edits', () => {
       });
     });
     expect(changes).toEqual([true]);
+  });
+});
+
+describe('an empty line at the end, which an editor adds by itself, is not a page edit', () => {
+  const line = (id: string, text = '') => ({ id, type: 'paragraph', text });
+
+  test('at the end only, and only while it is empty', () => {
+    const { doc } = page();
+    const blocks = readBlocks(doc);
+    expect(changesOf(doc, () => writeBlocks(doc, [...blocks, line('end')]))).toEqual([false]);
+    expect(changesOf(doc, () => writeBlocks(doc, [...blocks, line('end', 'x')]))).toEqual([true]);
+  });
+
+  test('one between other lines is an edit, and so is one with words', () => {
+    const one = page();
+    expect(changesOf(one.doc, () => writeBlocks(one.doc, [line('top'), ...readBlocks(one.doc)]))).toEqual([true]);
+    const two = page();
+    expect(changesOf(two.doc, () => writeBlocks(two.doc, [...readBlocks(two.doc), line('end', 'Words')]))).toEqual([true]);
   });
 });
