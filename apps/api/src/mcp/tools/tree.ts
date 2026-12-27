@@ -184,7 +184,7 @@ export const moveTool = defineTool({
   limit: 'edit',
   writes: true,
   description:
-    'Move a page (its id) under another page (its id) or to the top of a space (its name). Moving to a space that needs review sends the page back to review.',
+    'Move a page (its id) under another page (its id) or to the top of a space (its name). Everything inside it goes along. Moving to a space that needs review sends all of it back to review.',
   input: {
     page_id: z.string().min(1).max(64),
     under: z.string().min(1).max(200).describe('A page ID or a space name or ID'),

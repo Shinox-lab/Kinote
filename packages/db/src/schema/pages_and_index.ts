@@ -85,6 +85,8 @@ export const documents = pgTable('documents', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   uniqueIndex('documents_client_ref_idx').on(t.tenantId, t.createdBy, t.clientRef).where(sql`${t.clientRef} IS NOT NULL`),
+  // What is inside a page.
+  index('documents_parent_idx').on(t.tenantId, t.parentId),
   // The `[[` picker matches titles by trigram similarity.
   index('documents_title_trgm_idx').using('gin', t.title.op('gin_trgm_ops')),
 ]);
@@ -285,6 +287,7 @@ export const chunks = pgTable(
   },
   (t) => [
     index('chunks_tenant_space_idx').on(t.tenantId, t.spaceId),
+    index('chunks_document_idx').on(t.tenantId, t.documentId),
     index('chunks_tsv_gin_idx').using('gin', t.tsv),
     index('chunks_embedding_hnsw_idx').using('hnsw', t.embedding.op('halfvec_cosine_ops')),
   ]

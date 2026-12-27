@@ -484,6 +484,13 @@
       "when": 1797350400000,
       "tag": "0068_partner_own_login",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797436800000,
+      "tag": "0069_contents_indexes",
+      "breakpoints": true
     }
   ]
 }

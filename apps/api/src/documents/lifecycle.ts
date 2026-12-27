@@ -1,9 +1,10 @@
-import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, or, sql } from 'drizzle-orm';
 import {
   rowsOf,
   auditEvents,
   documents,
   enqueueJob,
+  pages,
   versions,
   chunks,
   type DbTransaction,
@@ -28,6 +29,8 @@ import {
  * or throws 404 `parent_not_found`. Visibility includes the Inbox rule, so
  * another member's Inbox item behaves exactly like a nonexistent parent (same
  * status, code and message) and can never get children it does not know of.
+ * The parent's row is locked against a move until the transaction ends, so
+ * nothing lands in the space the parent has just left.
  */
 export async function requireVisibleParent(
   tx: DbTransaction,
@@ -39,7 +42,8 @@ export async function requireVisibleParent(
   const [parentDoc] = await tx
     .select()
     .from(documents)
-    .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, parentId)));
+    .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, parentId)))
+    .for('key share');
   if (
     !parentDoc ||
     parentDoc.spaceId !== spaceId ||
@@ -169,5 +173,44 @@ export async function wouldCreateCycle(
   return row?.cycle === true || row?.cycle === 't';
 }
 
-// The review-return table lives with the file move in core (`returnToReview`).
-export { returnToReview } from '@kinote/core';
+/**
+ * Everything below a page in its space, at any depth and deleted documents
+ * too, each row locked. A level's rows are locked before the next level is
+ * read, so a document being added below one of them is waited for and seen
+ * (see `requireVisibleParent`). The caller holds the page's own lock.
+ */
+export async function lockContents(tx: DbTransaction, page: DocumentRow): Promise<DocumentRow[]> {
+  const found = new Map<string, DocumentRow>();
+  let parents = [page.id];
+  while (parents.length > 0) {
+    const level = await tx
+      .select()
+      .from(documents)
+      .where(and(eq(documents.tenantId, page.tenantId), eq(documents.spaceId, page.spaceId), inArray(documents.parentId, parents)))
+      .orderBy(asc(documents.id))
+      .for('update');
+    const fresh = level.filter((d) => d.id !== page.id && !found.has(d.id));
+    for (const d of fresh) found.set(d.id, d);
+    parents = fresh.map((d) => d.id);
+  }
+  return [...found.values()];
+}
+
+/** `slug`, or the first of `slug-2`, `slug-3`… no other page has in the space (and scope: see `pageSlugScope`). */
+export async function freePageSlug(tx: DbTransaction, tenantId: string, place: { spaceId: string; slugScope: string }, slug: string): Promise<string> {
+  const rows = await tx
+    .select({ slug: pages.slug })
+    .from(pages)
+    .where(
+      and(
+        eq(pages.tenantId, tenantId),
+        eq(pages.spaceId, place.spaceId),
+        eq(pages.slugScope, place.slugScope),
+        or(eq(pages.slug, slug), sql`starts_with(${pages.slug}, ${`${slug}-`})`)
+      )
+    );
+  const taken = new Set(rows.map((r) => r.slug));
+  let free = slug;
+  for (let n = 2; taken.has(free); n++) free = `${slug}-${n}`;
+  return free;
+}

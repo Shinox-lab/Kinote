@@ -39,7 +39,7 @@ import {
   type Actor,
   type DetectedFile,
   type VersionRow,
-  relocateFile,
+  relocateDocument,
   currentFileVersion,
 } from '@kinote/core';
 import { signMediaToken, verifyMediaToken, type ObjectStorage } from '@kinote/shared';
@@ -541,7 +541,7 @@ export async function moveFile(actor: Actor, fileId: string, input: unknown): Pr
       }
     }
 
-    const updated = await relocateFile(tx, actor.tenantId, doc, {
+    const updated = await relocateDocument(tx, actor.tenantId, doc, {
       spaceId: parsed.target_space_id,
       spaceKind: targetSpace.kind,
       reviewRequired: targetSpace.reviewRequired,

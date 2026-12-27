@@ -534,16 +534,16 @@ describe('permission gate', () => {
       );
     });
 
-    test('moving an Inbox page into a space that already has the slug is 409 slug_taken', async () => {
+    test('an Inbox page moved into a space that already has its slug gets a free one', async () => {
       const w = await world();
       await createPage(w.headers, w.docs.id, 'notes');
       const mine = await createPage(w.memberA.headers, w.inbox.id, 'notes');
-      expectError(
-        await call('POST', `/api/v1/pages/${mine.id}/move`, w.memberA.headers, { target_space_id: w.docs.id }),
-        409,
-        'slug_taken'
+      const moved = await call('POST', `/api/v1/pages/${mine.id}/move`, w.memberA.headers, { target_space_id: w.docs.id });
+      expect(moved.statusCode).toBe(200);
+      const [row] = await withTenantTx(w.tenant.id, (tx) =>
+        tx.select({ slug: pages.slug, scope: pages.slugScope }).from(pages).where(eq(pages.documentId, mine.id))
       );
-      expect(await slugScopeOf(w.tenant.id, mine.id)).toBe(`user:${w.memberA.userId}`);
+      expect(row).toEqual({ slug: 'notes-2', scope: '' });
     });
 
     test("moving into the Inbox sets the scope to the document's creator; moving out clears it", async () => {

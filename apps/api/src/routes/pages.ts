@@ -13,7 +13,6 @@ import {
   auditEvents,
   pagePendingContributors,
   blockActivity,
-  chunks,
   users,
   agents,
   enqueueJob,
@@ -51,11 +50,9 @@ import {
   requireDocumentRole,
   assertValidUuid,
   takePageSnapshot,
-  chunkInboxOwner,
   pageSlugScope,
   isTenantAdmin,
   type Actor,
-  movePlacementIndex,
   notify,
   isCollection,
   enqueueReindex,
@@ -67,6 +64,7 @@ import {
   publishStoredVersion,
   assertNotFixedFolder,
   isFixedFolder,
+  relocateDocument,
 } from '@kinote/core';
 import {
   signCollabToken,
@@ -81,7 +79,8 @@ import {
   requeueWithdrawnFile,
   withdrawLiveVersions,
   wouldCreateCycle,
-  returnToReview,
+  freePageSlug,
+  lockContents,
 } from '../documents/lifecycle.js';
 import { computePageBadge } from '../pages/badge.js';
 import { indexingPausedIn } from '../usageLimits.js';
@@ -1322,11 +1321,12 @@ export async function renamePage(
 
 /**
  * Moves a page (editor on both the source and the target space). Same-space
- * moves change only parent and position. A cross-space move into a review
- * space by someone who is not a reviewer or admin there sends the page back to
- * review (see `returnToReview`); any other cross-space move updates
- * `chunks.space_id` and `chunks.inbox_owner` in place; `pages.slug_scope`
- * follows the target space (409 `slug_taken` on a collision). Refuses a
+ * moves change only parent and position. A cross-space move takes everything
+ * inside the page along, deleted documents too. Into a review space by someone
+ * who is not a reviewer or admin there it sends all of it back to review (see
+ * `returnToReview` in core); any other cross-space move updates `chunks.space_id` and
+ * `chunks.inbox_owner` in place; `pages.slug_scope` follows the target space
+ * and a slug taken there becomes a free one. Refuses a page with a partner's fixed folder inside (`folder_fixed`), a
  * target parent that is not a live page in the target space the actor can see
  * (404 `parent_not_found`), a cycle (409 `parent_cycle`) and archived pages
  * (409 `page_archived`).
@@ -1344,7 +1344,7 @@ export async function movePage(
 
     // Access before any state check, so a page the actor cannot see is 404
     // whatever its state.
-    await requireDocumentRole(tx, actor, doc, 'editor', { notFound: 'page_not_found' });
+    const { space: sourceSpace } = await requireDocumentRole(tx, actor, doc, 'editor', { notFound: 'page_not_found' });
     if (doc.archivedAt) {
       throw new AppError('page_archived', 'Page is archived.');
     }
@@ -1361,7 +1361,7 @@ export async function movePage(
     // Moving into the Inbox keeps the document's creator, so afterwards only
     // the creator and tenant owners and admins see it (as `chunks.inbox_owner`
     // does). Anyone else would lose sight of the page and could probe the
-    // creator's private slugs through `slug_taken`: 403 (the actor can see
+    // creator's private slugs through the one it gets: 403 (the actor can see
     // the page, so this reveals nothing).
     if (
       targetSpace.kind === 'inbox' &&
@@ -1382,49 +1382,43 @@ export async function movePage(
     }
 
     const crossSpace = doc.spaceId !== parsed.target_space_id;
-    const isTargetReviewer = targetRole === 'reviewer' || targetRole === 'admin';
-    let nextIndexedVersionId = doc.indexedVersionId;
+    const target = {
+      spaceId: parsed.target_space_id,
+      spaceKind: targetSpace.kind,
+      reviewRequired: targetSpace.reviewRequired,
+      moverReviews: targetRole === 'reviewer' || targetRole === 'admin',
+    };
 
-    if (crossSpace) {
-      if (targetSpace.reviewRequired && !isTargetReviewer) {
-        await returnToReview(tx, actor.tenantId, doc);
-        nextIndexedVersionId = null;
-      } else {
-        // Inbox visibility moves with the chunks: set to the document's creator
-        // when entering the Inbox, cleared when leaving it.
-        await tx
-          .update(chunks)
-          .set({
-            spaceId: parsed.target_space_id,
-            inboxOwner: chunkInboxOwner(targetSpace.kind, doc),
-          })
-          .where(and(eq(chunks.tenantId, actor.tenantId), eq(chunks.documentId, pageId)));
-        await movePlacementIndex(tx, actor.tenantId, doc, { spaceId: parsed.target_space_id, kind: targetSpace.kind });
-      }
+    // Into another space a page takes everything inside it along: what stayed would go on being read and found by
+    // the people of the space it left. The arrangement inside is kept.
+    const contents = crossSpace ? await lockContents(tx, doc) : [];
+    await assertNotFixedFolder(tx, actor, ...contents.map((d) => d.id));
+    // The Inbox shows each item to its creator alone, so someone else's page below this one is neither taken there
+    // nor carried out unseen.
+    if (
+      (sourceSpace.kind === 'inbox' || targetSpace.kind === 'inbox') &&
+      !isTenantAdmin(actor) &&
+      contents.some((d) => !(d.createdByType === actor.principalType && d.createdBy === actor.principalId))
+    ) {
+      throw new AppError('forbidden', "This page holds someone else's pages or files, so it can't be moved into or out of the Inbox.");
     }
 
-    const [updatedDoc] = await tx
-      .update(documents)
-      .set({
-        spaceId: parsed.target_space_id,
-        parentId: parsed.target_parent_id,
-        position: parsed.position,
-        placement: 'pinned',
-        indexedVersionId: nextIndexedVersionId,
-      })
-      .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, pageId)))
-      .returning();
-
+    const updatedDoc = await relocateDocument(tx, actor.tenantId, doc, { ...target, parentId: parsed.target_parent_id, position: parsed.position });
     if (crossSpace) {
-      // The slug scope follows the space: the document's creator in the
-      // Inbox, '' elsewhere. A slug already used in the target scope violates
-      // pages_space_slug_idx -> 409 slug_taken (mapDbError). Into the Inbox
-      // only the creator or a tenant admin gets here (checked above), so the
-      // scope is the creator's own and a collision reveals nothing.
-      await tx
-        .update(pages)
-        .set({ spaceId: parsed.target_space_id, slugScope: pageSlugScope(targetSpace.kind, doc) })
-        .where(and(eq(pages.tenantId, actor.tenantId), eq(pages.documentId, pageId)));
+      for (const item of contents) await relocateDocument(tx, actor.tenantId, item, { ...target, parentId: item.parentId });
+      // An address taken in the new space (or, in the Inbox, by the same creator's own pages) gives way to a free one:
+      // nobody typed it, so nobody can be asked to change it.
+      for (const item of [doc, ...contents]) {
+        if (item.kind !== 'page') continue;
+        const mine = and(eq(pages.tenantId, actor.tenantId), eq(pages.documentId, item.id));
+        const [row] = await tx.select({ slug: pages.slug }).from(pages).where(mine);
+        if (!row) continue;
+        const place = { spaceId: parsed.target_space_id, slugScope: pageSlugScope(targetSpace.kind, item) };
+        await tx
+          .update(pages)
+          .set({ ...place, slug: await freePageSlug(tx, actor.tenantId, place, row.slug) })
+          .where(mine);
+      }
     }
 
     // Under a collection or not decides the page's field header in the index.
@@ -1446,6 +1440,7 @@ export async function movePage(
         fromParentId: doc.parentId,
         toSpaceId: parsed.target_space_id,
         parentId: parsed.target_parent_id,
+        ...(contents.length > 0 ? { itemsInside: contents.length } : {}),
       },
     });
 

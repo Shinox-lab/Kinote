@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { chunks, documents, versions, type DbTransaction, type DocumentRow } from '@kinote/db';
+import { captureChanges, chunks, documents, suggestions, versions, type DbTransaction, type DocumentRow } from '@kinote/db';
 import { chunkInboxOwner } from '../indexing/inboxOwner.js';
 import { deletePlacementIndex, movePlacementIndex } from '../placement/derived.js';
 
@@ -72,12 +72,15 @@ export interface RelocateTarget {
 }
 
 /**
- * Moves a file to another place, keeping search and placement in step: into
- * another space its chunks and placement rows follow it, except into a review
- * space for someone who can't approve there, where it goes back to review.
- * Permission checks are the caller's. Callers hold the document lock.
+ * Moves a page or file to another place, keeping search and placement in step:
+ * into another space its chunks and placement rows follow it, except into a
+ * review space for someone who can't approve there, where it goes back to
+ * review. What waits for it or was filed on it follows too: those rows quote
+ * its text and are shown to whoever reads the space they name.
+ * One document only: a page's contents and its slug are the caller's
+ * (`movePage`), as are permission checks. Callers hold the document lock.
  */
-export async function relocateFile(tx: DbTransaction, tenantId: string, doc: DocumentRow, target: RelocateTarget): Promise<DocumentRow> {
+export async function relocateDocument(tx: DbTransaction, tenantId: string, doc: DocumentRow, target: RelocateTarget): Promise<DocumentRow> {
   let indexedVersionId = doc.indexedVersionId;
   let publishedVersionId = doc.publishedVersionId;
   if (doc.spaceId !== target.spaceId) {
@@ -92,6 +95,14 @@ export async function relocateFile(tx: DbTransaction, tenantId: string, doc: Doc
         .where(and(eq(chunks.tenantId, tenantId), eq(chunks.documentId, doc.id)));
       await movePlacementIndex(tx, tenantId, doc, { spaceId: target.spaceId, kind: target.spaceKind });
     }
+    await tx
+      .update(suggestions)
+      .set({ spaceId: target.spaceId })
+      .where(and(eq(suggestions.tenantId, tenantId), eq(suggestions.documentId, doc.id)));
+    await tx
+      .update(captureChanges)
+      .set({ spaceId: target.spaceId })
+      .where(and(eq(captureChanges.tenantId, tenantId), eq(captureChanges.documentId, doc.id)));
   }
   const [updated] = await tx
     .update(documents)
