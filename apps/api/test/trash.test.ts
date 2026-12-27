@@ -112,6 +112,22 @@ describe('restoring', () => {
     expect((await restore([folder])).restored[0]).toMatchObject({ id: folder, waiting: false });
   });
 
+  test('something deleted before its folder comes back too when both are chosen, into it, in whichever order', async () => {
+    const w = await driveWorld();
+    const { trash, restore, list } = acts(w);
+    const folder = await w.page(w.docs, 'Folder', null, 'Text.');
+    const sub = await w.page(w.docs, 'Sub', folder);
+    const file = await w.upload(w.docs, 'b.txt', sub);
+    await trash([file]);
+    await trash([sub]);
+    await trash([folder]);
+
+    const { restored, failed } = await restore([file, folder, sub]);
+    expect(failed).toEqual([]);
+    expect(restored.map((r) => [r.title, r.parentId])).toEqual([['Folder', null], ['Sub', folder], ['b.txt', sub]]);
+    expect((await list()).items).toEqual([]);
+  });
+
   test('goes to the top of the space when its folder is gone', async () => {
     const w = await driveWorld();
     const { trash, restore } = acts(w);
