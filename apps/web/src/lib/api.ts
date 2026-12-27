@@ -19,6 +19,7 @@ import {
   BlockDiffSchema,
   DrawingSceneSchema,
   CollabTokenResponseSchema,
+  EDITOR_FORMAT,
   CreateTenantResponseSchema,
   DocumentSummarySchema,
   FileDetailsSchema,
@@ -406,7 +407,7 @@ export const api = {
   restorePage: (id: string) => request(`/api/v1/pages/${e(id)}/restore`, DocumentSummarySchema, send('POST')),
   withdrawPage: (id: string) => request(`/api/v1/pages/${e(id)}/withdraw`, DocumentSummarySchema, send('POST')),
   collabToken: (id: string) =>
-    request(`/api/v1/pages/${e(id)}/collab-token`, CollabTokenResponseSchema, send('POST')),
+    request(`/api/v1/pages/${e(id)}/collab-token`, CollabTokenResponseSchema, send('POST', { format: EDITOR_FORMAT })),
   snapshot: (id: string) => request(`/api/v1/pages/${e(id)}/snapshot`, VersionSummarySchema, send('POST')),
 
   // Versions, diffs and review

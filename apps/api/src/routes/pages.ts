@@ -32,6 +32,9 @@ import {
   UpdatePageRequestSchema,
   AppError,
   FIELDS_MAP,
+  CollabTokenRequestSchema,
+  EDITOR_FORMAT,
+  mayWriteFormat,
   type CollabTokenResponse,
   type DocumentSummary,
   type PageDetails,
@@ -1651,13 +1654,15 @@ export async function withdrawPage(actor: Actor, pageId: string): Promise<Docume
  * Issues a short-lived collab (live editing) token for a page. Readable pages
  * only, checked exactly like getPageDetails (archived pages included); the
  * token carries `write` only for effective space role editor or higher in a
- * space that is not archived. The
+ * space that is not archived, and only for a tab that knows the page format
+ * (`required`); an older one is told it is `outdated`. The
  * collab server re-reads the role from the database on connect.
  */
-export async function issueCollabToken(actor: Actor, pageId: string): Promise<CollabTokenResponse> {
+export async function issueCollabToken(actor: Actor, pageId: string, input: unknown, required = EDITOR_FORMAT): Promise<CollabTokenResponse> {
   assertValidUuid(pageId, 'page_not_found');
+  const { format } = CollabTokenRequestSchema.parse(input ?? {});
 
-  const { access, documentId } = await withTenantTx(actor.tenantId, async (tx) => {
+  const { allowed, documentId } = await withTenantTx(actor.tenantId, async (tx) => {
     const [doc] = await tx
       .select()
       .from(documents)
@@ -1675,9 +1680,11 @@ export async function issueCollabToken(actor: Actor, pageId: string): Promise<Co
     const canWrite = effectiveRole !== 'viewer' && space.archivedAt === null && !suspended;
     return {
       documentId: doc.id,
-      access: canWrite ? ('write' as const) : ('read' as const),
+      allowed: canWrite,
     };
   });
+  const outdated = allowed && !mayWriteFormat(format, required);
+  const access = allowed && !outdated ? ('write' as const) : ('read' as const);
 
   const now = new Date();
   const token = signCollabToken(
@@ -1696,5 +1703,6 @@ export async function issueCollabToken(actor: Actor, pageId: string): Promise<Co
     // Same second-resolution expiry the token itself carries.
     expiresAt: new Date((Math.floor(now.getTime() / 1000) + COLLAB_TOKEN_TTL_SECONDS) * 1000).toISOString(),
     access,
+    outdated,
   };
 }

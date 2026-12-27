@@ -6,7 +6,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import * as Y from 'yjs';
 import { isFixedFolder, openYDoc, pageHasText } from '@kinote/core';
 import { documents, withTenantTx, pages, pageFieldValues } from '@kinote/db';
-import { FIELDS_MAP, storableFields } from '@kinote/contracts';
+import { AppError, EDITOR_FORMAT, EDITOR_FORMAT_PARAM, FIELDS_MAP, mayWriteFormat, storableFields } from '@kinote/contracts';
 import { DEFAULT_COLLAB_MAX_MESSAGE_BYTES, parseDocumentName } from '@kinote/shared';
 import { authenticateCollabConnection, type CollabContext } from './auth.js';
 import { handleInternalRequest } from './internal.js';
@@ -143,13 +143,18 @@ export function createCollabServer(
     async onDisconnect({ documentName, socketId }) {
       if (deps.logConnections) console.debug(`[collab] ws disconnect ${documentName} (${socketId})`);
     },
-    async onAuthenticate({ token, documentName, connectionConfig }) {
+    async onAuthenticate({ token, documentName, connectionConfig, requestParameters }) {
       // Throws (refusing the connection) for a bad, expired, or mismatched token.
       const context = await authenticateCollabConnection(
         token,
         documentName,
         deps.collabTokenSecret
       );
+      // Refused rather than made read-only: the tab believes it may write, and would lose what it types without
+      // knowing. It asks for a new token, and the API's answer says what is the matter.
+      if (!context.readOnly && !mayWriteFormat(requestParameters.get(EDITOR_FORMAT_PARAM), deps.editorFormat ?? EDITOR_FORMAT)) {
+        throw new AppError('forbidden', 'This tab is older than the page format.');
+      }
       // A read-only connection may sync, but its updates are dropped and
       // answered with a negative sync status.
       connectionConfig.readOnly = context.readOnly;

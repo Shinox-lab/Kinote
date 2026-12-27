@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
 import WebSocket from 'ws';
+import { EDITOR_FORMAT } from '@kinote/contracts';
 import { getCollabTokenSecret } from '@kinote/shared';
 import { createCollabServer, type CollabServer, type CollabServerDeps } from '../../src/server.js';
 
@@ -43,6 +44,8 @@ export function connectClient(args: {
   port: number;
   documentName: string;
   token: string;
+  /** The page format the tab says it was built for; the current one unless given, null to say nothing. */
+  format?: number | null;
   timeoutMs?: number;
 }): Promise<ConnectedClient> {
   const doc = new Y.Doc();
@@ -55,7 +58,7 @@ export function connectClient(args: {
       fn();
     };
     const socket = new HocuspocusProviderWebsocket({
-      url: `ws://127.0.0.1:${args.port}`,
+      url: `ws://127.0.0.1:${args.port}${args.format === null ? '' : `?format=${args.format ?? EDITOR_FORMAT}`}`,
       WebSocketPolyfill: WebSocket,
       // Never retry: a refused client must fail once, not reconnect forever.
       maxAttempts: 1,

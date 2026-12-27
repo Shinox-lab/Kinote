@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
 import WebSocket from 'ws';
+import { EDITOR_FORMAT, EDITOR_FORMAT_PARAM } from '@kinote/contracts';
 import { LatencyMeter, type LatencyStats } from './metrics.js';
 import { sleep } from './util.js';
 
@@ -162,7 +163,7 @@ export class VirtualEditor {
 
     const doc = new Y.Doc();
     const socket = new HocuspocusProviderWebsocket({
-      url: this.options.collabUrl,
+      url: `${this.options.collabUrl}?${EDITOR_FORMAT_PARAM}=${EDITOR_FORMAT}`,
       WebSocketPolyfill: WebSocket,
       maxAttempts: 0,
     });

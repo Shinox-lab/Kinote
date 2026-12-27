@@ -916,10 +916,17 @@ export const TreeResponseSchema = z.object({
 });
 export type TreeResponse = z.infer<typeof TreeResponseSchema>;
 
+export const CollabTokenRequestSchema = z.object({
+  /** The page format the tab was built for ({@link EDITOR_FORMAT}). */
+  format: z.number().int().min(1).optional(),
+});
+
 export const CollabTokenResponseSchema = z.object({
   token: z.string(),
   expiresAt: z.string(),
   access: z.enum(['read', 'write']),
+  /** The tab is older than the page format, so it may only read what it could otherwise write. */
+  outdated: z.boolean().default(false),
 });
 export type CollabTokenResponse = z.infer<typeof CollabTokenResponseSchema>;
 

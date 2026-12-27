@@ -1,7 +1,7 @@
 import * as Y from 'yjs';
 import { describe, expect, test } from 'vitest';
 import { pageHasText } from '../../../packages/core/src/pageContent.js';
-import { hasText } from '../src/lib/pageText.js';
+import { hasText, plainText } from '../src/lib/pageText.js';
 
 /** A page's live document holding these blocks. */
 function doc(...blocks: [name: string, text?: string][]): Y.Doc {
@@ -36,4 +36,11 @@ describe('whether a page has text, as its editor has it now', () => {
     ydoc.getMap('fields').set('price', '12');
     expect(hasText(ydoc)).toBe(pageHasText(ydoc));
   });
+});
+
+test('the words of a page to copy: a line for each block, whatever it is', () => {
+  expect(plainText(doc(['heading', 'Rent'], ['paragraph', 'Due on the 1st'], ['paragraph', ''], ['fileEmbed'], ['bulletListItem', 'Call Ana']))).toBe(
+    'Rent\nDue on the 1st\n\nCall Ana'
+  );
+  expect(plainText(new Y.Doc())).toBe('');
 });

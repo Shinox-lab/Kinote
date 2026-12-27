@@ -272,6 +272,8 @@ import { searchWiki } from '@kinote/core';
 import { fastifyLogger, type ApiLoggerOptions } from './logger.js';
 
 export interface ApiServerOptions {
+  /** The page format a tab must know to write (tests). Default: EDITOR_FORMAT. */
+  editorFormat?: number;
   /** Per-IP limit for sign-up and sign-in (each route counted separately). */
   authRateLimit?: AuthRateLimit;
   /**
@@ -970,7 +972,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   });
 
   app.post('/api/v1/pages/:id/collab-token', { config: { whenSuspended: 'allow' } }, async (req, reply) => {
-    const res = await issueCollabToken(actorOf(req), (req.params as any).id);
+    const res = await issueCollabToken(actorOf(req), (req.params as any).id, req.body, opts.editorFormat);
     return reply.send(parseReply(CollabTokenResponseSchema, res));
   });
 

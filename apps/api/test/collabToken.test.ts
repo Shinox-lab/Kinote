@@ -70,6 +70,30 @@ describe('POST /api/v1/pages/:id/collab-token', () => {
     expect(o.json().access).toBe('write');
   });
 
+  test('a tab from before the page format gets a read token and is told so', async () => {
+    const w = await world();
+    const next = buildTestApp({ editorFormat: 2 });
+    const from = async (app2: typeof next, payload?: unknown) => {
+      const res = await app2.inject({ method: 'POST', url: `/api/v1/pages/${w.page.id}/collab-token`, headers: w.editor.headers, ...(payload ? { payload } : {}) });
+      expect(res.statusCode, res.body).toBe(200);
+      const { access, outdated } = res.json();
+      return { access, outdated };
+    };
+    // One that says nothing is from before there was a format to say: 1.
+    expect(await from(next)).toEqual({ access: 'read', outdated: true });
+    expect(await from(next, { format: 1 })).toEqual({ access: 'read', outdated: true });
+    expect(await from(next, { format: 2 })).toEqual({ access: 'write', outdated: false });
+    // A tab newer than this server, while a release is going out.
+    expect(await from(next, { format: 3 })).toEqual({ access: 'write', outdated: false });
+
+    // Someone who may only read has nothing to reload for.
+    const viewer = await next.inject({ method: 'POST', url: `/api/v1/pages/${w.page.id}/collab-token`, headers: w.viewer.headers });
+    expect(viewer.json()).toMatchObject({ access: 'read', outdated: false });
+
+    const bad = await next.inject({ method: 'POST', url: `/api/v1/pages/${w.page.id}/collab-token`, headers: w.editor.headers, payload: { format: 'x' } });
+    expect(bad.statusCode).toBe(400);
+  });
+
   test('an archived page still yields a token', async () => {
     const w = await world();
     const archived = await app.inject({

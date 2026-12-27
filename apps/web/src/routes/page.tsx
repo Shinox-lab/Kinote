@@ -26,6 +26,7 @@ import { loadSession } from '../lib/session.js';
 import { blockHighlightCss, canCreatePages, visibleChanges } from '../lib/wiki.js';
 import { AppTopBar } from '../components/AppTopBar.js';
 import { Editor } from '../components/Editor.js';
+import { OutdatedNote } from '../components/OutdatedNote.js';
 import { HistoryDrawer } from '../components/HistoryDrawer.js';
 import { LifecycleMenu } from '../components/LifecycleMenu.js';
 import { PageHeader } from '../components/PageHeader.js';
@@ -144,6 +145,7 @@ export function PagePage() {
           </>
         }
       />
+      {livePage.outdated && !archived && <OutdatedNote ydoc={livePage.live?.ydoc ?? null} unsaved={livePage.unsaved} />}
       <article className={`mx-auto flex w-full ${pageWidthClass(width)} flex-col gap-4 pt-4`}>
         {/* The changed blocks wear their author's colour here, as in the sidebar's list; in
             "changes from this capture" mode the capture's blocks wear the Routing engine's instead. */}
