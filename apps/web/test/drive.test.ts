@@ -4,6 +4,7 @@ import {
   afterRemoval,
   canGoInto,
   changedWhen,
+  changedWhenInText,
   contentsShown,
   deleteQuestion,
   fileNameFrom,
@@ -248,4 +249,11 @@ test('a file keeps its ending when a new name is typed without one', () => {
   expect(fileNameFrom('notes.txt', 'notes.md')).toBe('notes.md');
   expect(fileNameFrom('README', 'Read me')).toBe('Read me');
   expect(fileNameFrom('.env', 'settings')).toBe('settings');
+});
+
+test('in a sentence a day has no capital', () => {
+  const now = new Date(2026, 11, 28, 9).getTime();
+  expect(changedWhenInText(new Date(2026, 11, 28, 8).toISOString(), now)).toBe('today');
+  expect(changedWhenInText(new Date(2026, 11, 27, 8).toISOString(), now)).toBe('yesterday');
+  expect(changedWhenInText(new Date(2026, 11, 2, 8).toISOString(), now)).toBe(changedWhen(new Date(2026, 11, 2, 8).toISOString(), now));
 });

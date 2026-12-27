@@ -344,7 +344,7 @@ export function FolderContents({
         aria-rowcount={items.length}
         onFocus={rows.onFocus}
         data-selecting={chosen.length > 0 ? '' : undefined}
-        className={view.layout === 'grid' ? 'grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3 max-md:grid-cols-2' : 'flex flex-col'}
+        className={view.layout === 'grid' ? 'grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3 max-md:grid-cols-2' : '@container flex flex-col'}
       >
         {items.map((item) => (
           <ContentsRow

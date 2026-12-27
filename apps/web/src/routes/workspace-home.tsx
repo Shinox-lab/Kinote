@@ -280,7 +280,7 @@ export function WorkspaceHomePage() {
     <>
       <AppTopBar crumbs={<span className="text-sm font-medium text-fg">Home</span>} right={canAdd && <NewMenu items={fresh.items} name="Kinote" />} />
       {fresh.inputs}
-      <div className="mx-auto w-full max-w-[820px]">
+      <div className="mx-auto w-full max-w-[820px] pt-4">
         {content}
       </div>
     </>

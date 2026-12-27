@@ -108,7 +108,8 @@ export function PreviewOverlay({ fileId }: { fileId: string }) {
       tabIndex={-1}
       onKeyDown={onKeyDown}
       {...spot}
-      className="fixed inset-0 z-[45] flex flex-col bg-page outline-none"
+      // The bar and the file stay in full view beside Details.
+      className={`fixed inset-0 z-[45] flex flex-col bg-page outline-none ${details && item ? 'lg:right-[340px]' : ''}`}
     >
       <header className="flex min-h-12 items-center gap-1 border-b border-line px-3">
         {file && <FileTypeTile name={file.title} mimeType={shown?.mimeType} size={20} />}

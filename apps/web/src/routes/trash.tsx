@@ -5,7 +5,7 @@ import { FileTypeTile } from '../components/FileTypeTile.js';
 import { CloseIcon, FolderIcon, PageIcon, TrashIcon } from '../components/icons.js';
 import { isKnownIcon } from '../lib/emoji.js';
 import { Button, ErrorNote, Loading } from '../components/ui.js';
-import { changedWhen } from '../lib/drive.js';
+import { changedWhenInText } from '../lib/drive.js';
 import { whenLabel } from '../lib/history.js';
 import { useSpaceName, useTrash } from '../lib/queries.js';
 import { useContentsActions } from '../lib/useContentsActions.js';
@@ -143,7 +143,7 @@ export function TrashPage() {
                     <span className="truncate text-xs text-muted">
                       {where(item, spaceName(item))} · deleted{' '}
                       <time dateTime={item.deletedAt} title={whenLabel(item.deletedAt)}>
-                        {changedWhen(item.deletedAt)}
+                        {changedWhenInText(item.deletedAt)}
                       </time>
                       {item.deletedBy && ` by ${item.deletedBy}`}
                     </span>

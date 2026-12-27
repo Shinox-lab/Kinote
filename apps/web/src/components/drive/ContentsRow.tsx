@@ -217,7 +217,7 @@ export const ContentsRow = memo(function ContentsRow({
         </div>
       ) : (
         <>
-          <div role="gridcell" className="flex min-w-0 flex-1 items-center gap-2">
+          <div role="gridcell" className="flex min-w-0 flex-1 items-center gap-2 md:pr-3">
             {tick}
             <ItemIcon item={item} />
             <span className="flex min-w-0 flex-1 flex-col md:flex-row md:items-center md:gap-2">
@@ -233,7 +233,7 @@ export const ContentsRow = memo(function ContentsRow({
               {when}
             </time>
           </div>
-          <div role="gridcell" className="w-32 shrink-0 truncate text-xs text-muted max-lg:hidden">
+          <div role="gridcell" className="hidden w-32 shrink-0 truncate text-xs text-muted @3xl:block">
             {item.changedBy}
           </div>
           <div role="gridcell" className="w-20 shrink-0 text-right text-xs tabular-nums text-muted max-md:hidden">

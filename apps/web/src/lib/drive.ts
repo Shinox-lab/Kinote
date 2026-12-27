@@ -96,6 +96,9 @@ export function changedWhen(iso: string, now = Date.now()): string {
   return then.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(then.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) });
 }
 
+/** The same inside a sentence: "deleted today". */
+export const changedWhenInText = (iso: string, now = Date.now()): string => changedWhen(iso, now).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase());
+
 type Named = { title: string };
 type Refused = Named & { message: string };
 const quoted = (title: string) => `“${title}”`;

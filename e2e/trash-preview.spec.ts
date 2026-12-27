@@ -25,7 +25,7 @@ test('a folder deleted with what is in it is one line in Trash, found by name, a
   await sidebar(page).getByRole('link', { name: 'Trash' }).click();
   await expect(rowsOf(page)).toHaveCount(1);
   const row = page.getByRole('row', { name: /^2025, and 1 item inside, was in Docs › Contracts/ });
-  await expect(row).toContainText('deleted Today by Olive Owner');
+  await expect(row).toContainText('deleted today by Olive Owner');
 
   const search = page.getByRole('searchbox', { name: 'Search in Trash' });
   await search.fill('nothing like it');

@@ -152,6 +152,7 @@ export function PagePage() {
         <PageHeader
           page={page}
           canEdit={controls.move}
+          folder={written === false && page.collection === null}
           onRenamed={changed}
           meta={
             <div className="flex flex-wrap items-center gap-2">

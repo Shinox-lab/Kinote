@@ -4,7 +4,7 @@ import type { PageDetails, TreeResponse } from '@kinote/contracts';
 import { api } from '../lib/api.js';
 import { isKnownIcon, PAGE_ICONS } from '../lib/emoji.js';
 import { useWorkspace } from '../lib/queries.js';
-import { PageIcon } from './icons.js';
+import { FolderIcon, PageIcon } from './icons.js';
 import { ErrorNote } from './ui.js';
 
 const TREE_KEYS = ['tree', 'archived'];
@@ -22,10 +22,13 @@ export function PageIconPicker({
   pageId,
   icon,
   canEdit,
+  folder = false,
 }: {
   pageId: string;
   icon: string | null;
   canEdit: boolean;
+  /** Nothing is written on the page. */
+  folder?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -94,7 +97,7 @@ export function PageIconPicker({
   const known = isKnownIcon(icon) ? icon : null;
   const shown = (
     <span aria-hidden="true" className={known === null ? 'text-muted' : undefined}>
-      {known ?? <PageIcon />}
+      {known ?? (folder ? <FolderIcon /> : <PageIcon />)}
     </span>
   );
 

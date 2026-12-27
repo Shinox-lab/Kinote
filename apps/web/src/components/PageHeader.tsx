@@ -18,11 +18,14 @@ export function PageHeader({
   canEdit,
   meta,
   onRenamed,
+  folder,
 }: {
   page: PageDetails;
   canEdit: boolean;
   meta?: ReactNode;
   onRenamed: () => void;
+  /** Nothing is written on it: it looks as it does in a list. */
+  folder?: boolean;
 }) {
   const [renaming, setRenaming] = useState(() => startsWithTitleEdit(page.id));
   const shownPage = useRef(page.id);
@@ -53,7 +56,7 @@ export function PageHeader({
 
   return (
     <header className="flex flex-col gap-2">
-      <PageIconPicker pageId={page.id} icon={page.icon} canEdit={canEdit} />
+      <PageIconPicker pageId={page.id} icon={page.icon} canEdit={canEdit} folder={folder} />
       {renaming ? (
         <TitleInput
           title={page.title}

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { NeedsPlaceResponse } from '@kinote/contracts';
 import { captureText } from '../lib/capture.js';
-import { changedWhen } from '../lib/drive.js';
+import { changedWhenInText } from '../lib/drive.js';
 import { useNeedsPlace, useWorkspace } from '../lib/queries.js';
 import { useContentsActions } from '../lib/useContentsActions.js';
 import { DocumentLink } from './DocumentLink.js';
@@ -56,7 +56,7 @@ export function NeedsPlace() {
         <ul className="flex flex-col divide-y divide-line rounded-lg border border-line bg-surface">
           {shown.map((item) => (
             <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-              <label className="flex items-center max-md:min-h-11 max-md:min-w-8">
+              <label className="flex items-center max-md:min-h-11">
                 <input type="checkbox" aria-label={`Select ${item.title}`} checked={picked.has(item.id)} onChange={() => toggle(item.id)} className={CHECK} />
               </label>
               <ItemIcon item={item} />
@@ -64,9 +64,9 @@ export function NeedsPlace() {
                 <DocumentLink tenantSlug={tenant.slug} kind={item.kind} id={item.id} className="block truncate text-sm font-medium text-fg hover:underline">
                   {item.title}
                 </DocumentLink>
-                <p className="truncate text-xs text-muted">{item.reason ? captureText(item.reason) : `Added ${changedWhen(item.changedAt)}`}</p>
+                <p className="truncate text-xs text-muted">{item.reason ? captureText(item.reason) : `Added ${changedWhenInText(item.changedAt)}`}</p>
               </div>
-              <div className="flex gap-1 max-md:w-full max-md:pl-11">
+              <div className="flex gap-1 max-md:w-full max-md:pl-14">
                 <button
                   type="button"
                   aria-label={`Choose a place for ${item.title}`}
