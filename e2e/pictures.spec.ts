@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { docxWithPicture } from './fixtures.js';
 import { addMember, createPageInSpace, editorOf, expectConnected, openAs, pngFile, rowOf, seedWorld, textFile, typeAtEnd, uploadViaApi, type TestFile } from './support.js';
 
 /** A paste as a program put it on the clipboard: words in some forms, and files. */
@@ -205,4 +206,30 @@ test('the grid shows small pictures, and a picture shows its small one until the
   expect(await width(shown)).toBeLessThan(900);
   give();
   await expect.poll(() => width(shown)).toBe(900);
+});
+
+test('a preview shows the pictures inside a Word file, and the ones a Markdown file names in its folder; none from the web', async ({ browser, request }) => {
+  const world = await seedWorld(request, { reviewRequired: false });
+  const up = (file: TestFile) => uploadViaApi(request, world, world.owner, file);
+  const word = await up(docxWithPicture('Tour.docx', world.suffix, 'The way in', { alt: 'Front door', png: pngFile('x.png', 200, 100).buffer }));
+  await up(pngFile('Front desk.png', 300, 200, 60));
+  const guide = await up(
+    textFile('Guide.md', 'text/markdown', ['# Guide', '![The desk](images/Front%20desk.png)', '![A map](https://pictures.example/map.png)', '![Plan](plan.png)', `End ${world.suffix}`].join('\n\n'))
+  );
+  const page = await openAs(browser, world, world.owner);
+  const outside: string[] = [];
+  page.on('request', (r) => r.url().includes('pictures.example') && outside.push(r.url()));
+  const preview = page.getByRole('region', { name: 'Preview' });
+  const width = (name: string) => preview.getByRole('img', { name }).evaluate((el) => (el as HTMLImageElement).naturalWidth);
+
+  await page.goto(`/w/${world.slug}/f/${word}`);
+  await expect(preview).toContainText('The way in');
+  await expect.poll(() => width('Front door')).toBe(200);
+
+  await page.goto(`/w/${world.slug}/f/${guide}`);
+  await expect.poll(() => width('The desk')).toBe(300);
+  await expect(preview).toContainText('Picture from the web, not shown: A map');
+  await expect(preview).toContainText('Picture not found in this folder: plan.png');
+  await expect(preview.locator('img')).toHaveCount(1);
+  expect(outside).toEqual([]);
 });

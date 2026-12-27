@@ -18,16 +18,19 @@ export default function PptxViewer({ versionId, page }: { versionId: string; pag
   if (data.pageCount === null) return <p className="text-sm text-muted">The text is still being read.</p>;
   if (data.sections.length === 0) return <p className="text-sm text-muted">No text was found in this presentation.</p>;
   return (
-    <ol aria-label="Slides" className="flex flex-col gap-3">
-      {data.sections.map((s, i) => {
-        const slide = s.pageFrom ?? i + 1;
-        return (
-          <li key={i} id={`slide-${slide}`} className="rounded-md border border-line bg-surface p-3">
-            <h3 className="mb-1 text-xs font-medium text-muted">Slide {slide}</h3>
-            <pre className="whitespace-pre-wrap break-words font-sans text-sm">{s.text}</pre>
-          </li>
-        );
-      })}
-    </ol>
+    <>
+      <p className="mb-3 text-sm text-muted">Only the words are shown here. Download to see the slides.</p>
+      <ol aria-label="Slides" className="flex flex-col gap-3">
+        {data.sections.map((s, i) => {
+          const slide = s.pageFrom ?? i + 1;
+          return (
+            <li key={i} id={`slide-${slide}`} className="rounded-md border border-line bg-surface p-3">
+              <h3 className="mb-1 text-xs font-medium text-muted">Slide {slide}</h3>
+              <pre className="whitespace-pre-wrap break-words font-sans text-sm">{s.text}</pre>
+            </li>
+          );
+        })}
+      </ol>
+    </>
   );
 }

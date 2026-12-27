@@ -7,11 +7,13 @@ import { Button, ErrorNote, Loading } from './ui.js';
 
 /** The first lines of the text read from a file waiting for review, fetched when first opened. */
 export function FileReviewPreview({
+  fileId,
   versionId,
   title,
   version,
   autoOpen = false,
 }: {
+  fileId: string;
   versionId: string;
   title: string;
   /** The file itself, so a reviewer can look at the page/image, not only its extracted text. */
@@ -26,7 +28,7 @@ export function FileReviewPreview({
     <div className="flex flex-col gap-2">
       {version && (
         <section aria-label="File preview" className="rounded-lg bg-file-mat p-2">
-          <FileViewer version={version} />
+          <FileViewer version={version} fileId={fileId} />
         </section>
       )}
       {!autoOpen && (

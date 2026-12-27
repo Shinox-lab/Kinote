@@ -3,11 +3,13 @@ import { Loading } from '../components/ui.js';
 import { Html } from './Html.js';
 import { PROSE } from './prose.js';
 import { docxToHtml } from './docx.js';
+import { useObjectUrls } from '../lib/useObjectUrls.js';
 import { useAsyncOrThrow } from './useAsyncOrThrow.js';
 
-/** Word's text and structure, cleaned (see sanitize.ts); pictures are not shown. A file Word's reader refuses falls back to the download. */
+/** Word's text, structure and pictures, cleaned (see sanitize.ts). A file Word's reader refuses falls back to the download. */
 export default function DocxViewer({ bytes, versionId }: { bytes: ArrayBuffer; versionId: string }) {
-  const html = useAsyncOrThrow(versionId, () => withTimeout(docxToHtml(bytes), VIEWER_TIMEOUT_MS));
-  if (html === undefined) return <Loading what="document" />;
-  return <Html html={html} className={PROSE} />;
+  const read = useAsyncOrThrow(versionId, () => withTimeout(docxToHtml(bytes), VIEWER_TIMEOUT_MS));
+  const pictures = useObjectUrls(read?.pictures);
+  if (read === undefined) return <Loading what="document" />;
+  return <Html html={read.html} className={PROSE} pictures={pictures} />;
 }

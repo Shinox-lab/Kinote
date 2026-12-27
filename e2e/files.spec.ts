@@ -462,6 +462,7 @@ test('a PDF opens on the page a search result points to, and a slide deck as tex
   await expect(slides.getByRole('listitem')).toHaveCount(3);
   await expect(slides).toContainText(`Welcome slide ${world.suffix}`);
   await expect(slides.getByRole('listitem').nth(1)).toContainText('Slide 2');
+  await expect(page.getByText('Only the words are shown here. Download to see the slides.')).toBeVisible();
 });
 
 test('a search result for a file opens it on the page the text is on', async ({ browser, request }) => {

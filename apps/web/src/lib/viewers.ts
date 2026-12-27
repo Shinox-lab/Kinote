@@ -11,6 +11,9 @@ export const PREVIEW_LIMIT_BYTES = 25 * 1024 * 1024;
 export const VIEWER_TIMEOUT_MS = 15_000;
 /** The most characters of a text file the page shows. */
 export const TEXT_PREVIEW_CHARS = 1_000_000;
+/** The most pictures inside one document the page shows, and the most of their bytes. */
+export const MOST_PICTURES = 100;
+export const MOST_PICTURE_BYTES = 30 * 1024 * 1024;
 
 const KIND: Record<string, ViewerKind> = {
   [MIME.md]: 'markdown',

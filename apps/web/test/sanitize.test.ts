@@ -66,6 +66,32 @@ describe('sanitizeHtml: what is removed', () => {
   });
 });
 
+describe('sanitizeHtml: pictures a viewer brings', () => {
+  const made = new Map([['a & b.png', 'blob:http://k/1']]);
+
+  test('a picture shows only from the address the viewer made for it, with its words and nothing else', () => {
+    const out = sanitizeHtml('<p>x<img src="a &amp; b.png" alt="Desk" onerror="x()" srcset="https://evil.example/x" width="1" class="c"></p>', made);
+    const img = dom(out).querySelector('img')!;
+    expect(img.getAttribute('src')).toBe('blob:http://k/1');
+    expect(img.getAttributeNames().sort()).toEqual(['alt', 'src']);
+    expect(img.alt).toBe('Desk');
+  });
+
+  test.each([['https://evil.example/x.png'], ['data:image/png;base64,AAAA'], ['blob:http://k/1'], ['blob:http://k/2'], ['other.png'], ['']])(
+    'markup that names %s itself gets no picture',
+    (src) => {
+      expect(sanitizeHtml(`<p>a<img src="${src}">b</p>`, made)).toBe('<p>ab</p>');
+    }
+  );
+
+  test('a picture address is no address for a link or anything else', () => {
+    expect(sanitizeHtml('<p src="a &amp; b.png" alt="q">t</p>', made)).toBe('<p>t</p>');
+    expect(dom(sanitizeHtml('<a href="blob:http://k/1">t</a>', made)).querySelector('a')?.hasAttribute('href')).toBe(false);
+    // And the next document gets none of this one's.
+    expect(sanitizeHtml('<img src="a &amp; b.png">')).toBe('');
+  });
+});
+
 describe('sanitizeHtml: what is kept', () => {
   test('an https link keeps its address and gets safe attributes', () => {
     const out = sanitizeHtml('<a href="https://ok.example/a?b=1" class="x" onclick="y()">link</a>');

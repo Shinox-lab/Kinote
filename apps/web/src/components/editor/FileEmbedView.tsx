@@ -179,7 +179,7 @@ export function FileEmbedView({ props, edit }: { props: EmbedProps; edit: { upda
         below={
           showing && (
             <div className="max-h-[32rem] overflow-auto border-t border-line bg-page">
-              <FileViewer version={version} />
+              <FileViewer version={version} fileId={file.id} />
             </div>
           )
         }

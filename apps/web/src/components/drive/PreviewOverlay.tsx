@@ -177,7 +177,7 @@ export function PreviewOverlay({ fileId }: { fileId: string }) {
       <div className="min-h-0 flex-1 overflow-auto bg-file-mat p-3 md:p-6">
         <div data-viewer className="mx-auto max-w-5xl">
           {file && shown ? (
-            <FileViewer key={shown.id} version={shown} />
+            <FileViewer key={shown.id} version={shown} fileId={file.id} />
           ) : isPending ? (
             <Loading what="preview" />
           ) : error ? (

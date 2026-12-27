@@ -343,6 +343,7 @@ export function FilePage() {
             <section aria-label="Preview" className="rounded-lg bg-file-mat p-3 md:p-4">
               <FileViewer
                 version={viewed}
+                fileId={file.id}
                 page={search.page}
                 onSave={canEditSpreadsheet ? saveEditedFile : undefined}
                 onDirtyChange={canEditSpreadsheet ? setEditorDirty : undefined}

@@ -201,7 +201,7 @@ function ReviewDetail({
           )
         ) : null
       ) : (
-        <FileReviewPreview versionId={version.id} title={item.document.title} version={reviewFile ?? undefined} autoOpen />
+        <FileReviewPreview fileId={item.document.id} versionId={version.id} title={item.document.title} version={reviewFile ?? undefined} autoOpen />
       )}
       </div>
 
