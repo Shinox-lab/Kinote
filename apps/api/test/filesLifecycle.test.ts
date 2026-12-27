@@ -228,7 +228,7 @@ describe('file lifecycle', () => {
     const up = await upload(c.editor.headers, c.docs.id, 'scan.pdf', '%PDF-1.7\nno marker: the fake extractor cannot read this');
     await settle(c.tenant.id);
     assert.equal((await versionRow(c.tenant.id, up.version.id)).status, 'failed');
-    extractor = { extract: () => new FakeExtractor().extract({ body: new TextEncoder().encode('FAKE-EXTRACT\nclosed on 25 December'), fileName: 'scan.pdf', file: {} as never }) };
+    extractor = { thumbnails: async () => null, extract: () => new FakeExtractor().extract({ body: new TextEncoder().encode('FAKE-EXTRACT\nclosed on 25 December'), fileName: 'scan.pdf', file: {} as never }) };
     await archiveAndRestore(c, up.document.id);
     const back = await versionRow(c.tenant.id, up.version.id);
     assert.equal(back.status, 'extracting');
@@ -377,6 +377,7 @@ describe('file lifecycle', () => {
     const c = await setup();
     let down = true;
     extractor = {
+      thumbnails: async () => null,
       extract: async (input) => {
         if (down) throw new AppError('extractor_unavailable');
         return new FakeExtractor().extract(input);

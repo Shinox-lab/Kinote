@@ -11,6 +11,9 @@ export const MAX_CONTENTS_IDS = 200;
 export const ContentsStateSchema = z.enum(['ok', 'draft', 'review', 'reading', 'failed', 'unreadable', 'rejected', 'paused', 'removed', 'hidden']);
 export type ContentsState = z.infer<typeof ContentsStateSchema>;
 
+/** Whether `GET /versions/:id/thumbnail` has something to give. */
+export const ThumbnailStateSchema = z.enum(['ready', 'none']);
+
 export const ContentsItemSchema = z.object({
   id: z.string().uuid(),
   kind: z.enum(['page', 'file']),
@@ -33,6 +36,8 @@ export const ContentsItemSchema = z.object({
   fixed: z.boolean(),
   /** A file its source keeps up to date. */
   fromSource: z.boolean(),
+  /** Whether there is a small picture of that version; null: none yet, or not a file. */
+  thumbnail: ThumbnailStateSchema.nullable(),
   isCollection: z.boolean(),
 });
 export type ContentsItem = z.infer<typeof ContentsItemSchema>;

@@ -125,8 +125,8 @@ async function itemsIn(tx: DbTransaction, actor: Actor, { space, effectiveRole }
       liveChanged: pages.liveChangedSinceSnapshot,
       liveUpdatedAt: pages.liveUpdatedAt,
       agentChangedAt: pages.agentChangedAt,
-      latest: { id: latest.id, number: latest.number, status: latest.status, extractedKey: latest.extractedKey, sizeBytes: latest.sizeBytes, contentHash: latest.contentHash, createdAt: latest.createdAt, createdByType: latest.createdByType, createdBy: latest.createdBy },
-      published: { id: published.id, sizeBytes: published.sizeBytes, contentHash: published.contentHash, createdAt: published.createdAt, createdByType: published.createdByType, createdBy: published.createdBy },
+      latest: { id: latest.id, number: latest.number, status: latest.status, extractedKey: latest.extractedKey, sizeBytes: latest.sizeBytes, contentHash: latest.contentHash, thumbnail: latest.thumbnail, createdAt: latest.createdAt, createdByType: latest.createdByType, createdBy: latest.createdBy },
+      published: { id: published.id, sizeBytes: published.sizeBytes, contentHash: published.contentHash, thumbnail: published.thumbnail, createdAt: published.createdAt, createdByType: published.createdByType, createdBy: published.createdBy },
       indexedNumber: indexed.number,
       collectionId: collections.documentId,
       itemsInside: sql<number>`(${tx.select({ n: sql`count(*)::int` }).from(child).where(and(eq(child.tenantId, documents.tenantId), eq(child.parentId, documents.id), seen(child)))})`,
@@ -185,6 +185,7 @@ async function itemsIn(tx: DbTransaction, actor: Actor, { space, effectiveRole }
         contentHash: null,
         fixed: fixed.has(doc.id),
         fromSource: false,
+        thumbnail: null,
       };
     }
     const viewer = effectiveRole === 'viewer';
@@ -202,6 +203,7 @@ async function itemsIn(tx: DbTransaction, actor: Actor, { space, effectiveRole }
       contentHash: ver?.contentHash ?? null,
       fixed: false,
       fromSource: doc.placement === 'synced' && doc.sourceId !== null,
+      thumbnail: ver?.thumbnail ?? null,
     };
   });
   const names = await resolveActorNames(tx, actor.tenantId, items.map((i) => i.by));

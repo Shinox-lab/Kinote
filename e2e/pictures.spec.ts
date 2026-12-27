@@ -18,7 +18,7 @@ async function paste(page: Page, words: Record<string, string>, files: TestFile[
 const pictures = (page: Page) => page.locator('[data-picture]');
 const image = (page: Page, name: string | RegExp) => pictures(page).getByRole('img', { name });
 /** How much of the text's width the picture takes, in percent. */
-const share = (page: Page) => pictures(page).first().evaluate((el) => Math.round((el.offsetWidth / el.parentElement!.clientWidth) * 100));
+const share = (page: Page) => pictures(page).first().evaluate((el) => Math.round(((el as HTMLElement).offsetWidth / el.parentElement!.clientWidth) * 100));
 async function fromMenu(page: Page, name: string, item: string) {
   await pictures(page).first().hover();
   await page.getByRole('button', { name: `Picture ${name}` }).click();
@@ -177,4 +177,32 @@ test('on a phone the picture fits, and its menu does the sizing', async ({ brows
   await page.getByRole('button', { name: 'Picture desk.png' }).click();
   await page.getByRole('menuitemradio', { name: 'Small' }).click();
   await expect.poll(() => share(page)).toBe(33);
+});
+
+test('the grid shows small pictures, and a picture shows its small one until the whole one is there', async ({ browser, request }) => {
+  const world = await seedWorld(request, { reviewRequired: false });
+  await uploadViaApi(request, world, world.owner, pngFile('desk.png', 900, 600));
+  await uploadViaApi(request, world, world.owner, textFile('notes.txt', 'text/plain', 'words'));
+  const page = await openAs(browser, world, world.owner);
+  // The whole picture is held back, so what shows before it can be seen.
+  let give = () => {};
+  const held = new Promise<void>((r) => (give = r));
+  await page.route(/\/versions\/[^/]+\/file/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`/w/${world.slug}/s/${world.spaceSlug}`);
+  await page.getByRole('button', { name: 'Grid' }).click();
+  const small = rowOf(page, 'desk.png').locator('img');
+  await expect(small).toBeVisible();
+  const width = (img: ReturnType<Page['locator']>) => img.evaluate((el) => (el as HTMLImageElement).naturalWidth);
+  expect(await width(small)).toBeLessThan(900);
+  await expect(rowOf(page, 'notes.txt').locator('img')).toHaveCount(0);
+
+  await rowOf(page, 'desk.png').dblclick();
+  const shown = page.getByRole('dialog', { name: 'Preview of desk.png' }).locator('img').filter({ visible: true });
+  await expect(shown).toBeVisible();
+  expect(await width(shown)).toBeLessThan(900);
+  give();
+  await expect.poll(() => width(shown)).toBe(900);
 });

@@ -501,6 +501,7 @@ export const api = {
   versionText: (id: string) => request(`/api/v1/versions/${e(id)}/text`, VersionTextSchema),
   versionChunks: (id: string) => request(`/api/v1/versions/${e(id)}/chunks`, ChunkInspectorSchema),
   versionFile: (id: string) => fetchBytes(`/api/v1/versions/${e(id)}/file`),
+  versionThumbnail: (id: string, size: 320 | 640) => fetchBytes(`/api/v1/versions/${e(id)}/thumbnail?size=${size}`),
   mediaUrl: (id: string) => request(`/api/v1/versions/${e(id)}/media-url`, MediaUrlSchema, send('POST')),
 
   // Agents (admin)

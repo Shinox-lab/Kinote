@@ -20,6 +20,10 @@ export function sortContents<T extends Pick<ContentsItem, 'kind' | 'title' | 'ch
   return [...items].sort((a, b) => (a.kind !== b.kind ? (a.kind === 'page' ? -1 : 1) : sign * compare(a, b) || byName.compare(a.title, b.title)));
 }
 
+/** A file in it is being read, or was just uploaded and its small picture is on the way: worth another look in seconds. */
+export const settling = (items: readonly Pick<ContentsItem, 'kind' | 'state' | 'thumbnail' | 'changedAt'>[], now = Date.now()): boolean =>
+  items.some((i) => i.state === 'reading' || (i.kind === 'file' && i.thumbnail === null && now - Date.parse(i.changedAt) < 60_000));
+
 export interface Selection {
   ids: ReadonlySet<string>;
   /** Where a range starts: the last one chosen by itself. */

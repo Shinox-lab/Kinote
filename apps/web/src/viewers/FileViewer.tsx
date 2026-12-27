@@ -5,6 +5,8 @@ import { tooBigToPreview, viewerFor, type ViewerKind } from '../lib/viewers.js';
 import { DownloadCard } from './DownloadCard.js';
 import { ViewerBoundary } from './ViewerBoundary.js';
 import { useFileBytes } from '../lib/useFileBytes.js';
+import { useThumbnail } from '../lib/useThumbnail.js';
+import { PICTURE } from './picture.js';
 
 /** What every viewer gets: the bytes, the version they belong to, the place to open, and optional editing. */
 export interface ViewerProps {
@@ -47,6 +49,13 @@ const VIEWERS: Partial<Record<ViewerKind, ComponentType<ViewerProps>>> = {
   image: ({ bytes, version }) => <ImageViewer bytes={bytes} mimeType={version.mimeType} name={version.fileName} />,
 };
 
+/** Until the file is here: a picture shows its small one, so opening it is not a blank screen. */
+function Waiting({ version }: { version: FileVersion }) {
+  const url = useThumbnail(version.thumbnail === 'ready' && version.mimeType.startsWith('image/') ? version.id : null, 640);
+  if (!url) return <Loading what="preview" />;
+  return <div className="flex justify-center"><img src={url} alt={version.fileName} className={PICTURE} /></div>;
+}
+
 function Bytes({
   version,
   kind,
@@ -64,7 +73,7 @@ function Bytes({
 }) {
   const { data, error, isPending } = useFileBytes(version.id);
   const View = VIEWERS[kind];
-  if (isPending) return <Loading what="preview" />;
+  if (isPending) return <Waiting version={version} />;
   if (error || !data || !View) return <DownloadCard version={version} reason="This file can't be previewed." />;
   return (
     <View
@@ -108,7 +117,7 @@ export function FileViewer({
   return (
     // Keyed by version: another version starts from a clean viewer.
     <ViewerBoundary key={version.id} fallback={fallback}>
-      <Suspense fallback={<Loading what="preview" />}>
+      <Suspense fallback={<Waiting version={version} />}>
         {kind === 'pptx' ? (
           <PptxViewer versionId={version.id} page={page} />
         ) : kind === 'audio' || kind === 'video' ? (

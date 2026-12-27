@@ -2,11 +2,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { countSeats } from '@kinote/core';
+import { FakeExtractor, countSeats } from '@kinote/core';
 import { getDb, memberships, partnerEvents, partnerPeople, partnerSignInLinks, periodOf, sessions, tenantLimits, tenantUsage, users, withTenantTx } from '@kinote/db';
 import type { PartnerAccount } from '@kinote/contracts';
 import { ALLOWED_ROUTES } from '../src/auth/partnerPeople.js';
 import { InMemoryObjectStorage } from '@kinote/shared';
+import { runPendingJobsForTenant } from '../../worker/src/runner.js';
 import { bootstrapTenant, buildTestApp, useTestDb } from './support/testkit.js';
 import { uploadRequest } from './support/multipart.js';
 import { makePartner, partnerClient, PUBLIC_URL, signInPerson, spa, useLink } from './support/partnerkit.js';
@@ -15,15 +16,17 @@ const ID = spa().external_id;
 
 describe("a partner's sign-in links", () => {
   let app: ReturnType<typeof buildTestApp>;
+  let storage: InMemoryObjectStorage;
   let api: ReturnType<typeof partnerClient>;
   let a: PartnerAccount;
   let revoked: Array<{ tenantId: string; userId?: string }>;
   useTestDb();
   beforeEach(async () => {
     revoked = [];
+    storage = new InMemoryObjectStorage();
     app = buildTestApp({
       publicUrl: PUBLIC_URL,
-      storage: new InMemoryObjectStorage(),
+      storage,
       billingUrl: 'https://billing.example/upgrade',
       collab: { revoke: async (t: { tenantId: string; userId?: string }) => void revoked.push(t) } as never,
     });
@@ -104,6 +107,10 @@ describe("a partner's sign-in links", () => {
     expect((await get(`/api/v1/pages/${a.folders.website}?meta=1`, p.headers)).statusCode).toBe(200);
     const file = await app.inject(uploadRequest('/api/v1/files', p.headers, { name: 'menu.txt', data: 'Facial 100' }, { space_id: a.space.id, parent_id: a.folders.treatments }));
     expect(file.statusCode, file.body).toBe(201);
+    const picture = await app.inject(uploadRequest('/api/v1/files', p.headers, { name: 'room.pdf', data: '%PDF-1.7\nFAKE-EXTRACT\nx' }, { space_id: a.space.id, parent_id: a.folders.treatments }));
+    await runPendingJobsForTenant(a.account_id, { storage, extractor: new FakeExtractor() });
+    const small = await get(`/api/v1/versions/${picture.json().version.id}/thumbnail?size=320`, p.headers);
+    expect([small.statusCode, small.headers['content-type']]).toEqual([200, 'image/webp']);
   });
 
   it('every other address is refused: people, keys, plan, exports, new workspaces, connections', async () => {

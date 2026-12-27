@@ -202,6 +202,8 @@ export const versions = pgTable(
     extractedKey: text('extracted_key'),
     /** File versions: no readable text (an image without words, audio, video). */
     noText: boolean('no_text').notNull().default(false),
+    /** File versions: whether small pictures of it are in storage beside it. Null: not tried yet. */
+    thumbnail: text('thumbnail', { enum: ['ready', 'none'] }),
   },
   (t) => [
     uniqueIndex('versions_doc_number_idx').on(t.tenantId, t.documentId, t.number),

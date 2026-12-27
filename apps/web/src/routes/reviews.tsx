@@ -113,6 +113,7 @@ function ReviewDetail({
         mimeType: item.file.mimeType,
         sizeBytes: item.file.sizeBytes,
         hasText: true,
+        thumbnail: null,
       }
     : null;
 

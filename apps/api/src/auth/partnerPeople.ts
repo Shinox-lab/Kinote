@@ -61,6 +61,7 @@ export const ALLOWED_ROUTES: ReadonlySet<string> = new Set([
   'GET /api/v1/versions/:id/diff',
   'GET /api/v1/versions/:id/file',
   'GET /api/v1/versions/:id/text',
+  'GET /api/v1/versions/:id/thumbnail',
   'POST /api/v1/versions/:id/media-url',
   'POST /api/v1/versions/:id/retry',
   // Files.

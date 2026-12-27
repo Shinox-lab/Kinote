@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream';
+import { z } from 'zod';
 import { AppError, ExtractedDocumentSchema, type ExtractedDocument } from '@kinote/contracts';
 import type { DetectedFile } from './detect.js';
 
@@ -16,9 +17,30 @@ async function bytesOf(body: Uint8Array | Readable): Promise<Uint8Array> {
   return new Uint8Array(Buffer.concat(chunks));
 }
 
+export const THUMBNAIL_SIZES = [320, 640] as const;
+export type ThumbnailSize = (typeof THUMBNAIL_SIZES)[number];
+export type Thumbnails = Record<ThumbnailSize, Uint8Array>;
+
+/** What small pictures are made of, by the type the server gave the file at upload. */
+export const THUMBNAIL_TYPES: Readonly<Record<string, string>> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpeg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'application/pdf': 'pdf',
+};
+
+export interface ThumbnailInput {
+  body: Uint8Array | Readable;
+  /** One of the values of `THUMBNAIL_TYPES`. */
+  type: string;
+}
+
 /** Turns a file's bytes into text with structure. Throws `AppError`s: `extractor_unavailable` (retry), `file_unreadable`, `file_read_timeout`, `file_text_too_large`. */
 export interface Extractor {
   extract(input: ExtractInput): Promise<ExtractedDocument>;
+  /** Small WebP pictures of a picture or a PDF's first page; null when none can be made. Throws `extractor_unavailable`. */
+  thumbnails(input: ThumbnailInput): Promise<Thumbnails | null>;
 }
 
 function withCause(error: AppError, cause: unknown): AppError {
@@ -44,9 +66,19 @@ export class UnavailableExtractor implements Extractor {
   async extract(): Promise<ExtractedDocument> {
     throw new AppError('extractor_unavailable');
   }
+
+  async thumbnails(): Promise<Thumbnails | null> {
+    throw new AppError('extractor_unavailable');
+  }
 }
 
 const MARKER_LINE = /^FAKE-EXTRACT(?:-(DOWN|EMPTY))?[ \t]*$/m;
+
+/** Real WebP pictures of one colour, blue for the small size and orange for the large, so a browser test can show them. */
+const FAKE_THUMBNAILS = {
+  320: 'UklGRj4AAABXRUJQVlA4IDIAAADQAgCdASogABgAPxGCuVWsKKWjKAgBgCIJZQAAPaOgAP6XF/uk/U/0X/VVPX4pMYAAAA==',
+  640: 'UklGRkYAAABXRUJQVlA4IDoAAACQAwCdASpAADAAPxGIvlksKSajoqgBgCIJZwB2AAA/2mMcPgzAAPuO/+G1Vlbf+RSLGJ4JhkM4QAAA',
+};
 
 /**
  * A deterministic extractor for tests and local e2e: the file's bytes carry
@@ -84,7 +116,19 @@ export class FakeExtractor implements Extractor {
       })),
     };
   }
+
+  async thumbnails({ body }: ThumbnailInput): Promise<Thumbnails | null> {
+    const marker = MARKER_LINE.exec(new TextDecoder('utf-8').decode(await bytesOf(body)));
+    if (marker?.[1] === 'DOWN') throw new AppError('extractor_unavailable');
+    if (!marker) return null;
+    return { 320: new Uint8Array(Buffer.from(FAKE_THUMBNAILS[320], 'base64')), 640: new Uint8Array(Buffer.from(FAKE_THUMBNAILS[640], 'base64')) };
+  }
 }
+
+/** Longest wait for small pictures: the service gives each 20 seconds, one at a time. */
+const THUMBNAIL_WAIT_MS = 60_000;
+
+const ThumbnailsAnswer = z.object({ '320': z.string().min(1).base64(), '640': z.string().min(1).base64() });
 
 /** The Docling service over HTTP: `POST {url}/extract` with the bytes, the name and the type. */
 export class HttpExtractor implements Extractor {
@@ -98,29 +142,41 @@ export class HttpExtractor implements Extractor {
     this.fetchImpl = opts.fetchImpl ?? fetch;
   }
 
-  async extract({ body, fileName, file }: ExtractInput): Promise<ExtractedDocument> {
-    let response: Response;
+  private async post(path: string, body: Uint8Array | Readable, headers: Record<string, string>, timeoutMs: number): Promise<Response> {
     try {
-      response = await this.fetchImpl(`${this.url}/extract`, {
+      return await this.fetchImpl(`${this.url}/${path}`, {
         method: 'POST',
-        headers: {
-          'content-type': 'application/octet-stream',
-          'x-file-name': encodeURIComponent(fileName),
-          'x-file-type': file.type,
-        },
+        headers: { 'content-type': 'application/octet-stream', ...headers },
         // A stream goes out chunked as storage hands it over, so the worker holds a few chunks, not the file.
         body:
           body instanceof Uint8Array
             ? Buffer.from(body.buffer as ArrayBuffer, body.byteOffset, body.byteLength)
             : (Readable.toWeb(body) as ReadableStream<Uint8Array>),
         duplex: 'half',
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
       } as RequestInit);
     } catch (err) {
       if (!(body instanceof Uint8Array)) body.destroy();
       const timedOut = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
       throw unavailable(timedOut ? 'the extractor did not answer in time' : 'the extractor could not be reached', err);
     }
+  }
+
+  async thumbnails({ body, type }: ThumbnailInput): Promise<Thumbnails | null> {
+    const response = await this.post('thumbnails', body, { 'x-file-type': type }, Math.min(this.timeoutMs, THUMBNAIL_WAIT_MS));
+    // A 500 is this file breaking the service's own code: asking again would break it again, before every other file.
+    if ([413, 422, 500].includes(response.status)) return null;
+    if (!response.ok) throw unavailable(`the extractor answered ${response.status}`);
+    try {
+      const made = ThumbnailsAnswer.parse(await response.json());
+      return { 320: new Uint8Array(Buffer.from(made['320'], 'base64')), 640: new Uint8Array(Buffer.from(made['640'], 'base64')) };
+    } catch (err) {
+      throw unavailable('the extractor returned an unexpected answer', err);
+    }
+  }
+
+  async extract({ body, fileName, file }: ExtractInput): Promise<ExtractedDocument> {
+    const response = await this.post('extract', body, { 'x-file-name': encodeURIComponent(fileName), 'x-file-type': file.type }, this.timeoutMs);
     if (response.status === 422) {
       // Final either way: a file that ran out of time once would hold the extractor's only slot again on each retry.
       const answer = (await response.json().catch(() => null)) as { error?: unknown } | null;

@@ -8,6 +8,7 @@ import { DocumentLink } from '../DocumentLink.js';
 import { MoreIcon } from '../icons.js';
 import { TitleInput } from '../sidebar/TitleInput.js';
 import { useDropSpot } from './DropLayer.js';
+import { Thumbnail } from '../Thumbnail.js';
 import { ItemIcon } from './ItemIcon.js';
 
 /** What a row tells the list. These stay the same between renders, so a row is drawn again only when it changes. */
@@ -199,8 +200,12 @@ export const ContentsRow = memo(function ContentsRow({
       {grid ? (
         <div role="gridcell" className="flex min-h-0 flex-1 flex-col gap-2">
           {tick}
-          <div className="flex h-20 items-center justify-center">
-            <ItemIcon item={item} large />
+          <div className="flex h-28 items-center justify-center">
+            {item.versionId && item.thumbnail === 'ready' ? (
+              <Thumbnail versionId={item.versionId} instead={<ItemIcon item={item} large />} className="max-h-full max-w-full rounded border border-line object-contain" />
+            ) : (
+              <ItemIcon item={item} large />
+            )}
           </div>
           <div className="flex min-w-0 items-start gap-1">
             <div className="flex min-w-0 flex-1 flex-col items-start gap-1">

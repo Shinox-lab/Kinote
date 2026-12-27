@@ -505,6 +505,13 @@
       "when": 1797609600000,
       "tag": "0071_page_files",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1797696000000,
+      "tag": "0072_thumbnails",
+      "breakpoints": true
     }
   ]
 }

@@ -192,6 +192,7 @@ import {
   dismissRemoval,
   getVersionText,
   downloadVersionFile,
+  versionThumbnail,
   createMediaUrl,
   streamMedia,
   getFileDetails,
@@ -1115,6 +1116,11 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
       { inline: (req.query as any)?.inline === '1' },
       fileDeps()
     );
+    return reply.headers(out.headers).send(out.stream);
+  });
+
+  app.get('/api/v1/versions/:id/thumbnail', async (req, reply) => {
+    const out = await versionThumbnail(actorOf(req), (req.params as any).id, (req.query as any)?.size, fileDeps());
     return reply.headers(out.headers).send(out.stream);
   });
 

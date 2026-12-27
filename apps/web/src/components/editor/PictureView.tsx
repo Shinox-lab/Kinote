@@ -3,6 +3,7 @@ import type { FileVersion } from '@kinote/contracts';
 import { PICTURE_SIZES, clampWidth, widthAfter, type Align } from '../../lib/picture.js';
 import { useFileBytes } from '../../lib/useFileBytes.js';
 import { useObjectUrl } from '../../lib/useObjectUrl.js';
+import { useThumbnail } from '../../lib/useThumbnail.js';
 import { MoreIcon } from '../icons.js';
 import { MenuButton, type MenuItem } from '../ui/Menu.js';
 
@@ -46,7 +47,9 @@ export function PictureView({
 }) {
   const { width, align } = picture;
   const { data, error } = useFileBytes(version.id);
-  const url = useObjectUrl(data?.bytes, version.mimeType);
+  const whole = useObjectUrl(data?.bytes, version.mimeType);
+  const small = useThumbnail(version.thumbnail === 'ready' && !whole ? version.id : null, 640);
+  const url = whole ?? small;
   const [failed, setFailed] = useState(false);
   const figure = useRef<HTMLElement>(null);
   const drag = useRef<{ x: number; edge: 'left' | 'right'; width: number; column: number } | null>(null);
@@ -106,7 +109,7 @@ export function PictureView({
       src={url}
       alt={picture.caption || title}
       draggable={false}
-      onError={() => setFailed(true)}
+      onError={whole ? () => setFailed(true) : undefined}
       onDoubleClick={update ? onOpen : undefined}
       className={`block rounded-md ${shown === 0 ? 'max-h-[75vh] max-w-full' : 'h-auto w-full'} ${busy ? 'opacity-40' : ''}`}
     />

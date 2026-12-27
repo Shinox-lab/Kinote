@@ -18,6 +18,7 @@ import {
   saveView,
   selectRange,
   shownOn,
+  settling,
   sortContents,
   stateWord,
   toggleSelected,
@@ -41,11 +42,22 @@ const item = (title: string, o: Partial<ContentsItem> = {}): ContentsItem => ({
   fixed: false,
   fromSource: false,
   isCollection: false,
+  thumbnail: 'none',
   ...o,
 });
 const page = (title: string, o: Partial<ContentsItem> = {}) => item(title, { kind: 'page', versionId: null, sizeBytes: null, ...o });
 const used = (titles: string[], hidden = false) => ({ pages: titles.map((title) => ({ id: title, title, icon: null, spaceId: 's', spaceName: 'S' })), count: titles.length, hidden });
 const names = (items: readonly { title: string }[]) => items.map((i) => i.title);
+
+test('a folder is looked at again soon while a file in it is being read, or its small picture is being made', () => {
+  const now = Date.parse('2026-12-28T10:00:00.000Z');
+  const ago = (s: number) => new Date(now - s * 1000).toISOString();
+  expect(settling([item('a.txt'), page('b', { thumbnail: null, changedAt: ago(1) })], now)).toBe(false);
+  expect(settling([item('a.pdf', { state: 'reading' })], now)).toBe(true);
+  expect(settling([item('a.png', { thumbnail: null, changedAt: ago(20) })], now)).toBe(true);
+  // One from long ago gets its picture in the background: nobody waits for it.
+  expect(settling([item('a.png', { thumbnail: null, changedAt: ago(120) })], now)).toBe(false);
+});
 
 describe('the order of a folder', () => {
   const mixed = [

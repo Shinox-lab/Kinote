@@ -7,6 +7,7 @@ import { LIMIT_SWEEP_INTERVAL_MS, runLimitNotices } from './limitNotices.js';
 import { PARTNER_PURGE_INTERVAL_MS, runPartnerPurge } from './partnerPurge.js';
 import { CHANGES_PRUNE_INTERVAL_MS, pruneDocumentChanges } from './changesPrune.js';
 import { PAGE_FILES_INTERVAL_MS, runPageFilesSweep } from './pageFilesSweep.js';
+import { THUMBNAIL_INTERVAL_MS, runThumbnailSweep } from './thumbnailSweep.js';
 import { scheduleSweep } from './schedule.js';
 
 const POLL_INTERVAL_MS = 1000;
@@ -83,6 +84,14 @@ async function main(): Promise<void> {
     log: sweepLog,
     failed: "listing pages' files failed",
   });
+  // Small pictures of files from before Kinote made them.
+  const thumbnailSweep = scheduleSweep({
+    intervalMs: THUMBNAIL_INTERVAL_MS,
+    signal: controller.signal,
+    run: () => runThumbnailSweep({ storage, extractor, log: sweepLog }),
+    log: sweepLog,
+    failed: 'making small pictures failed',
+  });
 
   console.log(`[worker] started (router: ${config.ROUTER_PROVIDER} ${modelCache.current().routerModel ?? ''})`.trimEnd());
   try {
@@ -103,7 +112,7 @@ async function main(): Promise<void> {
     });
   } finally {
     controller.abort();
-    await Promise.all([limitSweep, purgeSweep, changesSweep, pageFilesSweep]);
+    await Promise.all([limitSweep, purgeSweep, changesSweep, pageFilesSweep, thumbnailSweep]);
     stopModelRefresh();
     await closeDb();
   }

@@ -9,6 +9,7 @@ export * from './internal.js';
 export * from './partner.js';
 export * from './export.js';
 export * from './contents.js';
+import { ThumbnailStateSchema } from './contents.js';
 import { CollectionSchema, FieldChangeSchema } from './collections.js';
 import { MAX_DRAWING_ELEMENTS, isDrawingElement, type DrawingElement } from './drawings.js';
 
@@ -1247,6 +1248,8 @@ export const FileVersionSchema = VersionSummarySchema.extend({
   mimeType: z.string(),
   sizeBytes: z.number().int().nonnegative(),
   hasText: z.boolean(),
+  /** Whether `GET /versions/:id/thumbnail` has something to give; null: not yet, or a server from before it. */
+  thumbnail: ThumbnailStateSchema.nullable().default(null),
 });
 export type FileVersion = z.infer<typeof FileVersionSchema>;
 

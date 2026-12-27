@@ -208,6 +208,8 @@ export function FolderContents({
       if (isElsewhere(e.target as Element)) return;
       if (link && !e.shiftKey) return;
       if (link) e.preventDefault();
+      // As in any list of files, twice opens: the first click has chosen it.
+      if (e.detail === 2 && !e.shiftKey && !e.ctrlKey && !e.metaKey) return act('open', items.filter((i) => i.id === id));
       rows.pick(e, id);
     },
     tap: (id) => {

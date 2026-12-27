@@ -22,7 +22,7 @@ export type ExtractVersionResult =
 
 export interface ExtractDeps {
   storage: ObjectStorage;
-  extractor: Extractor;
+  extractor: Pick<Extractor, 'extract'>;
   /** Most characters of text a file may yield; more is `file_text_too_large`, never a cut. */
   maxChars: number;
 }

@@ -17,10 +17,11 @@ beforeEach(async () => {
   await testDb.reset();
 });
 
-/** The extraction handler; indexing is covered elsewhere, so its queue only records that it ran. */
+/** The extraction handler; indexing and small pictures are covered elsewhere, so their queues do nothing here. */
 const extractOnly = {
   'file.extract': handlers['file.extract']!,
   'version.index': { run: async () => undefined },
+  'file.thumbnail': { run: async () => undefined },
 };
 
 const versionOf = (tenantId: string, id: string) =>
@@ -79,7 +80,7 @@ describe('the file.extract job', () => {
     const seed = await seedFileDocument();
     const v = await uploadFixtureFile(seed, storage, 'a.pdf', '%PDF-1.7\nnot a marker\n');
     const done = await runPendingJobsForTenant(seed.tenantId, { handlers: extractOnly, storage, extractor: new FakeExtractor() });
-    expect(done.map((j) => [j.queue, j.status])).toEqual([['file.extract', 'dead_letter']]);
+    expect(done.map((j) => [j.queue, j.status])).toEqual([['file.extract', 'dead_letter'], ['file.thumbnail', 'completed']]);
     const row = await versionOf(seed.tenantId, v.id);
     expect(row.status).toBe('failed');
     expect(row.error).toBe(`Extraction failed after 1 attempt: ${ERROR_SENTENCES.file_unreadable}`);
@@ -89,9 +90,9 @@ describe('the file.extract job', () => {
     const storage = new InMemoryObjectStorage();
     const seed = await seedFileDocument();
     const v = await uploadFixtureFile(seed, storage, 'a.pdf', '%PDF-1.7\nany\n');
-    const slow = { extract: async () => { throw new AppError('file_read_timeout'); } };
+    const slow = { thumbnails: async () => null, extract: async () => { throw new AppError('file_read_timeout'); } };
     const done = await runPendingJobsForTenant(seed.tenantId, { handlers: extractOnly, storage, extractor: slow });
-    expect(done.map((j) => [j.queue, j.status])).toEqual([['file.extract', 'dead_letter']]);
+    expect(done.map((j) => [j.queue, j.status])).toEqual([['file.extract', 'dead_letter'], ['file.thumbnail', 'completed']]);
     const row = await versionOf(seed.tenantId, v.id);
     expect(row.status).toBe('failed');
     expect(row.error).toBe('Extraction failed after 1 attempt: Reading this file took too long. Try again later, or split it into smaller files.');

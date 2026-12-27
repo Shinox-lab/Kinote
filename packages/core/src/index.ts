@@ -66,9 +66,13 @@ export {
   HttpExtractor,
   UnavailableExtractor,
   createExtractor,
+  THUMBNAIL_SIZES,
   type Extractor,
   type ExtractInput,
+  type ThumbnailInput,
+  type ThumbnailSize,
 } from './files/extractor.js';
+export { makeThumbnails, thumbnailName } from './files/thumbnails.js';
 export {
   fileObjectPath,
   insertFileVersion,

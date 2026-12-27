@@ -38,6 +38,8 @@ import {
   detectFileTypeOf,
   isTenantAdmin,
   fileObjectPath,
+  THUMBNAIL_SIZES,
+  thumbnailName,
   insertFileVersion,
   loadFileChunks,
   type Actor,
@@ -90,6 +92,7 @@ export function toFileVersion(row: VersionRow): FileVersion {
     sizeBytes: row.sizeBytes ?? 0,
     // Searchable text: text was read, and it was not set aside as `stored` (a blank scan keeps an empty extract).
     hasText: row.extractedKey !== null && row.status !== 'stored',
+    thumbnail: row.thumbnail,
   };
 }
 
@@ -914,6 +917,19 @@ export async function downloadVersionFile(
       'cache-control': 'no-store',
       'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeHeaderName(nameNow(doc, ver))}`,
     },
+  };
+}
+
+/** GET /api/v1/versions/:id/thumbnail?size= (viewer): a small WebP picture of the version, under the version's own rule. */
+export async function versionThumbnail(actor: Actor, versionId: string, size: unknown, deps: Pick<FileDeps, 'storage'>): Promise<{ stream: Readable; headers: Record<string, string> }> {
+  const wanted = THUMBNAIL_SIZES.find((s) => String(s) === size);
+  if (!wanted) throw new AppError('validation_failed');
+  const { ver } = await withTenantTx(actor.tenantId, (tx) => readableFileVersion(tx, actor, versionId, 'viewer'));
+  if (ver.thumbnail !== 'ready') throw new AppError('version_not_found');
+  const { stream } = await deps.storage.getStream(actor.tenantId, `${actor.tenantId}/${fileObjectPath(ver.documentId, ver.id, thumbnailName(wanted))}`);
+  return {
+    stream,
+    headers: { 'content-type': 'image/webp', 'x-content-type-options': 'nosniff', 'content-security-policy': 'sandbox', 'cache-control': 'no-store' },
   };
 }
 

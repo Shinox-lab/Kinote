@@ -9,6 +9,7 @@ import {
   type DocumentRow,
 } from '@kinote/db';
 import type { FileHandling } from './detect.js';
+import { THUMBNAIL_TYPES, type ThumbnailSize } from './extractor.js';
 import { assertStorageFor } from '../usage/capacity.js';
 import { publishStoredVersion } from './publish.js';
 import { fileReviewDecision } from './review.js';
@@ -19,7 +20,7 @@ export type VersionRow = typeof versions.$inferSelect;
 export function fileObjectPath(
   documentId: string,
   versionId: string,
-  name: 'original' | 'extracted.json'
+  name: 'original' | 'extracted.json' | `thumb-${ThumbnailSize}.webp`
 ): string {
   return `files/${documentId}/${versionId}/${name}`;
 }
@@ -80,6 +81,7 @@ export async function insertFileVersion(
     );
 
   const stored = file.handling === 'stored';
+  const pictured = file.mimeType in THUMBNAIL_TYPES;
   // Audio and video have no text to read: settled now, or held for review by the same rule as every version.
   const held = stored && (await fileReviewDecision(tx, { tenantId, spaceId: doc.spaceId, createdByType: actor.type, createdBy: actor.id }));
   const [version] = await tx
@@ -102,6 +104,7 @@ export async function insertFileVersion(
       mimeType: file.mimeType,
       sizeBytes: file.sizeBytes,
       sourceRevision: p.sourceRevision ?? null,
+      thumbnail: pictured ? null : 'none',
     })
     .returning();
 
@@ -135,6 +138,14 @@ export async function insertFileVersion(
       tenantId,
       queue: 'file.extract',
       idempotencyKey: `extract:${version!.id}`,
+      payload: { versionId: version!.id },
+    });
+  }
+  if (pictured) {
+    await enqueueJob(tx, {
+      tenantId,
+      queue: 'file.thumbnail',
+      idempotencyKey: `thumbnail:${version!.id}`,
       payload: { versionId: version!.id },
     });
   }

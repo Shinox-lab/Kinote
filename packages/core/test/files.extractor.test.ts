@@ -177,6 +177,59 @@ describe('HttpExtractor', () => {
   });
 });
 
+describe('small pictures', () => {
+  let server: Server | undefined;
+  afterEach(async () => {
+    server?.closeAllConnections();
+    await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
+    server = undefined;
+  });
+  const answer = async (status: number, body = '') => {
+    const seen: Array<{ url?: string; type: unknown; body: Buffer }> = [];
+    server?.close();
+    server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        seen.push({ url: req.url, type: req.headers['x-file-type'], body: Buffer.concat(chunks) });
+        res.writeHead(status, { 'content-type': 'application/json' });
+        res.end(body);
+      });
+    });
+    await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r));
+    const http = new HttpExtractor({ url: `http://127.0.0.1:${(server!.address() as AddressInfo).port}`, timeoutMs: 5000 });
+    return { seen, made: http.thumbnails({ body: enc('bytes'), type: 'png' }) };
+  };
+  const b64 = (s: string) => Buffer.from(s).toString('base64');
+
+  it('come from the service, both sizes', async () => {
+    const { made, seen } = await answer(200, JSON.stringify({ '320': b64('small'), '640': b64('big') }));
+    const got = await made;
+    expect(Buffer.from(got![320]).toString()).toBe('small');
+    expect(Buffer.from(got![640]).toString()).toBe('big');
+    expect(seen).toEqual([{ url: '/thumbnails', type: 'png', body: Buffer.from('bytes') }]);
+  });
+
+  it('are none when the service can make none of this file, whatever went wrong inside it', async () => {
+    for (const status of [422, 413, 500]) expect(await (await answer(status, '{"error":"none"}')).made).toBeNull();
+  });
+
+  it('wait when the service is away, older than they are, or answers nonsense', async () => {
+    for (const status of [404, 502, 503]) expect(await codeOf((await answer(status)).made)).toBe('extractor_unavailable');
+    expect(await codeOf((await answer(200, '{"320":"x"}')).made)).toBe('extractor_unavailable');
+    expect(await codeOf(new HttpExtractor({ url: 'http://127.0.0.1:9', timeoutMs: 500 }).thumbnails({ body: enc('x'), type: 'png' }))).toBe('extractor_unavailable');
+    expect(await codeOf(new UnavailableExtractor().thumbnails())).toBe('extractor_unavailable');
+  });
+
+  it('the fake makes real ones of a file that carries its marker', async () => {
+    const fake = new FakeExtractor();
+    const got = await fake.thumbnails({ body: enc('x\nFAKE-EXTRACT-EMPTY\n'), type: 'png' });
+    expect(Buffer.from(got![320].subarray(8, 12)).toString()).toBe('WEBP');
+    expect(await fake.thumbnails({ body: enc('nothing'), type: 'png' })).toBeNull();
+    expect(await codeOf(fake.thumbnails({ body: enc('FAKE-EXTRACT-DOWN'), type: 'png' }))).toBe('extractor_unavailable');
+  });
+});
+
 describe('createExtractor', () => {
   const input = { body: enc('x'), fileName: 'a.pdf', file: pdf };
 
