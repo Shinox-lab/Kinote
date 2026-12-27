@@ -41,6 +41,9 @@ import {
   type VersionRow,
   relocateDocument,
   currentFileVersion,
+  leaveRestInTrash,
+  OUT_OF_TRASH,
+  putInTrash,
   withdrawLiveVersions,
 } from '@kinote/core';
 import { signMediaToken, verifyMediaToken, type ObjectStorage } from '@kinote/shared';
@@ -490,6 +493,13 @@ export async function renameFile(actor: Actor, fileId: string, input: unknown): 
       .set({ title: parsed.title })
       .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, fileId)))
       .returning();
+    // A version still on its way into search would bring the old name back with it.
+    if (doc.latestVersionId) {
+      await tx
+        .update(versions)
+        .set({ title: parsed.title })
+        .where(and(eq(versions.tenantId, actor.tenantId), eq(versions.id, doc.latestVersionId)));
+    }
     await writeAuditEvent(tx, {
       tenantId: actor.tenantId,
       type: 'file.renamed',
@@ -614,21 +624,7 @@ export async function archiveFile(actor: Actor, fileId: string): Promise<Documen
       )
       .limit(1);
     if (liveChild) throw new AppError('has_children', 'Cannot archive a file while active child documents exist.');
-    await withdrawLiveVersions(tx, actor.tenantId, fileId);
-    const [updated] = await tx
-      .update(documents)
-      .set({ archivedAt: new Date(), indexedVersionId: null, publishedVersionId: null })
-      .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, fileId)))
-      .returning();
-    await writeAuditEvent(tx, {
-      tenantId: actor.tenantId,
-      type: 'file.archived',
-      actorType: actor.principalType,
-      actorId: actor.principalId,
-      subjectType: 'file',
-      subjectId: fileId,
-    });
-    return toDocumentSummary(updated!);
+    return toDocumentSummary(await putInTrash(tx, actor, doc, fileId));
   });
 }
 
@@ -646,22 +642,7 @@ export async function dismissRemoval(actor: Actor, fileId: string): Promise<Docu
     if (doc.placement !== 'synced' || doc.sourceDeletedAt === null || doc.archivedAt !== null) {
       throw new AppError('not_removed');
     }
-    await withdrawLiveVersions(tx, actor.tenantId, fileId);
-    const [updated] = await tx
-      .update(documents)
-      .set({ archivedAt: new Date(), indexedVersionId: null, publishedVersionId: null })
-      .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, fileId)))
-      .returning();
-    await writeAuditEvent(tx, {
-      tenantId: actor.tenantId,
-      type: 'file.archived',
-      actorType: actor.principalType,
-      actorId: actor.principalId,
-      subjectType: 'file',
-      subjectId: fileId,
-      payload: { reason: 'removal_dismissed' },
-    });
-    return toDocumentSummary(updated!);
+    return toDocumentSummary(await putInTrash(tx, actor, doc, fileId, { reason: 'removal_dismissed' }));
   });
 }
 
@@ -701,11 +682,12 @@ export async function restoreFile(actor: Actor, fileId: string): Promise<Documen
     }
     const [updated] = await tx
       .update(documents)
-      .set({ archivedAt: null, parentId })
+      .set({ ...OUT_OF_TRASH, parentId })
       .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, fileId)))
       .returning();
     const back = doc.sourceDeletedAt === null ? await versionToRestore(tx, updated!) : null;
     if (back) await requeueWithdrawnFile(tx, updated!, back);
+    await leaveRestInTrash(tx, doc);
     await writeAuditEvent(tx, {
       tenantId: actor.tenantId,
       type: 'file.restored',

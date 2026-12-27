@@ -62,7 +62,7 @@ export async function requireVisibleParent(
 export async function requeueWithdrawnFile(tx: DbTransaction, doc: DocumentRow, ver: VersionRow): Promise<void> {
   const { tenantId } = doc;
   const set = (values: Partial<VersionRow>) =>
-    tx.update(versions).set(values).where(and(eq(versions.tenantId, tenantId), eq(versions.id, ver.id)));
+    tx.update(versions).set({ withdrawnFrom: null, ...values }).where(and(eq(versions.tenantId, tenantId), eq(versions.id, ver.id)));
 
   // Never read (or it failed to): the review rule is applied once its text is there.
   if (ver.extractedKey === null && !ver.noText) {

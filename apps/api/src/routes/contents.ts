@@ -289,6 +289,8 @@ async function insideAnother(tx: DbTransaction, tenantId: string, ids: string[])
 export function failureOf(doc: Pick<DocumentRow, 'id' | 'title'>, err: unknown, fixed: ReadonlySet<string>, log: (err: unknown) => void): ContentsFailure {
   const code = err instanceof AppError ? err.code : 'internal_error';
   if (!(err instanceof AppError)) log(err);
+  const inside = err instanceof AppError ? err.details?.inside : undefined;
+  if (inside) return { id: doc.id, title: doc.title, error: code, message: `“${inside}” inside it belongs to your website` };
   const reason = code === 'folder_fixed' && !fixed.has(doc.id) ? 'folder_fixed_inside' : code;
   return { id: doc.id, title: doc.title, error: code, message: REASONS[reason] ?? 'it was refused' };
 }

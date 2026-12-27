@@ -261,7 +261,8 @@ import { startExport, listExports, downloadExport, createExportLink, downloadExp
 import { ExportSchema, ExportListSchema } from '@kinote/contracts';
 import { invalidateTreeCache } from './treeCache.js';
 import { createFolder, getContents, moveContents } from './routes/contents.js';
-import { ContentsResponseSchema, MoveContentsResponseSchema } from '@kinote/contracts';
+import { listTrash, restoreContents, trashContents } from './routes/trash.js';
+import { ContentsResponseSchema, MoveContentsResponseSchema, RestoreContentsResponseSchema, TrashContentsResponseSchema, TrashResponseSchema } from '@kinote/contracts';
 
 import { answerPassages } from './search/ask.js';
 import { getCollabTokenSecret, type CollabClient } from '@kinote/shared';
@@ -630,6 +631,22 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     const res = await moveContents(actor, req.body, (err) => req.log.error({ err }, 'moving an item failed'));
     invalidateTreeCache(actor.tenantId);
     return reply.send(parseReply(MoveContentsResponseSchema, res));
+  });
+
+  app.post('/api/v1/contents/trash', async (req, reply) => {
+    const actor = actorOf(req);
+    const res = await trashContents(actor, req.body, (err) => req.log.error({ err }, 'deleting an item failed'));
+    invalidateTreeCache(actor.tenantId);
+    return reply.send(parseReply(TrashContentsResponseSchema, res));
+  });
+
+  app.get('/api/v1/trash', async (req, reply) => reply.send(parseReply(TrashResponseSchema, await listTrash(actorOf(req), req.query))));
+
+  app.post('/api/v1/trash/restore', async (req, reply) => {
+    const actor = actorOf(req);
+    const res = await restoreContents(actor, req.body, (err) => req.log.error({ err }, 'restoring an item failed'));
+    invalidateTreeCache(actor.tenantId);
+    return reply.send(parseReply(RestoreContentsResponseSchema, res));
   });
 
   app.post('/api/v1/contents/folders', async (req, reply) => {

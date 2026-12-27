@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { chunks, versions, type DbTransaction } from '@kinote/db';
 import { deletePlacementIndex } from './placement/derived.js';
 
@@ -10,16 +10,16 @@ import { deletePlacementIndex } from './placement/derived.js';
  * holds the document lock and clears `indexed_version_id`.
  *
  * `by: 'reviewer'` is someone deciding the text must not be found. `'owner'` is the document going away by itself
- * (deleted, or emptied): each version then keeps what it was in `withdrawn_from`, so bringing it back can undo it.
+ * (deleted, or emptied): each version then keeps what it was in `withdrawn_from`, so bringing it back can undo it. One
+ * already out for that reason is marked `emptied`: its text was gone before this.
  */
 export async function withdrawLiveVersions(tx: DbTransaction, tenantId: string, documentId: string, by: 'reviewer' | 'owner' = 'reviewer') {
   const ofDocument = and(eq(versions.tenantId, tenantId), eq(versions.documentId, documentId));
-  if (by === 'reviewer') {
-    await tx
-      .update(versions)
-      .set({ withdrawnFrom: null })
-      .where(and(ofDocument, eq(versions.status, 'withdrawn'), sql`${versions.withdrawnFrom} IS NOT NULL`));
-  }
+  // Marks left by an earlier emptying are not this delete's to undo; a reviewer's word clears them.
+  await tx
+    .update(versions)
+    .set({ withdrawnFrom: by === 'reviewer' ? null : 'emptied' })
+    .where(and(ofDocument, eq(versions.status, 'withdrawn'), isNotNull(versions.withdrawnFrom)));
   await tx
     .update(versions)
     .set({ status: 'withdrawn', withdrawnFrom: by === 'owner' ? sql`${versions.status}` : null })

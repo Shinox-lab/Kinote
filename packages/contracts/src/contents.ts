@@ -71,3 +71,48 @@ export const CreateFolderRequestSchema = z.object({
   /** The caller's own name for it: asked for twice, it is made once. */
   client_ref: z.string().min(1).max(200).optional(),
 });
+
+/** Body of POST /api/v1/contents/trash and POST /api/v1/trash/restore. */
+export const ContentsIdsRequestSchema = z.object({ ids: idsSchema });
+
+export const TrashContentsResponseSchema = z.object({
+  /** `itemsInside`: everything that went along, at any depth. */
+  trashed: z.array(z.object({ id: z.string().uuid(), title: z.string(), itemsInside: z.number().int() })),
+  failed: z.array(ContentsFailureSchema),
+});
+export type TrashContentsResponse = z.infer<typeof TrashContentsResponseSchema>;
+
+export const TrashItemSchema = z.object({
+  id: z.string().uuid(),
+  kind: z.enum(['page', 'file']),
+  title: z.string(),
+  icon: z.string().nullable(),
+  spaceId: z.string().uuid(),
+  spaceName: z.string(),
+  /** The folder it was in; null at the top of the space, or when that is no longer known. */
+  folder: z.string().nullable(),
+  deletedAt: z.string().datetime(),
+  deletedBy: z.string().nullable(),
+  itemsInside: z.number().int(),
+});
+export type TrashItem = z.infer<typeof TrashItemSchema>;
+/** Reply of GET /api/v1/trash?q=: the newest first; `more` when there are older ones than fit. */
+export const TrashResponseSchema = z.object({ items: z.array(TrashItemSchema), more: z.boolean() });
+export type TrashResponse = z.infer<typeof TrashResponseSchema>;
+
+export const RestoreContentsResponseSchema = z.object({
+  restored: z.array(
+    z.object({
+      id: z.string().uuid(),
+      title: z.string(),
+      spaceId: z.string().uuid(),
+      parentId: z.string().uuid().nullable(),
+      /** Where it is now: the folder's name, or the space's. */
+      place: z.string(),
+      /** Whether text that was in search waits for someone's approval before it is again. */
+      waiting: z.boolean(),
+    })
+  ),
+  failed: z.array(ContentsFailureSchema),
+});
+export type RestoreContentsResponse = z.infer<typeof RestoreContentsResponseSchema>;

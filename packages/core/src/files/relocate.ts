@@ -86,6 +86,11 @@ export async function relocateDocument(tx: DbTransaction, tenantId: string, doc:
   if (doc.spaceId !== target.spaceId) {
     if (target.reviewRequired && !target.moverReviews) {
       await returnToReview(tx, tenantId, doc);
+      // In Trash its versions only remember what they were: approved is no longer it.
+      await tx
+        .update(versions)
+        .set({ withdrawnFrom: 'pending_review' })
+        .where(and(eq(versions.tenantId, tenantId), eq(versions.documentId, doc.id), inArray(versions.withdrawnFrom, ['indexed', 'indexing', 'failed', 'stored'])));
       indexedVersionId = null;
       publishedVersionId = null;
     } else {

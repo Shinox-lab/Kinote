@@ -68,6 +68,9 @@ import {
   openYDoc,
   pageHasText,
   settleHasText,
+  leaveRestInTrash,
+  OUT_OF_TRASH,
+  putInTrash,
   withdrawLiveVersions,
 } from '@kinote/core';
 import {
@@ -1489,33 +1492,7 @@ export async function archivePageTx(tx: DbTransaction, actor: Actor, doc: Docume
     throw new AppError('has_children', 'Cannot archive a page while active child documents exist.');
   }
 
-  const [latest] = doc.latestVersionId
-    ? await tx.select({ status: versions.status }).from(versions).where(and(eq(versions.tenantId, actor.tenantId), eq(versions.id, doc.latestVersionId)))
-    : [];
-  await withdrawLiveVersions(tx, actor.tenantId, pageId);
-  await tx
-    .update(suggestions)
-    .set({ status: 'stale' })
-    .where(and(eq(suggestions.tenantId, actor.tenantId), eq(suggestions.documentId, pageId), eq(suggestions.status, 'open')));
-
-  const [updated] = await tx
-    .update(documents)
-    .set({ archivedAt: new Date(), indexedVersionId: null })
-    .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, pageId)))
-    .returning();
-
-  await writeAuditEvent(tx, {
-    tenantId: actor.tenantId,
-    type: 'page.archived',
-    actorType: actor.principalType,
-    actorId: actor.principalId,
-    subjectType: 'page',
-    subjectId: pageId,
-    // What bringing it back as it was needs: `latestApproved` is false when its last text was held, refused or withdrawn.
-    payload: { wasSearchable: doc.indexedVersionId !== null, latestApproved: latest?.status === 'indexed' || latest?.status === 'indexing' },
-  });
-
-  return updated!;
+  return putInTrash(tx, actor, doc, pageId);
 }
 
 /**
@@ -1573,9 +1550,10 @@ export async function restorePage(actor: Actor, pageId: string): Promise<Documen
 
     const [updated] = await tx
       .update(documents)
-      .set({ archivedAt: null, parentId })
+      .set({ ...OUT_OF_TRASH, parentId })
       .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, pageId)))
       .returning();
+    await leaveRestInTrash(tx, doc);
 
     await writeAuditEvent(tx, {
       tenantId: actor.tenantId,
