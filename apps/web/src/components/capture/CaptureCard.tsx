@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type { CaptureDetail, CaptureSummary } from '@kinote/contracts';
 import { api } from '../../lib/api.js';
-import { captureStatusLabel, captureWaitingOnFile } from '../../lib/capture.js';
+import { captureStatusLabel, captureText, captureWaitingOnFile } from '../../lib/capture.js';
 import { useCapture, useRefresh } from '../../lib/queries.js';
 import { relativeTime } from '../../lib/pageStatus.js';
 import { ErrorNote, Loading } from '../ui.js';
@@ -111,7 +111,7 @@ export function CaptureCard({ capture, defaultOpen }: { capture: CaptureSummary;
       )}
       {status === 'failed' && (detail?.capture.error ?? capture.error) && (
         <p role="alert" className="text-xs text-danger">
-          {detail?.capture.error ?? capture.error}
+          {captureText((detail?.capture.error ?? capture.error)!)}
         </p>
       )}
       {open ? (

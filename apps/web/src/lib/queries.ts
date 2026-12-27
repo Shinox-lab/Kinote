@@ -1,6 +1,7 @@
 import { useMemo, useRef } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouteContext } from '@tanstack/react-router';
+import { namedSpaces } from './places.js';
 import { api } from './api.js';
 import { canAdminister } from './console.js';
 import { loadSession } from './session.js';
@@ -27,7 +28,18 @@ export function useTenantKey(...parts: unknown[]) {
 }
 
 export function useSpaces() {
-  return useQuery({ queryKey: useTenantKey('spaces'), queryFn: () => api.listSpaces() });
+  return useQuery({ queryKey: useTenantKey('spaces'), queryFn: () => api.listSpaces(), select: namedSpaces });
+}
+
+/** The name to show for a space the server named. */
+export function useSpaceName(): (space: { spaceId: string; spaceName: string }) => string {
+  const { data: spaces } = useSpaces();
+  return ({ spaceId, spaceName }) => spaces?.find((s) => s.id === spaceId)?.name ?? spaceName;
+}
+
+/** The person's own things that are in no space yet, and how many of theirs wait in Capture. */
+export function useNeedsPlace() {
+  return useQuery({ queryKey: useTenantKey('needs-place'), queryFn: () => api.needsPlace(), staleTime: 0, refetchOnWindowFocus: true });
 }
 
 /** The workspace's members; `enabled` false for roles the API would refuse (only admins list members). */
@@ -88,13 +100,9 @@ export function useContents(spaceId: string | undefined, parentId: string | null
   });
 }
 
-/** A space's archived documents; the API answers editors and above only, so `enabled` follows the role. */
-export function useArchivedTree(spaceId: string | undefined, enabled: boolean) {
-  return useQuery({
-    queryKey: useTenantKey('archived', spaceId),
-    queryFn: () => api.spaceArchived(spaceId!),
-    enabled: enabled && spaceId !== undefined,
-  });
+/** What is in Trash that the person may restore, by name when `q` is not empty. The last known list shows while another loads. */
+export function useTrash(q: string) {
+  return useQuery({ queryKey: useTenantKey('trash', q), queryFn: () => api.trash(q), staleTime: 0, placeholderData: keepPreviousData });
 }
 
 /** A page with its server-computed badge. Invalidated on every `synced` and after each action. */

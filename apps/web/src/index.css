@@ -313,3 +313,50 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* The name beside the pointer while a row is dragged; drawn once by the browser, out of sight. */
+.drag-tag {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toast {
+    animation: rise 160ms ease-out;
+  }
+  .sheet {
+    animation: sheet 180ms ease-out;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes sheet {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+/* A folder of thousands: rows out of sight are not laid out. */
+.contents-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
+}
+.contents-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 170px;
+}

@@ -70,7 +70,7 @@ export function FolderPicker({
             .filter((n) => n.kind === 'page' && n.title.toLowerCase().includes(words))
             .map((n) => ({ n, above: ancestorIds(nodes, n.id) }))
             .filter(({ n, above }) => !hidden.has(n.id) && !above.some((id) => hidden.has(id)))
-            .map(({ n, above }) => ({ spaceId: s.id, parentId: n.id, name: n.title, within: [s.name, ...[...above].reverse().map((id) => title.get(id) ?? '')].join(' › ') }));
+            .map(({ n, above }) => ({ spaceId: s.id, parentId: n.id, name: n.title, within: [s.name, ...above.map((id) => title.get(id) ?? '')].join(' › ') }));
           return [...(s.name.toLowerCase().includes(words) ? [{ spaceId: s.id, parentId: null, name: s.name, within: '' }] : []), ...pages];
         });
   const recent = recentPlaces(tenant.id).filter((p) => spaces.some((s) => s.id === p.spaceId) && !(p.parentId && hidden.has(p.parentId)));

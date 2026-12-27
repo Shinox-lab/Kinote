@@ -53,6 +53,12 @@ export interface PlanIo {
   hash(file: File): Promise<string | null>;
 }
 
+/** Why a file of this size is not even sent; null when it is fine. */
+export function sizeRefusal(file: Pick<File, 'name' | 'size'>, maxBytes: number): string | null {
+  if (file.size === 0) return 'The file is empty.';
+  return file.size > maxBytes ? `${file.name} is ${formatBytes(file.size)}. Files can be up to ${formatBytes(maxBytes)}.` : null;
+}
+
 const MAX_FILES = 2_000;
 const MAX_LEVELS = 20;
 /** Files systems leave behind, which nobody means to upload. */
@@ -140,8 +146,8 @@ export async function planUpload(picked: Picked, target: string | null, io: Plan
     if (folder !== null && skipped.has(folder)) continue;
     const planned: PlannedFile = { index, file, name: file.name, folder, outcome: { do: 'send' } };
     settled.push(planned);
-    if (file.size === 0) planned.outcome = { do: 'refuse', message: 'The file is empty.' };
-    else if (file.size > io.maxBytes) planned.outcome = { do: 'refuse', message: `${file.name} is ${formatBytes(file.size)}. Files can be up to ${formatBytes(io.maxBytes)}.` };
+    const refused = sizeRefusal(file, io.maxBytes);
+    if (refused) planned.outcome = { do: 'refuse', message: refused };
     else {
       const same = (held.get(folder) ?? []).filter((i) => i.kind === 'file' && i.title.toLowerCase() === file.name.toLowerCase());
       if (same.length === 0) continue;

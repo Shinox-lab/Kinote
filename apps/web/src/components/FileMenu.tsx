@@ -1,20 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
 import type { FileDetails, SpaceResponse } from '@kinote/contracts';
-import { api } from '../lib/api.js';
-import { useMediaQuery } from '../lib/useMediaQuery.js';
+import { api, errorMessage } from '../lib/api.js';
 import type { FileControls } from '../lib/fileUi.js';
+import { useWorkspace } from '../lib/queries.js';
+import { useContentsActions } from '../lib/useContentsActions.js';
+import { useMediaQuery } from '../lib/useMediaQuery.js';
 import { MoreIcon } from './icons.js';
-import { Confirm, MoveForm, PANEL } from './lifecycle.js';
 import { TitleInput } from './sidebar/TitleInput.js';
-import { ErrorNote } from './ui.js';
-
-type Action = 'rename' | 'move' | 'withdraw' | 'archive';
+import { ConfirmDialog } from './ui/ConfirmDialog.js';
+import { Dialog } from './ui/Dialog.js';
+import { MenuButton, type MenuItem } from './ui/Menu.js';
+import { useToast } from './ui/toast.js';
 
 /**
- * A file's "…" menu: replace, rename, retry, move, withdraw, archive, and the
- * state actions (restore, dismiss a source removal), as `controls` allows.
- * Replacing opens the hidden picker in the page; `onChanged` refetches.
+ * What can be done with a file, on its own screen, as `controls` allows. Uploading a new version opens the hidden picker in
+ * the page; `onChanged` fetches the file again.
  */
 export function FileMenu({
   file,
@@ -32,154 +33,75 @@ export function FileMenu({
   onDownload?: () => void;
   onChanged: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [action, setAction] = useState<Action | null>(null);
+  const { tenant } = useWorkspace();
+  const navigate = useNavigate();
+  const actions = useContentsActions();
+  const toast = useToast();
   const phone = useMediaQuery('(max-width: 767px)');
-  const wrapper = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const restore = useMutation({ mutationFn: () => api.restoreFile(file.id), onSuccess: onChanged });
-  const dismiss = useMutation({ mutationFn: () => api.dismissRemoval(file.id), onSuccess: onChanged });
-  const retry = useMutation({
-    mutationFn: () => api.retryVersion(file.latestVersion!.id),
-    onSuccess: onChanged,
-  });
-  const rename = useMutation({
-    mutationFn: (title: string) => api.renameFile(file.id, title),
-    onSuccess: () => {
-      setAction(null);
-      setOpen(false);
+  const [asking, setAsking] = useState<'rename' | 'withdraw' | null>(null);
+  const space = spaces.find((s) => s.id === file.spaceId);
+  const close = () => setAsking(null);
+
+  const attempt = (call: () => Promise<unknown>) => async () => {
+    try {
+      await call();
+    } catch (err) {
+      toast.show({ text: errorMessage(err), bad: true });
+    } finally {
       onChanged();
-    },
-  });
-  const done = () => {
-    setAction(null);
-    setOpen(false);
-    onChanged();
+    }
   };
-  const run = (call: () => Promise<unknown>) => async () => {
-    await call();
-    done();
-  };
+  const readAgain = attempt(() => api.retryVersion(file.latestVersion!.id));
+  const leave = () =>
+    file.parentId
+      ? void navigate({ to: '/w/$tenantSlug/p/$pageId', params: { tenantSlug: tenant.slug, pageId: file.parentId } })
+      : space && void navigate({ to: '/w/$tenantSlug/s/$spaceSlug', params: { tenantSlug: tenant.slug, spaceSlug: space.slug } });
 
-  const items: { key: string; label: string; show: boolean; run: () => void; phoneOnly?: boolean }[] = [
-    {
-      key: 'download',
-      label: 'Download',
-      show: controls.download && onDownload !== undefined,
-      run: () => onDownload?.(),
-      phoneOnly: true,
-    },
-    { key: 'replace', label: 'Replace file…', show: controls.replace, run: onReplace },
-    { key: 'rename', label: 'Rename…', show: controls.replace, run: () => setAction('rename') },
-    { key: 'retry', label: 'Retry indexing', show: controls.retry && file.latestVersion !== null, run: () => retry.mutate() },
-    { key: 'index-again', label: 'Index again', show: controls.indexAgain && file.latestVersion !== null, run: () => retry.mutate() },
-    { key: 'move', label: 'Move…', show: controls.move, run: () => setAction('move') },
-    { key: 'withdraw', label: 'Withdraw from index…', show: controls.withdraw, run: () => setAction('withdraw') },
-    { key: 'archive', label: 'Archive…', show: controls.archive, run: () => setAction('archive') },
-    { key: 'restore', label: 'Restore file', show: controls.restore, run: () => restore.mutate() },
-    { key: 'dismiss', label: 'Dismiss removed file', show: controls.dismissRemoval, run: () => dismiss.mutate() },
+  const all: (MenuItem | false)[] = [
+    phone && controls.download && onDownload !== undefined && { label: 'Download', onSelect: onDownload },
+    controls.replace && { label: 'Rename', onSelect: () => setAsking('rename') },
+    controls.move && { label: 'Move to…', onSelect: () => void actions.askMoveOne(file) },
+    file.archivedAt === null && { label: 'Copy link', onSelect: () => void actions.copyLink({ id: file.id, kind: 'file' }) },
+    controls.replace && { label: 'Upload new version', onSelect: onReplace },
+    controls.retry && file.latestVersion !== null && { label: 'Try reading it again', onSelect: () => void readAgain() },
+    controls.indexAgain && file.latestVersion !== null && { label: 'Put back in search', onSelect: () => void readAgain() },
+    controls.withdraw && { label: 'Take out of search…', onSelect: () => setAsking('withdraw') },
+    controls.restore && { label: 'Restore', onSelect: () => void actions.restore([file.id]) },
+    controls.dismissRemoval && { label: 'Remove it here too', onSelect: () => void attempt(() => api.dismissRemoval(file.id))() },
+    controls.archive && { label: 'Delete', danger: true, apart: true, onSelect: () => void actions.removeOne(file, leave) },
   ];
-  const shown = items.filter((item) => item.show && (!item.phoneOnly || phone));
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: PointerEvent) => {
-      if (!wrapper.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setOpen(false);
-      trigger.current?.focus();
-    };
-    document.addEventListener('pointerdown', onPointer);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onPointer);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  const select = (run: () => void) => {
-    setOpen(false);
-    run();
-  };
-
-  if (shown.length === 0) return null;
+  const items = all.filter((item) => item !== false);
+  if (items.every((i) => i.label === 'Copy link')) return null;
 
   return (
-    <div ref={wrapper} className="relative">
-      <button
-        ref={trigger}
-        type="button"
-        aria-label="File actions"
+    <>
+      <MenuButton
+        label="File actions"
         title="File actions"
-        aria-haspopup="true"
-        aria-expanded={open}
-        aria-controls="file-actions"
-        onClick={() => setOpen((value) => !value)}
+        right
+        items={items}
         className="flex size-8 items-center justify-center rounded-md text-lg text-muted hover:bg-hover max-md:size-11"
       >
         <MoreIcon />
-      </button>
-      {open && (
-        <ul
-          id="file-actions"
-          aria-label="File actions"
-          className="absolute right-0 top-full z-20 mt-1 w-56 rounded-lg border border-line bg-surface p-1 shadow-pop"
-        >
-          {shown.map((item) => (
-            <li key={item.key} className={item.phoneOnly ? 'md:hidden' : undefined}>
-              <button
-                type="button"
-                className="w-full rounded px-3 py-2 text-left text-sm text-fg hover:bg-hover disabled:opacity-50 max-md:min-h-11"
-                onClick={() => select(item.run)}
-                disabled={retry.isPending || restore.isPending || dismiss.isPending}
-              >
-                {item.label}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <ErrorNote error={retry.error ?? restore.error ?? dismiss.error ?? rename.error} />
-      {action === 'rename' && (
-        <div className={PANEL}>
-          <p className="mb-2 text-sm font-medium">Rename file</p>
-          <TitleInput title={file.title} onCancel={() => setAction(null)} onSave={(title) => rename.mutate(title)} />
-        </div>
-      )}
-      {action === 'move' && (
-        <div className={PANEL}>
-          <MoveForm
-            page={file}
-            spaces={spaces}
-            noun="file"
-            run={(body) => api.moveFile(file.id, body)}
-            onDone={done}
-            onCancel={() => setAction(null)}
+      </MenuButton>
+      {asking === 'rename' && (
+        <Dialog title="Rename file" onClose={close}>
+          <TitleInput
+            title={file.title}
+            file
+            onCancel={close}
+            onSave={(title) => {
+              close();
+              void actions.rename({ id: file.id, kind: 'file' }, title);
+            }}
           />
-        </div>
+        </Dialog>
       )}
-      {action === 'withdraw' && (
-        <div className={PANEL}>
-          <Confirm
-            text="Withdrawing removes this file from search and from answers. Its history stays."
-            label="Withdraw file"
-            run={run(() => api.withdrawFile(file.id))}
-            onCancel={() => setAction(null)}
-          />
-        </div>
+      {asking === 'withdraw' && (
+        <ConfirmDialog title="Take this file out of search?" label="Take out of search" run={() => api.withdrawFile(file.id).then(onChanged)} onClose={close}>
+          Search and answers stop using it. The file and its history stay.
+        </ConfirmDialog>
       )}
-      {action === 'archive' && (
-        <div className={PANEL}>
-          <Confirm
-            text="Archiving removes this file from search and from the tree."
-            label="Archive file"
-            run={run(() => api.archiveFile(file.id))}
-            onCancel={() => setAction(null)}
-          />
-        </div>
-      )}
-    </div>
+    </>
   );
 }

@@ -3,6 +3,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AskCitation, AskResponse, SearchPassage } from '@kinote/contracts';
 import { api } from '../lib/api.js';
+import { realSpaces } from '../lib/places.js';
 import { useSpaces, useWorkspace } from '../lib/queries.js';
 import { answerMarkdown, headingLine, queryAllows } from '../lib/search.js';
 import { useRecentSearches, type RecentSearch } from '../lib/recentSearches.js';
@@ -242,7 +243,7 @@ export function SearchPage() {
 
   const scopes = [
     { value: '', label: 'All spaces' },
-    ...spaces.filter((s) => s.archivedAt === null).map((s) => ({ value: s.id, label: s.name })),
+    ...realSpaces(spaces).filter((s) => s.archivedAt === null).map((s) => ({ value: s.id, label: s.name })),
   ];
 
   function go(nextQuery: string, nextSpace: string, withAnswer = false) {

@@ -181,7 +181,7 @@ test('a page is renamed from the sidebar: right-click, rename, Enter', async ({ 
   await side.getByRole('button', { name: 'Expand Docs' }).click();
 
   await side.getByRole('link', { name: /^Old name/ }).click({ button: 'right' });
-  await side.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
   await page.getByLabel('New title').fill('New name');
   await page.keyboard.press('Enter');
 
@@ -189,7 +189,7 @@ test('a page is renamed from the sidebar: right-click, rename, Enter', async ({ 
   await expect(side.getByRole('link', { name: /^Old name/ })).toHaveCount(0);
 });
 
-test('a page is archived from the sidebar: right-click, Archive, confirm', async ({ browser, request }) => {
+test('a page is deleted from the sidebar, and Undo brings it back', async ({ browser, request }) => {
   const world = await seedWorld(request, { reviewRequired: false });
   await makePage(request, world, world.owner, 'Old notes', 'old-notes');
   const page = await openAs(browser, world, world.owner);
@@ -198,10 +198,11 @@ test('a page is archived from the sidebar: right-click, Archive, confirm', async
   await side.getByRole('button', { name: 'Expand Docs' }).click();
 
   await side.getByRole('link', { name: /^Old notes/ }).click({ button: 'right' });
-  await side.getByRole('menuitem', { name: 'Archive…' }).click();
-  await page.getByRole('button', { name: 'Archive page' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
 
   await expect(side.getByRole('link', { name: /^Old notes/ })).toHaveCount(0);
+  await page.getByRole('region', { name: 'Messages' }).getByRole('button', { name: 'Undo' }).click();
+  await expect(side.getByRole('link', { name: /^Old notes/ })).toBeVisible();
 });
 
 test('a space is archived from the sidebar: right-click, Archive space, confirm', async ({ browser, request }) => {
@@ -214,14 +215,14 @@ test('a space is archived from the sidebar: right-click, Archive space, confirm'
   await side.getByRole('button', { name: 'New space' }).click();
   await page.getByLabel('New space name').fill(name);
   await page.keyboard.press('Enter');
-  await side.getByRole('button', { name: new RegExp(`^(Expand|Collapse) ${name}$`) }).click({ button: 'right' });
+  await side.getByRole('link', { name, exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Archive space…' }).click();
   await page.getByRole('button', { name: 'Archive space' }).click();
 
   await expect(side.getByRole('button', { name: new RegExp(`^(Expand|Collapse) ${name}$`) })).toHaveCount(0);
 });
 
-test('the space menu opens the archived list, where an archived page is restored', async ({ browser, request }) => {
+test('a page an agent or the old menu archived is in Trash, and is restored from there', async ({ browser, request }) => {
   const world = await seedWorld(request, { reviewRequired: false });
   const pageId = await makePage(request, world, world.owner, 'Old notes', 'old-notes');
   await call(request, `/pages/${pageId}/archive`, {
@@ -234,14 +235,10 @@ test('the space menu opens the archived list, where an archived page is restored
   const page = await openAs(browser, world, world.owner);
   await page.goto(`/w/${world.slug}`);
   const side = sidebar(page);
-  await side.getByRole('button', { name: 'Expand Docs' }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Archived…' }).click();
-
-  const archived = page.getByRole('navigation', { name: 'Archived pages' });
-  await expect(archived.getByRole('link', { name: /^Old notes/ })).toBeVisible();
-  await archived.getByRole('link', { name: /^Old notes/ }).click();
-  await page.getByRole('button', { name: 'Restore page' }).click();
-  await expect(page.getByRole('button', { name: 'Restore page' })).toHaveCount(0);
+  await side.getByRole('link', { name: 'Trash' }).click();
+  await page.getByRole('button', { name: 'Restore Old notes' }).click();
+  await expect(page.getByRole('region', { name: 'Messages' })).toContainText('Restored “Old notes” to Docs');
+  await expect(page.getByText('Trash is empty.')).toBeVisible();
 });
 
 test('a space is made from the sidebar', async ({ browser, request }) => {
@@ -281,7 +278,7 @@ test('modified clicks select a range of files, and a selected file drags them al
   const beta = await uploadViaApi(request, world, world.owner, textFile('Beta.txt', 'text/plain', 'Beta.'));
   const gamma = await uploadViaApi(request, world, world.owner, textFile('Gamma.txt', 'text/plain', 'Gamma.'));
 
-  const page = await openAs(browser, world, world.owner);
+  const page = await openAs(browser, world, world.owner, { sidebarFiles: true });
   await page.goto(`/w/${world.slug}`);
   await expandSpace(page, 'Docs');
   const side = sidebar(page);
@@ -365,7 +362,7 @@ test('updates show what others did, and your own changes read "You"; typing show
   await a.waitForURL(new RegExp(`/p/${notes}$`));
 });
 
-test("someone else's Inbox page is in neither the tree nor Updates, but the creator and an admin see it", async ({
+test("a page with no place yet is on its maker's Home only, and in nobody else's Updates but an admin's", async ({
   browser,
   request,
 }) => {
@@ -389,21 +386,17 @@ test("someone else's Inbox page is in neither the tree nor Updates, but the crea
     await owner.goto(`/w/${world.slug}`);
     await expect(owner.getByRole('region', { name: 'Updates' })).toContainText('Private note', { timeout: 2_000 });
   }).toPass({ timeout: 30_000 });
-  await sidebar(owner).getByRole('button', { name: 'Expand Inbox' }).click();
-  await expect(sidebar(owner).getByRole('link', { name: 'Private note' })).toBeVisible();
+  await expect(owner.getByRole('region', { name: 'Needs a place' })).toHaveCount(0);
 
   const mine = await openAs(browser, world, eli);
   await mine.goto(`/w/${world.slug}`);
-  await sidebar(mine).getByRole('button', { name: 'Expand Inbox' }).click();
-  await expect(sidebar(mine).getByRole('link', { name: 'Private note' })).toBeVisible();
+  await expect(mine.getByRole('region', { name: 'Needs a place' }).getByRole('link', { name: 'Private note' })).toBeVisible();
 
   const viewer = await openAs(browser, world, vera);
   await viewer.goto(`/w/${world.slug}`);
   const updates = viewer.getByRole('region', { name: 'Updates' });
   await expect(updates).toContainText('Shared page');
-  await sidebar(viewer).getByRole('button', { name: 'Expand Inbox' }).click();
-  await expect(sidebar(viewer).getByText('No pages yet')).toBeVisible();
-  await expect(sidebar(viewer).getByRole('link', { name: 'Private note' })).toHaveCount(0);
+  await expect(viewer.getByRole('region', { name: 'Needs a place' })).toHaveCount(0);
   await expect(updates).not.toContainText('Private note');
 });
 
@@ -515,7 +508,7 @@ test("switching workspace does not carry the sidebar's open spaces over to the o
   await sidebar(page).getByRole('button', { name: new RegExp(`^Acme ${world.suffix}`) }).click();
   await sidebar(page).getByRole('link', { name: `Beta ${world.suffix}` }).click();
   await page.waitForURL(new RegExp(`/w/beta-${world.suffix}$`));
-  await expect(sidebar(page).getByRole('button', { name: 'Expand Inbox' })).toBeVisible();
+  await expect(sidebar(page).getByRole('link', { name: 'Home' })).toBeVisible();
 
   // Each workspace keeps its own remembered state: the first one's ids are not saved under the second.
   const saved = await page.evaluate(
@@ -598,4 +591,35 @@ test("the sidebar's review count follows what others submit, without a reload", 
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
     await expect(reviews).toContainText('1 waiting', { timeout: 1_500 });
   }).toPass({ timeout: 20_000 });
+});
+
+test('the name of a space opens it and its arrow opens the tree; files are listed only when asked for', async ({ browser, request }) => {
+  const world = await seedWorld(request, { reviewRequired: false });
+  const forms = await makePage(request, world, world.owner, 'Forms', 'forms');
+  const file = await uploadViaApi(request, world, world.owner, textFile('Intake.txt', 'text/plain', 'Intake.'), { parentId: forms });
+  const page = await openAs(browser, world, world.owner);
+  await page.goto(`/w/${world.slug}`);
+  const side = sidebar(page);
+
+  await side.getByRole('button', { name: 'Expand Docs' }).click();
+  await expect(side.getByRole('link', { name: /^Forms/ })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/w/${world.slug}$`));
+  await side.getByRole('link', { name: 'Docs', exact: true }).click();
+  await page.waitForURL(new RegExp(`/s/${world.spaceSlug}$`));
+  await expect(side.getByRole('link', { name: 'Docs', exact: true })).toHaveAttribute('aria-current', 'page');
+
+  // Only a file is inside: nothing to open here, until files are listed.
+  await expect(side.getByRole('button', { name: 'Expand Forms' })).toHaveCount(0);
+  await side.getByRole('button', { name: 'Sidebar options' }).click();
+  await page.getByRole('menuitem', { name: 'Show files in the sidebar' }).click();
+  await side.getByRole('button', { name: 'Expand Forms' }).click();
+  await expect(side.getByRole('link', { name: /^Intake\.txt/ })).toBeVisible();
+
+  await page.reload();
+  await page.goto(`/w/${world.slug}/f/${file}`);
+  await expect(side.getByRole('link', { name: /^Intake\.txt/ })).toHaveAttribute('aria-current', 'page');
+  await side.getByRole('button', { name: 'Sidebar options' }).click();
+  await page.getByRole('menuitem', { name: 'Hide files in the sidebar' }).click();
+  await expect(side.getByRole('link', { name: /^Intake\.txt/ })).toHaveCount(0);
+  await expect(side.getByRole('link', { name: /^Forms/ })).toBeVisible();
 });

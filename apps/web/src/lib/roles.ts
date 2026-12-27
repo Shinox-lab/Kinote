@@ -90,5 +90,5 @@ export const ROLE_RULES: string[] = [
   'Someone with several grants (direct, or through groups) gets the highest of them.',
   'Agents can be Viewer or Editor. They never approve: an agent’s change always needs a person.',
   'Where a space requires review, a person’s edit stays out of search until a reviewer approves it.',
-  'Everyone can use their own Inbox. Its items are private to whoever created them, and to workspace admins.',
+  'What is still under “Needs a place” is private to whoever added it, and to workspace admins.',
 ];

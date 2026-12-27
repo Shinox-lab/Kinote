@@ -81,7 +81,7 @@ test('a file pasted with focus on a tree row goes under that row’s folder', as
     mimeType: 'text/plain',
     buffer: Buffer.from(bytes),
   });
-  const page = await openAs(browser, world, world.owner);
+  const page = await openAs(browser, world, world.owner, { sidebarFiles: true });
   const pageId = await createPageInSpace(page, world, 'Paste in tree');
 
   const treeNodes = async () =>

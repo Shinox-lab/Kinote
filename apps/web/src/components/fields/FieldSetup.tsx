@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { FIELD_TYPES, type Choice, type Collection, type FieldDef, type FieldType } from '@kinote/contracts';
 import { api } from '../../lib/api.js';
 import { FIELD_TYPE_LABELS, nextChoiceColor, removalWarning } from '../../lib/fields.js';
-import { Confirm } from '../lifecycle.js';
+import { ConfirmDialog } from '../ui/ConfirmDialog.js';
 import { TitleInput } from '../sidebar/TitleInput.js';
 import { Button, ErrorNote } from '../ui.js';
 import { ChoiceChip } from './FieldEditor.js';
@@ -168,12 +168,14 @@ export function FieldSetup({ collection, canEdit, onChanged }: { collection: Col
         ))}
       </ul>
       {pending && (
-        <Confirm
-          text={removalWarning(pending.kind === 'field' ? pending.def.name : pending.choice.name, pending.pages)}
+        <ConfirmDialog
+          title={`Remove “${pending.kind === 'field' ? pending.def.name : pending.choice.name}”?`}
           label={pending.kind === 'field' ? 'Remove field' : 'Remove choice'}
           run={() => remove(pending)}
-          onCancel={() => setPending(null)}
-        />
+          onClose={() => setPending(null)}
+        >
+          {removalWarning(pending.kind === 'field' ? pending.def.name : pending.choice.name, pending.pages)}
+        </ConfirmDialog>
       )}
       {canEdit &&
         (adding ? (

@@ -55,7 +55,7 @@ export type LinkMenuEntry =
 export function linkMenuEntries(
   targets: LinkTarget[],
   query: string,
-  opts: { canCreate: boolean; selfId: string | null }
+  opts: { canCreate: boolean; selfId: string | null; spaceName?: (t: LinkTarget) => string }
 ): LinkMenuEntry[] {
   const entries: LinkMenuEntry[] = targets
     .filter((t) => t.id !== opts.selfId)
@@ -63,7 +63,7 @@ export function linkMenuEntries(
       kind: 'target',
       target: t,
       title: t.title,
-      subtext: t.parentTitle ? `${t.spaceName} / ${t.parentTitle}` : t.spaceName,
+      subtext: [opts.spaceName?.(t) ?? t.spaceName, t.parentTitle].filter(Boolean).join(' / '),
     }));
   const clean = query.trim();
   const exact = targets.some((t) => t.title.toLowerCase() === clean.toLowerCase());

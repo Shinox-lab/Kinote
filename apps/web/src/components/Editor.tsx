@@ -12,7 +12,6 @@ import { authorColor } from '../lib/wiki.js';
 import type { ApiThreadStore } from '../lib/threadStore.js';
 import { useThreads } from '../lib/useThreadStore.js';
 import { usePeek } from '../lib/usePeek.js';
-import { useRefresh } from '../lib/queries.js';
 import { Button, ErrorNote, Loading } from './ui.js';
 import { blockSourcesExtension, setBlockSources, type BlockSource } from './editor/blockSources.js';
 import { linkTriggerExtension } from './editor/linkTrigger.js';
@@ -198,8 +197,11 @@ export function Editor({
   place,
   sources = [],
   threads,
+  short = false,
 }: {
   place: EditorPlace;
+  /** A folder or a table with nothing written above it: what is below stays close. */
+  short?: boolean;
   /** The page's comment store: comment marks and floating threads; none for no comments. */
   threads?: ApiThreadStore;
   /** Blocks the routing engine changed from a document page, shown with a "From:" chip. */
@@ -231,7 +233,7 @@ export function Editor({
       {/* BlockNote indents its blocks to leave room for the side handles. Where the column has margin to spare
           (a screen wide enough for the sidebar and the page plus the indent) the indent hangs in the margin,
           so the text lines up with the title; narrower, it stays inside and nothing scrolls sideways. */}
-      <div className="min-h-[16rem] min-[1100px]:-mx-[54px]">
+      <div className={`${short ? '' : 'min-h-[16rem]'} min-[1100px]:-mx-[54px]`}>
         {live && threadsReady ? (
           <BoundEditor live={live} editable={editable} place={place} sources={sources} threads={threads} />
         ) : (

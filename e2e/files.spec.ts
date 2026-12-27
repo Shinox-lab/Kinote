@@ -22,7 +22,7 @@ const sidebar = (page: import('@playwright/test').Page) => page.getByRole('compl
 
 test('a file uploaded from the add menu is read, indexed and listed in the sidebar', async ({ browser, request }) => {
   const world = await seedWorld(request, { reviewRequired: false });
-  const page = await openAs(browser, world, world.owner);
+  const page = await openAs(browser, world, world.owner, { sidebarFiles: true });
   await page.goto(`/w/${world.slug}`);
   await sidebar(page).getByRole('button', { name: 'Expand Docs' }).click();
 
@@ -49,7 +49,7 @@ test('the file identity, rail, rename and the Info sheet below 1200', async ({ b
   );
   await waitForFileBadge(request, world, world.owner, id, /^Indexed/);
 
-  const page = await openAs(browser, world, world.owner);
+  const page = await openAs(browser, world, world.owner, { sidebarFiles: true });
   await page.goto(`/w/${world.slug}/f/${id}`);
   await expect(page.getByRole('heading', { name: 'Policy.txt', level: 1 })).toBeVisible();
   await expect(page.getByText(/TXT ·/)).toBeVisible();
@@ -61,9 +61,9 @@ test('the file identity, rail, rename and the Info sheet below 1200', async ({ b
   await expect(page.getByRole('list', { name: 'Versions' })).toContainText('Version 1');
 
   await page.getByRole('button', { name: 'File actions' }).click();
-  await expect(page.getByRole('button', { name: /^Replace file/ })).toBeVisible();
-  await page.getByRole('button', { name: /^Rename/ }).click();
-  await page.getByLabel('New title').fill('Policies 2026.txt');
+  await expect(page.getByRole('menuitem', { name: 'Upload new version' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByLabel('New title').fill('Policies 2026');
   await page.getByLabel('New title').press('Enter');
   await expect(page.getByRole('heading', { name: 'Policies 2026.txt', level: 1 })).toBeVisible();
   await expect(treeLink(page, 'Policies 2026.txt')).toBeVisible();
@@ -492,7 +492,7 @@ test('several files at once: an empty one, a copy and a good one do not stop eac
   request,
 }) => {
   const world = await seedWorld(request, { reviewRequired: false });
-  const page = await openAs(browser, world, world.owner);
+  const page = await openAs(browser, world, world.owner, { sidebarFiles: true });
   await page.goto(`/w/${world.slug}`);
   await expandSpace(page, 'Docs');
 
@@ -532,7 +532,7 @@ test('several files at once: an empty one, a copy and a good one do not stop eac
 
 test('an upload keeps going while the person moves to another screen', async ({ browser, request }) => {
   const world = await seedWorld(request, { reviewRequired: false });
-  const page = await openAs(browser, world, world.owner);
+  const page = await openAs(browser, world, world.owner, { sidebarFiles: true });
   await page.goto(`/w/${world.slug}`);
   await expandSpace(page, 'Docs');
   // Hold the upload long enough to leave the screen while it is in flight.
@@ -561,30 +561,25 @@ test('a file that cannot be drawn offers its download, and the rest of the scree
   await expect(page.getByRole('button', { name: 'File actions' })).toBeVisible();
 });
 
-test('a file moves to the Inbox and back, and the sidebar follows', async ({ browser, request }) => {
+test('a file moves into a folder from its own screen, and Undo puts it back', async ({ browser, request }) => {
   const world = await seedWorld(request, { reviewRequired: false });
   const id = await uploadViaApi(request, world, world.owner, textFile('Movable.txt', 'text/plain', `Move me ${world.suffix}.`));
   await waitForFileBadge(request, world, world.owner, id, /^Indexed/);
-  const page = await openAs(browser, world, world.owner);
+  const page = await openAs(browser, world, world.owner, { sidebarFiles: true });
   await page.goto(`/w/${world.slug}/f/${id}`);
   await expandSpace(page, 'Docs');
   await expect(treeLink(page, 'Movable.txt')).toBeVisible();
 
   await page.getByRole('button', { name: 'File actions' }).click();
-  await page.getByRole('button', { name: 'Move…' }).click();
-  await page.getByLabel('Move to space').selectOption({ label: 'Inbox' });
-  await page.getByRole('button', { name: 'Move file' }).click();
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Inbox');
-  await expandSpace(page, 'Inbox');
-  await expect(page.getByRole('complementary', { name: 'Sidebar' }).getByRole('button', { name: 'Collapse Docs' }).locator('xpath=ancestor::li[1]')
-    .getByRole('link', { name: /^Movable\.txt/ })).toHaveCount(0);
-  await expect(treeLink(page, 'Movable.txt')).toBeVisible();
-
-  await page.getByRole('button', { name: 'File actions' }).click();
-  await page.getByRole('button', { name: 'Move…' }).click();
-  await page.getByLabel('Move to space').selectOption({ label: 'Docs' });
-  await page.getByRole('button', { name: 'Move file' }).click();
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Docs');
+  await page.getByRole('menuitem', { name: 'Move to…' }).click();
+  const picker = page.getByRole('dialog', { name: 'Move “Movable.txt”' });
+  await picker.getByRole('button', { name: 'New folder here' }).click();
+  await picker.getByRole('textbox', { name: 'New folder' }).fill('Contracts');
+  await picker.getByRole('textbox', { name: 'New folder' }).press('Enter');
+  await picker.getByRole('button', { name: 'Move here' }).click();
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Contracts');
+  await page.getByRole('region', { name: 'Messages' }).getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).not.toContainText('Contracts');
 });
 
 test('the add menu works from the keyboard: Enter opens it, Escape closes it and returns focus', async ({ browser, request }) => {
@@ -632,7 +627,7 @@ test('on a phone, where the sidebar is closed, uploads still show their progress
   await context.close();
 });
 
-test('a file that is archived and restored goes back into search; a withdrawn one is put back by hand', async ({ browser, request }) => {
+test('a file that is deleted and restored goes back into search; one taken out of search is put back by hand', async ({ browser, request }) => {
   const world = await seedWorld(request, { reviewRequired: false });
   const id = await uploadViaApi(request, world, world.owner, textFile('Holiday.txt', 'text/plain', `Closed on 25 December ${world.suffix}.`));
   await waitForFileBadge(request, world, world.owner, id, /^Indexed/);
@@ -643,19 +638,20 @@ test('a file that is archived and restored goes back into search; a withdrawn on
   await expect(status).toBeVisible();
 
   await menu.click();
-  await page.getByRole('button', { name: 'Archive…' }).click();
-  await page.getByRole('button', { name: 'Archive file' }).click();
-  await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(page).toHaveURL(new RegExp(`/s/${world.spaceSlug}$`));
+  await page.goto(`/w/${world.slug}/f/${id}`);
+  await expect(page.getByText('In Trash', { exact: true })).toBeVisible();
   await menu.click();
-  await page.getByRole('button', { name: 'Restore file' }).click();
-  await expect(page.getByText('Archived', { exact: true })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Restore' }).click();
+  await expect(page.getByText('In Trash', { exact: true })).toHaveCount(0);
   await expect(status).toBeVisible();
 
   await menu.click();
-  await page.getByRole('button', { name: 'Withdraw from index…' }).click();
-  await page.getByRole('button', { name: 'Withdraw file' }).click();
+  await page.getByRole('menuitem', { name: 'Take out of search…' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Take out of search' }).click();
   await expect(page.getByRole('note')).toHaveText('This file is withdrawn: it is not in search or answers.');
-  await page.getByRole('button', { name: 'Index again' }).click();
+  await page.getByRole('button', { name: 'Put back in search' }).click();
   await expect(status).toBeVisible();
   await expect(page.getByRole('note')).toHaveCount(0);
 });

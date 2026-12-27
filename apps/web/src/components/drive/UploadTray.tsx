@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useWorkspace } from '../../lib/queries.js';
-import { batchLine, isActive, statusLine, type UploadItem } from '../../lib/uploadQueue.js';
+import { batchLine, statusLine, type UploadItem } from '../../lib/uploadQueue.js';
 import { useUploads, useUploadState } from '../../lib/useUploads.js';
 import { DocumentLink } from '../DocumentLink.js';
 import { ChevronDownIcon, ChevronRightIcon, CloseIcon, FileIcon, FolderIcon } from '../icons.js';

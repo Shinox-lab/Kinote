@@ -6,7 +6,8 @@ import { api, errorMessage } from '../lib/api.js';
 import { diffSummary } from '../lib/diff.js';
 import { relativeTime } from '../lib/updates.js';
 import { useMediaQuery } from '../lib/useMediaQuery.js';
-import { useAgents, useRefresh, useReviewRequests, useReviews, useSpaces, useVersionDiff, useWorkspace } from '../lib/queries.js';
+import { realSpaces } from '../lib/places.js';
+import { useAgents, useRefresh, useReviewRequests, useReviews, useSpaceName, useSpaces, useVersionDiff, useWorkspace } from '../lib/queries.js';
 import { REJECT_NOTE_MAX, agentFilterText, approveBlockedReason, fileMeta, rejectNoteState } from '../lib/review.js';
 import { AppTopBar } from '../components/AppTopBar.js';
 import { DiffView } from '../components/DiffView.js';
@@ -95,6 +96,7 @@ function ReviewDetail({
   now: Date;
   onResult: (notice: Notice) => void;
 }) {
+  const spaceName = useSpaceName();
   const { tenant } = useWorkspace();
   const refresh = useRefresh();
   const [view, setView] = useState<View>('full');
@@ -153,7 +155,7 @@ function ReviewDetail({
           >
             {item.document.title}
           </DocumentLink>
-          <span className="text-xs text-muted">{item.document.spaceName}</span>
+          <span className="text-xs text-muted">{spaceName(item.document)}</span>
         </div>
         <p className="text-xs text-muted">
           Version {version.number} · proposed by {version.createdByName} ·{' '}
@@ -255,6 +257,7 @@ function ReviewQueue({
   now: Date;
   onSelect: (item: ReviewItem) => void;
 }) {
+  const spaceName = useSpaceName();
   return (
     <aside aria-label="Review queue" className="flex flex-col gap-2">
       <ul aria-label="Changes waiting for review" className="flex flex-col gap-1">
@@ -282,7 +285,7 @@ function ReviewQueue({
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="truncate text-[13px] font-semibold text-fg">{item.document.title}</span>
                   <span className="truncate text-[11px] text-muted">
-                    {item.document.spaceName} · Version {item.version.number}
+                    {spaceName(item.document)} · Version {item.version.number}
                   </span>
                   <span className="text-[10.5px] text-muted">{ago(item.version.createdAt, now)}</span>
                   {item.capture && <span className="text-[10.5px] font-medium text-fg">From Capture</span>}
@@ -337,7 +340,7 @@ export function ReviewsPage() {
 
   const options = [
     { value: ALL_SPACES, label: 'All spaces' },
-    ...spaces.filter((s) => s.archivedAt === null).map((s) => ({ value: s.id, label: s.name })),
+    ...realSpaces(spaces).filter((s) => s.archivedAt === null).map((s) => ({ value: s.id, label: s.name })),
   ];
   const selectedId = wide ? selected : reviewId;
   const current = items?.find((item) => item.version.id === selectedId) ?? null;

@@ -261,10 +261,10 @@ import { parseReply } from './reply.js';
 import { startExport, listExports, downloadExport, createExportLink, downloadExportByToken } from './routes/exports.js';
 import { ExportSchema, ExportListSchema } from '@kinote/contracts';
 import { invalidateTreeCache } from './treeCache.js';
-import { createFolder, getContents, moveContents } from './routes/contents.js';
+import { createFolder, getContents, moveContents, needsPlace } from './routes/contents.js';
 import { createZipLink, downloadZip } from './routes/contentsZip.js';
 import { listTrash, restoreContents, trashContents } from './routes/trash.js';
-import { ZipLinkSchema, ContentsResponseSchema, MoveContentsResponseSchema, RestoreContentsResponseSchema, TrashContentsResponseSchema, TrashResponseSchema } from '@kinote/contracts';
+import { ZipLinkSchema, ContentsResponseSchema, MoveContentsResponseSchema, NeedsPlaceResponseSchema, RestoreContentsResponseSchema, TrashContentsResponseSchema, TrashResponseSchema } from '@kinote/contracts';
 
 import { answerPassages } from './search/ask.js';
 import { getCollabTokenSecret, type CollabClient } from '@kinote/shared';
@@ -628,6 +628,8 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     const res = await getContents(actorOf(req), (req.params as any).id, req.query);
     return reply.send(parseReply(ContentsResponseSchema, res));
   });
+
+  app.get('/api/v1/needs-place', async (req, reply) => reply.send(parseReply(NeedsPlaceResponseSchema, await needsPlace(actorOf(req)))));
 
   app.post('/api/v1/contents/move', async (req, reply) => {
     const actor = actorOf(req);

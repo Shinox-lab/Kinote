@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useParams, useSearch } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
-import type { FileDetails, FileVersion } from '@kinote/contracts';
+import type { FileVersion } from '@kinote/contracts';
 import { ApiError, api } from '../lib/api.js';
 import { saveVersion } from '../lib/download.js';
-import { fileBanner, fileControls, formatBytes, publishedVersionId } from '../lib/fileUi.js';
+import { fileBanner, fileControls, formatBytes } from '../lib/fileUi.js';
 import { fileType } from '../lib/fileType.js';
 import { MIME } from '../lib/mime.js';
 import { relativeTime } from '../lib/pageStatus.js';
@@ -13,16 +13,16 @@ import {
   useFileVersions,
   useRefresh,
   useSpaces,
-  useSpaceTree,
   useVersionChunks,
   useWorkspace,
 } from '../lib/queries.js';
 import { useFocusTrap } from '../lib/useFocusTrap.js';
+import { useShownVersion } from '../lib/useShownVersion.js';
 import { useMediaQuery } from '../lib/useMediaQuery.js';
-import { ancestorIds, type BadgeTone } from '../lib/wiki.js';
+import type { BadgeTone } from '../lib/wiki.js';
 import { AppTopBar } from '../components/AppTopBar.js';
 import { Badge } from '../components/Badge.js';
-import { DocumentLink } from '../components/DocumentLink.js';
+import { Crumbs } from '../components/drive/Crumbs.js';
 import { FileMenu } from '../components/FileMenu.js';
 import { FileRail } from '../components/FileRail.js';
 import { FileTypeTile } from '../components/FileTypeTile.js';
@@ -30,71 +30,12 @@ import { FileViewer } from '../viewers/FileViewer.js';
 import { TitleInput } from '../components/sidebar/TitleInput.js';
 import { Button, ErrorNote, Loading } from '../components/ui.js';
 
-const CRUMB = 'min-w-0 max-w-[12rem] truncate rounded px-1 py-0.5 text-muted hover:bg-hover hover:text-fg';
-
 const BANNER_TONE: Record<BadgeTone, string> = {
   ok: 'border-line bg-success-bg text-success',
   danger: 'border-danger bg-danger-bg text-danger',
   muted: 'border-line bg-hover text-fg',
   pending: 'border-line bg-hover text-fg',
 };
-
-/** The file's place in the workspace: its space, then each parent page, as links. */
-function Breadcrumb({ file, tenantSlug }: { file: FileDetails; tenantSlug: string }) {
-  const { data: spaces = [] } = useSpaces();
-  const { data: tree } = useSpaceTree(file.spaceId);
-  const space = spaces.find((s) => s.id === file.spaceId);
-  const nodes = tree?.nodes ?? [];
-  const parents = ancestorIds(nodes, file.id)
-    .map((id) => nodes.find((n) => n.id === id))
-    .filter((n): n is NonNullable<typeof n> => n !== undefined);
-  return (
-    <nav aria-label="Breadcrumb" className="min-w-0 text-sm">
-      <ol className="flex min-w-0 items-center gap-0.5">
-        {space && (
-          <li className="flex min-w-0 items-center gap-0.5">
-            <Link to="/w/$tenantSlug/s/$spaceSlug" params={{ tenantSlug, spaceSlug: space.slug }} className={CRUMB}>
-              {space.name}
-            </Link>
-          </li>
-        )}
-        {parents.map((p) => (
-          <li key={p.id} className="flex items-center gap-0.5">
-            <span aria-hidden="true" className="shrink-0 text-muted">
-              /
-            </span>
-            <DocumentLink tenantSlug={tenantSlug} kind={p.kind} id={p.id} className={CRUMB}>
-              {p.title}
-            </DocumentLink>
-          </li>
-        ))}
-        <li className="flex min-w-0 items-center gap-0.5">
-          {(space || parents.length > 0) && (
-            <span aria-hidden="true" className="shrink-0 text-muted">
-              /
-            </span>
-          )}
-          <span aria-current="page" className="min-w-0 max-w-[18rem] truncate px-1 py-0.5 font-medium text-fg">
-            {file.title}
-          </span>
-        </li>
-      </ol>
-    </nav>
-  );
-}
-
-/** The version on screen: the one asked for (editors only, and only if it exists), else the published one. */
-function useShownVersion(file: FileDetails | undefined, wanted: string | undefined) {
-  const { data: spaces = [] } = useSpaces();
-  const role = file ? (spaces.find((s) => s.id === file.spaceId)?.myRole ?? null) : null;
-  const editor = role === 'editor' || role === 'reviewer' || role === 'admin';
-  const { data: versions } = useFileVersions(file?.id ?? '', file !== undefined && editor && wanted !== undefined);
-  if (!file) return { role, shown: null as FileVersion | null };
-  const asked = editor && wanted !== undefined ? versions?.find((v) => v.id === wanted) : undefined;
-  const id = asked?.id ?? publishedVersionId(file, role);
-  const shown = [asked, file.latestVersion, file.publishedVersion, file.indexedVersion].find((v) => v && v.id === id) ?? null;
-  return { role, shown };
-}
 
 /** `/w/$tenantSlug/f/$fileId`: a file as identity, preview, and a rail of what it is and was. */
 export function FilePage() {
@@ -272,7 +213,7 @@ export function FilePage() {
   return (
     <div className="flex flex-col gap-4">
       <AppTopBar
-        crumbs={<Breadcrumb file={file} tenantSlug={tenant.slug} />}
+        crumbs={<Crumbs spaceId={file.spaceId} id={file.id} title={file.title} />}
         right={
           <>
             {shown && controls.download && (
@@ -315,6 +256,7 @@ export function FilePage() {
         {renaming ? (
           <TitleInput
             title={file.title}
+            file
             onCancel={() => setRenaming(false)}
             onSave={(title) => rename.mutate(title)}
             className="text-[24px] font-semibold leading-tight tracking-[-0.02em] md:text-[1.875rem]"
@@ -340,7 +282,7 @@ export function FilePage() {
         )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
           <Badge badge={file.badge} label="File status" />
-          {archived && <span className="rounded-full bg-hover px-2 py-0.5 text-fg">Archived</span>}
+          {archived && <span className="rounded-full bg-hover px-2 py-0.5 text-fg">In Trash</span>}
           {shown && (
             <span>
               {type.label} · {formatBytes(shown.sizeBytes)}
@@ -359,7 +301,7 @@ export function FilePage() {
           </p>
           {(controls.retry || controls.indexAgain) && latestId && (
             <Button variant="secondary" onClick={() => retry.mutate(latestId)} disabled={retry.isPending}>
-              {controls.indexAgain ? (retry.isPending ? 'Queuing…' : 'Index again') : retry.isPending ? 'Retrying…' : 'Retry'}
+              {controls.indexAgain ? (retry.isPending ? 'Putting it back…' : 'Put back in search') : retry.isPending ? 'Trying again…' : 'Try again'}
             </Button>
           )}
         </div>

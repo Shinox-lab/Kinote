@@ -73,6 +73,7 @@ import {
   UploadFileResponseSchema,
   ContentsResponseSchema,
   MoveContentsResponseSchema,
+  NeedsPlaceResponseSchema,
   TrashContentsResponseSchema,
   TrashResponseSchema,
   RestoreContentsResponseSchema,
@@ -322,7 +323,6 @@ export const api = {
     request(`/api/v1/spaces/${e(id)}`, SpaceSchema, send('PATCH', body)),
   archiveSpace: (id: string) => request(`/api/v1/spaces/${e(id)}/archive`, SpaceResponseSchema, send('POST')),
   spaceTree: (id: string) => request(`/api/v1/spaces/${e(id)}/tree`, TreeResponseSchema),
-  spaceArchived: (id: string) => request(`/api/v1/spaces/${e(id)}/archived`, TreeResponseSchema),
 
   // Space grants
   listGrants: (spaceId: string) => request(`/api/v1/spaces/${e(spaceId)}/grants`, GrantListSchema),
@@ -460,6 +460,7 @@ export const api = {
   fileVersions: (id: string) => request(`/api/v1/files/${e(id)}/versions`, FileVersionListSchema),
   contents: (spaceId: string, parentId: string | null) =>
     request(`/api/v1/spaces/${e(spaceId)}/contents${parentId ? `?parent=${e(parentId)}` : ''}`, ContentsResponseSchema),
+  needsPlace: () => request('/api/v1/needs-place', NeedsPlaceResponseSchema),
   createFolder: (body: { space_id: string; parent_id: string | null; name: string; client_ref?: string }) =>
     request('/api/v1/contents/folders', DocumentSummarySchema, send('POST', body)),
   moveContents: (ids: string[], to: { spaceId: string; parentId: string | null }) =>

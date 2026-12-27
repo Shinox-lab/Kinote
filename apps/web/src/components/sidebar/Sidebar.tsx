@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
-import { useNotifications, useReviewRequests, useReviews, useWorkspace } from '../../lib/queries.js';
-import { BellIcon, CaptureIcon, HomeIcon, SearchIcon, SidebarIcon, ReviewsIcon } from '../icons.js';
+import { useNeedsPlace, useNotifications, useReviewRequests, useReviews, useWorkspace } from '../../lib/queries.js';
+import { BellIcon, CaptureIcon, HomeIcon, SearchIcon, SidebarIcon, ReviewsIcon, TrashIcon } from '../icons.js';
 import { AccountRow } from './AccountRow.js';
 import { ROW, ROW_ACTIVE, RowContent } from './NavRow.js';
 import { SpacesSection } from './SpacesSection.js';
@@ -14,6 +14,8 @@ import { WorkspaceMenu } from './WorkspaceMenu.js';
 export function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
   const { tenant, partnerSignIn } = useWorkspace();
   const { data: notes } = useNotifications();
+  const { data: unplaced } = useNeedsPlace();
+  const waiting = (unplaced?.total ?? 0) + (unplaced?.fromCapture ?? 0);
 
   return (
     <div className="flex h-full flex-col gap-1 px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
@@ -44,7 +46,7 @@ export function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
               activeProps={{ className: ROW_ACTIVE, 'aria-current': 'page' }}
               activeOptions={{ exact: true }}
             >
-              <RowContent icon={<HomeIcon />} label="Home" />
+              <RowContent icon={<HomeIcon />} label="Home" count={waiting} countLabel={waiting === 1 ? 'needs a place' : 'need a place'} />
             </Link>
           </li>
           {!partnerSignIn && (
@@ -83,6 +85,13 @@ export function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
         </ul>
         {/* Keyed by workspace: another workspace starts from its own remembered state, not this one's. */}
         <SpacesSection key={tenant.id} />
+        <ul aria-label="Deleted" className="mt-3 flex flex-col">
+          <li>
+            <Link to="/w/$tenantSlug/trash" params={{ tenantSlug: tenant.slug }} className={ROW} activeProps={{ className: ROW_ACTIVE, 'aria-current': 'page' }}>
+              <RowContent icon={<TrashIcon />} label="Trash" />
+            </Link>
+          </li>
+        </ul>
       </nav>
 
       <AccountRow />

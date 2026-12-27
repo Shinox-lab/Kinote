@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
 import type { CaptureReceipt, UndoChangesResponse } from '@kinote/contracts';
 import { ApiError, api } from '../../lib/api.js';
-import { documentHeadline, fieldChangeText, hiddenChangesText, keptText, outcomeLabel, undoNotice, type CaptureChange } from '../../lib/capture.js';
+import { captureText, documentHeadline, fieldChangeText, hiddenChangesText, keptText, outcomeLabel, undoNotice, type CaptureChange } from '../../lib/capture.js';
 import { useRefresh, useWorkspace } from '../../lib/queries.js';
 import { Button, ErrorNote } from '../ui.js';
 import { PagePicker } from './PagePicker.js';
@@ -230,7 +230,7 @@ function FileLine({ file }: { file: NonNullable<CaptureReceipt['file']> }) {
       <Link to="/w/$tenantSlug/f/$fileId" params={{ tenantSlug: tenant.slug, fileId: file.fileId }} className="font-medium text-fg hover:underline">
         The file
       </Link>
-      {file.reason ? `: ${file.reason}` : ''}
+      {file.reason ? `: ${captureText(file.reason)}` : ''}
     </p>
   );
 }

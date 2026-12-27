@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { badgeOf, editorOf, expectConnected, PASSWORD, runPageAction, uniqueSuffix } from './support.js';
+import { badgeOf, editorOf, expectConnected, newPageHere, PASSWORD, runPageAction, uniqueSuffix } from './support.js';
 
 
 const CITE = /\(v1, updated \d{4}-\d{2}-\d{2}\)/;
@@ -101,12 +101,17 @@ test('two editors and a reviewer: co-edit, hold until approval, index, cite v1',
   });
 
   let pageId = '';
-  await test.step('a decoy page in the Inbox is indexed, so that search has something to return', async () => {
+  await test.step('a decoy page nobody else can see is indexed, so that search has something to return', async () => {
     // The tenant's search is not lexical: with nothing indexed an empty result would prove nothing.
-    await a.goto(`/w/${slug}/s/inbox`);
-    await a.getByLabel('Title', { exact: true }).fill('Holiday calendar');
-    await a.getByRole('button', { name: 'Create page' }).click();
-    await a.waitForURL(/\/p\/[0-9a-f-]{36}$/);
+    // One with no place yet: only its maker sees it. People can't make one, capture does.
+    const decoy = await a.evaluate(async () => {
+      const session = JSON.parse(localStorage.getItem('kinote.session')!) as { token: string; tenantId: string };
+      const headers = { authorization: `Bearer ${session.token}`, 'x-tenant-id': session.tenantId, 'content-type': 'application/json' };
+      const spaces = (await (await fetch('/api/v1/spaces', { headers })).json()) as { id: string; kind: string }[];
+      const body = JSON.stringify({ space_id: spaces.find((s) => s.kind === 'inbox')!.id, title: 'Holiday calendar', slug: 'holiday-calendar', parent_id: null });
+      return ((await (await fetch('/api/v1/pages', { method: 'POST', headers, body })).json()) as { id: string }).id;
+    });
+    await a.goto(`/w/${slug}/p/${decoy}`);
     await expectConnected(a);
     await editorOf(a).click();
     await a.keyboard.type('Public holidays follow the national calendar.');
@@ -119,9 +124,7 @@ test('two editors and a reviewer: co-edit, hold until approval, index, cite v1',
 
   await test.step('A and B type into the same page at the same time', async () => {
     await a.goto(`/w/${slug}/s/docs`);
-    await a.getByLabel('Title', { exact: true }).fill('Leave policy');
-    await a.getByRole('button', { name: 'Create page' }).click();
-    await a.waitForURL(/\/p\/[0-9a-f-]{36}$/);
+    await newPageHere(a, 'Leave policy');
     pageId = a.url().split('/p/')[1]!;
     await expectConnected(a);
 

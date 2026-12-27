@@ -8,7 +8,7 @@ import { nextChoiceColor } from '../../lib/fields.js';
 import { createNamedPage } from '../../lib/newPage.js';
 import { usePeek } from '../../lib/usePeek.js';
 import { editViews, replaceView, todayIso, type ViewsEdit } from '../../lib/views.js';
-import { useRefresh, useTenantKey, useWorkspace } from '../../lib/queries.js';
+import { useRefresh, useSpaceName, useTenantKey, useWorkspace } from '../../lib/queries.js';
 import { loadSession } from '../../lib/session.js';
 import { useEditorPlace } from '../editor/place.js';
 import { ErrorNote } from '../ui.js';
@@ -70,6 +70,7 @@ export function CollectionViewBlock(props: ViewBlockProps) {
 function ViewChooser({ editable, update }: ViewBlockProps) {
   const place = useEditorPlace();
   const refresh = useRefresh();
+  const spaceName = useSpaceName();
   const [q, setQ] = useState('');
   const settledQ = useDebounced(q, 250);
   const { data: picks } = useQuery({
@@ -116,7 +117,7 @@ function ViewChooser({ editable, update }: ViewBlockProps) {
           <li key={c.id}>
             <button type="button" onClick={() => choose(c)} className="w-full rounded px-2 py-1 text-left text-sm hover:bg-hover">
               {c.icon ? `${c.icon} ` : ''}
-              {c.title || 'Untitled'} <span className="text-xs text-muted">· {c.spaceName}</span>
+              {c.title || 'Untitled'} <span className="text-xs text-muted">· {spaceName(c)}</span>
             </button>
           </li>
         ))}

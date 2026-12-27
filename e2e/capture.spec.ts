@@ -396,6 +396,8 @@ test.describe('Documents', () => {
     await lead.click();
     // The file is the new page's child in the tree.
     const tree = page.getByRole('navigation', { name: 'Workspace' });
+    await tree.getByRole('button', { name: 'Sidebar options' }).click();
+    await page.getByRole('menuitem', { name: 'Show files in the sidebar' }).click();
     await tree.getByRole('button', { name: 'Expand Oct 14 meeting with Tavros' }).click();
     await expect(tree.getByText('Oct 14 meeting with Tavros.md')).toBeVisible();
   });

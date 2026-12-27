@@ -206,7 +206,7 @@ export function FileRail({
 
       {tab === 'versions' && (
         <div role="tabpanel" id="file-rail-versions" aria-labelledby="file-rail-versions-tab">
-          <FileVersions fileId={file.id} role={role} shownId={shownId} />
+          <FileVersions fileId={file.id} role={role} shownId={shownId} canRestore={controls.replace} />
         </div>
       )}
     </aside>

@@ -37,6 +37,17 @@ export const ContentsItemSchema = z.object({
 });
 export type ContentsItem = z.infer<typeof ContentsItemSchema>;
 
+/**
+ * Reply of GET /api/v1/needs-place: the caller's own pages and files that are in no space yet, newest first, at most
+ * 200 of `total`. `fromCapture`: what they sent to Capture that waits there for a page or folder.
+ */
+export const NeedsPlaceResponseSchema = z.object({
+  items: z.array(ContentsItemSchema.extend({ spaceId: z.string().uuid(), /** Why Capture left it. */ reason: z.string().nullable() })),
+  total: z.number().int(),
+  fromCapture: z.number().int(),
+});
+export type NeedsPlaceResponse = z.infer<typeof NeedsPlaceResponseSchema>;
+
 /** Reply of GET /api/v1/spaces/:id/contents?parent=. */
 export const ContentsResponseSchema = z.object({
   space: z.object({ id: z.string().uuid(), name: z.string(), slug: z.string(), myRole: z.enum(['viewer', 'editor', 'reviewer', 'admin']), reviewRequired: z.boolean() }),

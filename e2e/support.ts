@@ -102,8 +102,10 @@ export async function addMember(
 }
 
 /** A page signed in as `account`, in a context of its own (the console keeps its session in localStorage). */
-export async function openAs(browser: Browser, world: World, account: Account): Promise<Page> {
+/** `sidebarFiles`: the sidebar lists files too, as when the person asked for it. */
+export async function openAs(browser: Browser, world: World, account: Account, o: { sidebarFiles?: boolean } = {}): Promise<Page> {
   const context = await browser.newContext();
+  if (o.sidebarFiles) await context.addInitScript(() => localStorage.setItem('lw-sidebar-files', '1'));
   const session = {
     token: account.token,
     user: account.user,
@@ -133,11 +135,34 @@ export function badgeOf(page: Page): Locator {
 /** Creates a page from the space screen and waits until its editor is live. Returns the page id. */
 export async function createPageInSpace(page: Page, world: World, title: string): Promise<string> {
   await page.goto(`/w/${world.slug}/s/${world.spaceSlug}`);
-  await page.getByLabel('Title', { exact: true }).fill(title);
-  await page.getByRole('button', { name: 'Create page' }).click();
+  return newPageHere(page, title);
+}
+
+/** + New > Page in the folder that is open, named, with its editor live. Returns the page id. */
+export async function newPageHere(page: Page, title: string): Promise<string> {
+  await chooseNew(page, 'Page');
   await page.waitForURL(/\/p\/[0-9a-f-]{36}$/);
+  const name = page.getByRole('main').getByRole('textbox', { name: 'New title' });
+  await name.fill(title);
+  await name.press('Enter');
+  await expect(page.getByRole('main').getByRole('heading', { level: 1, name: title })).toBeVisible();
   await expectConnected(page);
   return page.url().split('/p/')[1]!;
+}
+
+/** Something from + New in the bar of the folder that is open. */
+export async function chooseNew(page: Page, what: 'Folder' | 'Page' | 'Upload files' | 'Upload folder'): Promise<void> {
+  await page.getByRole('main').getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('menu', { name: 'New' }).getByRole('menuitem', { name: what, exact: true }).click();
+}
+
+/** What is in the folder that is open, by its rows. */
+export function rowsOf(page: Page): Locator {
+  return page.getByRole('grid').getByRole('row');
+}
+export function rowOf(page: Page, title: string): Locator {
+  const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return page.getByRole('grid').getByRole('row', { name: new RegExp(`^${escaped},`) });
 }
 
 /** Opens the page's status chip and runs one of its actions (Index now, Submit for review). */
@@ -209,13 +234,14 @@ export async function uploadViaApi(
   world: World,
   account: Account,
   file: TestFile,
-  o: { spaceId?: string } = {}
+  o: { spaceId?: string; parentId?: string } = {}
 ): Promise<string> {
   const res = await request.fetch('/api/v1/files', {
     method: 'POST',
     headers: { authorization: `Bearer ${account.token}`, 'x-tenant-id': world.tenantId },
     multipart: {
-      ...(o.spaceId ? { space_id: o.spaceId } : { space_id: world.spaceId }),
+      space_id: o.spaceId ?? world.spaceId,
+      ...(o.parentId ? { parent_id: o.parentId } : {}),
       file: { name: file.name, mimeType: file.mimeType, buffer: file.buffer },
     },
   });
@@ -361,3 +387,5 @@ export async function expandSpace(page: Page, name: string): Promise<void> {
   await expect(toggle).toBeVisible();
   if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
 }
+
+export const sidebar = (page: Page): Locator => page.getByRole('complementary', { name: 'Sidebar' });

@@ -119,6 +119,7 @@ export async function getPageConnections(actor: Actor, pageId: string): Promise<
         pageId: documents.id,
         title: documents.title,
         icon: documents.icon,
+        spaceId: spaces.id,
         spaceName: spaces.name,
         blockId: links.fromBlockId,
         blocks: versions.blocks,
@@ -148,6 +149,7 @@ export async function getPageConnections(actor: Actor, pageId: string): Promise<
         pageId: documents.id,
         title: documents.title,
         icon: documents.icon,
+        spaceId: spaces.id,
         spaceName: spaces.name,
         blockIds: sql<string[]>`array_agg(DISTINCT ${captureChanges.blockId} ORDER BY ${captureChanges.blockId})`,
       })
@@ -156,7 +158,7 @@ export async function getPageConnections(actor: Actor, pageId: string): Promise<
       .innerJoin(documents, and(eq(documents.tenantId, captures.tenantId), eq(documents.id, captures.documentPageId)))
       .innerJoin(spaces, spaceOfDocument)
       .where(and(visible, factEdit, eq(captureChanges.documentId, pageId), ne(documents.id, pageId)))
-      .groupBy(documents.id, documents.title, documents.icon, spaces.name)
+      .groupBy(documents.id, documents.title, documents.icon, spaces.id, spaces.name)
       .orderBy(asc(documents.title));
 
     const updated = await tx
@@ -164,6 +166,7 @@ export async function getPageConnections(actor: Actor, pageId: string): Promise<
         pageId: documents.id,
         title: documents.title,
         icon: documents.icon,
+        spaceId: spaces.id,
         spaceName: spaces.name,
         captureId: captures.id,
         sections: sql<number>`count(DISTINCT ${captureChanges.blockId})::int`,
@@ -173,7 +176,7 @@ export async function getPageConnections(actor: Actor, pageId: string): Promise<
       .innerJoin(documents, and(eq(documents.tenantId, captureChanges.tenantId), eq(documents.id, captureChanges.documentId)))
       .innerJoin(spaces, spaceOfDocument)
       .where(and(visible, factEdit, eq(captures.documentPageId, pageId), ne(captureChanges.documentId, pageId)))
-      .groupBy(documents.id, documents.title, documents.icon, spaces.name, captures.id)
+      .groupBy(documents.id, documents.title, documents.icon, spaces.id, spaces.name, captures.id)
       .orderBy(asc(documents.title));
 
     return { linkedFrom, updatedBy, updated };

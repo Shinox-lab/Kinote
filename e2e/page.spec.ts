@@ -165,7 +165,7 @@ test('the status chip, its actions and the page menu; no On this page panel', as
   await expect(page.getByText('On this page')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Page actions' }).click();
-  await page.getByRole('button', { name: 'Rename…' }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
   await page.getByLabel('New title').fill('Renamed notes');
   await page.getByLabel('New title').press('Enter');
   await expect(page.getByRole('heading', { level: 1, name: 'Renamed notes' })).toBeVisible();
@@ -185,13 +185,13 @@ test('the status chip, its actions and the page menu; no On this page panel', as
   const ownerPage = await openAs(browser, world, world.owner);
   await ownerPage.goto(new URL(page.url()).pathname);
   await ownerPage.getByRole('button', { name: 'Page actions' }).click();
-  await ownerPage.getByRole('button', { name: 'Archive…' }).click();
-  await ownerPage.getByRole('button', { name: 'Archive page' }).click();
-  await expect(ownerPage.getByRole('button', { name: 'Restore page' })).toBeVisible();
-  await expect(ownerPage.getByText('Archived', { exact: true })).toBeVisible();
+  await ownerPage.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(ownerPage).toHaveURL(new RegExp(`/s/${world.spaceSlug}$`));
+  await ownerPage.goto(new URL(page.url()).pathname);
+  await expect(ownerPage.getByText('In Trash', { exact: true })).toBeVisible();
 
-  await ownerPage.getByRole('button', { name: 'Restore page' }).click();
-  await expect(ownerPage.getByRole('button', { name: 'Restore page' })).toHaveCount(0);
+  await ownerPage.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(ownerPage.getByText('In Trash', { exact: true })).toHaveCount(0);
 });
 
 test('the page type scale: line-height, quiet headings, hairline tables and readable code', async ({ browser, request }) => {

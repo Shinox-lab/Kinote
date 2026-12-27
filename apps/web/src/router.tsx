@@ -27,6 +27,7 @@ import { parseFileSearch } from './lib/documentLink.js';
 import { parseReviewSearch } from './lib/review.js';
 import { parseSearchSearch } from './lib/search.js';
 import { parsePeekSearch } from './lib/links.js';
+import { parsePreviewSearch } from './lib/usePreview.js';
 import { parseCommentsSearch } from './lib/comments.js';
 import { WorkspaceLayout } from './routes/layout.js';
 import { ReviewsPage } from './routes/reviews.js';
@@ -34,6 +35,7 @@ import { NotificationsPage } from './routes/notifications.js';
 import { CapturePage } from './routes/capture.js';
 import { parseCaptureSearch, parsePageCaptureSearch } from './lib/capture.js';
 import { SearchPage } from './routes/search.js';
+import { TrashPage } from './routes/trash.js';
 import { SignInPage } from './routes/sign-in.js';
 import { SignUpPage } from './routes/sign-up.js';
 import { ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from './routes/email-links.js';
@@ -182,8 +184,8 @@ const newWorkspaceRoute = createRoute({
 const workspaceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/w/$tenantSlug',
-  // Any workspace screen can show a page in the side panel.
-  validateSearch: parsePeekSearch,
+  // Any workspace screen can show a page in the side panel, or a file over it.
+  validateSearch: (search: Record<string, unknown>) => ({ ...parsePeekSearch(search), ...parsePreviewSearch(search) }),
   beforeLoad: async ({ params, location }) => {
     const session = requireSession(location.href);
     const me = await loadMe(30_000);
@@ -253,6 +255,12 @@ const captureRoute = createRoute({
   component: CapturePage,
 });
 
+const trashRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: 'trash',
+  component: TrashPage,
+});
+
 const searchRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: 'search',
@@ -320,6 +328,7 @@ const routeTree = rootRoute.addChildren([
     notificationsRoute,
     captureRoute,
     searchRoute,
+    trashRoute,
     adminRoute.addChildren([adminIndexRoute, membersRoute, groupsRoute, spacesRoute, sourcesRoute, agentsRoute, rolesRoute, usageRoute, workspaceSettingsRoute]),
   ]),
 ]);

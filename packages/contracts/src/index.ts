@@ -1839,6 +1839,7 @@ const ConnectedPageSchema = z.object({
   pageId: z.string().uuid(),
   title: z.string(),
   icon: z.string().nullable(),
+  spaceId: z.string().uuid(),
   spaceName: z.string(),
 });
 

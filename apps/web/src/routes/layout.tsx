@@ -19,16 +19,20 @@ import {
   saveCollapsed,
   saveWidth,
 } from '../lib/sidebar.js';
+import { ToastProvider } from '../components/ui/toast.js';
+import { ContentsActionsProvider } from '../lib/useContentsActions.js';
 import { UploadsProvider } from '../lib/useUploads.js';
 import { useWorkspace } from '../lib/queries.js';
 import { useFocusTrap } from '../lib/useFocusTrap.js';
 import { useMediaQuery } from '../lib/useMediaQuery.js';
 import { usePeek } from '../lib/usePeek.js';
+import { usePreview } from '../lib/usePreview.js';
 import { CustomerRecordsNotice } from '../components/CustomerRecordsNotice.js';
 import { UsageBanner } from '../components/UsageBanner.js';
 import { rememberBeneathSettings } from '../lib/settingsReturn.js';
 
-// The side panel carries the editor: load it only when a page is peeked.
+// The side panel carries the editor, the preview the viewers: each is loaded when it is first shown.
+const PreviewOverlay = lazy(() => import('../components/drive/PreviewOverlay.js').then((m) => ({ default: m.PreviewOverlay })));
 const PagePeek = lazy(() => import('../components/PagePeek.js').then((m) => ({ default: m.PagePeek })));
 
 /**
@@ -40,9 +44,13 @@ export function WorkspaceLayout() {
   return (
     // Keyed by workspace: a switch drops the queue instead of sending its files to the other one.
     <UploadsProvider key={tenant.id}>
-      <DropLayer>
-        <Shell />
-      </DropLayer>
+      <ToastProvider>
+        <ContentsActionsProvider>
+          <DropLayer>
+            <Shell />
+          </DropLayer>
+        </ContentsActionsProvider>
+      </ToastProvider>
     </UploadsProvider>
   );
 }
@@ -50,6 +58,7 @@ export function WorkspaceLayout() {
 function Shell() {
   const { partnerSignIn } = useWorkspace();
   const { peekId } = usePeek();
+  const { previewId } = usePreview();
   const isDesktop = useMediaQuery(`(min-width: ${SIDEBAR_BREAKPOINT_PX}px)`);
   const [collapsed, setCollapsed] = useState(() => loadCollapsed());
   const [width, setWidth] = useState(() => loadWidth());
@@ -228,6 +237,12 @@ function Shell() {
           {peekId && (
             <Suspense fallback={null}>
               <PagePeek pageId={peekId} />
+            </Suspense>
+          )}
+
+          {previewId && (
+            <Suspense fallback={null}>
+              <PreviewOverlay fileId={previewId} />
             </Suspense>
           )}
 

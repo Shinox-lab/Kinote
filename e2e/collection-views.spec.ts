@@ -174,6 +174,8 @@ test('calendar and timeline: an item on its day, dragged to another day; a bar o
   await api(request, `/pages/${george.id}/fields`, 'PATCH', { [launch.id]: { start: day } });
 
   const page = await openAs(browser, world, world.owner);
+  // Tall enough for the month's last week: a drag does not start at the window's edge.
+  await page.setViewportSize({ width: 1300, height: 1400 });
   await page.goto(`/w/${world.slug}/p/${clientsId}`);
   await expectConnected(page);
   await view(page).getByLabel('Add a view').selectOption('calendar');

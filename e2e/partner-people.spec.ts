@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import type { PartnerAccount } from '@kinote/contracts';
 import { docx } from './fixtures.js';
-import { editorOf, expectConnected, signUpAccount, uniqueSuffix } from './support.js';
+import { editorOf, expectConnected, newPageHere, signUpAccount, uniqueSuffix } from './support.js';
 
 // Someone a partner lets into its client's workspace by a one-time link: what they see, what they don't, and how it ends.
 // The control-plane API makes the partner's credential, as the console does.
@@ -75,9 +75,7 @@ test('an owner opens the link, writes and uploads, and sees no plan, members or 
   }, spa.account.account_id);
   await page.goto(`${home}/s/${slug}`);
   await expect(page.getByText('Capture here')).toHaveCount(0);
-  await page.getByLabel('Title', { exact: true }).fill('Parking');
-  await page.getByRole('button', { name: 'Create page' }).click();
-  await page.waitForURL(/\/p\/[0-9a-f-]{36}$/);
+  await newPageHere(page, 'Parking');
   await expectConnected(page);
   await editorOf(page).click();
   await page.keyboard.type('Free parking behind the shop.');
@@ -88,9 +86,7 @@ test('an owner opens the link, writes and uploads, and sees no plan, members or 
   await page.goto(`${home}/s/internal`);
   await expect(page.getByText('Only your team can read this space. The booking bot cannot.')).toBeVisible();
   await page.screenshot({ path: 'test-results/partner-internal.png' });
-  await page.getByLabel('Title', { exact: true }).fill('Supplier prices');
-  await page.getByRole('button', { name: 'Create page' }).click();
-  await page.waitForURL(/\/p\/[0-9a-f-]{36}$/);
+  await newPageHere(page, 'Supplier prices');
   await expect(page.getByRole('heading', { level: 1, name: 'Supplier prices' })).toBeVisible();
   const seen = await request.post(`${API}/mcp`, {
     headers: { authorization: `Bearer ${spa.account.key!.secret}`, accept: 'application/json, text/event-stream' },
@@ -106,12 +102,14 @@ test('an owner opens the link, writes and uploads, and sees no plan, members or 
 
   // A file added on Home asks where it goes, and offers only the space they may write in.
   await page.goto(home);
-  await page.getByLabel('Choose files to upload', { exact: true }).setInputFiles(docx('price-list.docx', uniqueSuffix(), 'Price list', 'A facial is 120.'));
+  await page.getByLabel('Choose files to upload to a place you choose').setInputFiles(docx('price-list.docx', uniqueSuffix(), 'Price list', 'A facial is 120.'));
   const where = page.getByRole('dialog', { name: 'Where should this file go?' });
   await expect(where.getByRole('list', { name: 'Spaces' }).getByRole('listitem')).toHaveText([/Rose Spa/, /Internal/]);
   await where.getByRole('button', { name: /Rose Spa/ }).click();
   await where.getByRole('button', { name: 'Upload here' }).click();
-  await expect(sidebar.getByRole('link', { name: /price-list/i }).first()).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Uploads' })).toContainText('price-list.docx');
+  await sidebar.getByRole('link', { name: 'Rose Spa', exact: true }).click();
+  await expect(page.getByRole('grid').getByRole('row', { name: /^price-list/i })).toBeVisible();
 
   // Addresses they could type.
   for (const path of ['/account', '/new-workspace']) {

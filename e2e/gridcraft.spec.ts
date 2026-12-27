@@ -109,7 +109,7 @@ test('editor opens and saves a new version', async ({ browser, request }) => {
   await expect(iframe).toHaveAttribute('sandbox', 'allow-scripts');
   await expect(iframe).toHaveAttribute('allow', 'clipboard-write');
   const src = await iframe.getAttribute('src');
-  expect(src).toContain('host=parent');
+  expect(src).toContain('/gridcraft/host.html');
   expect(src).toContain('webgl');
   expect(src).toContain('chrome=none');
   expect(src).toContain(`author=${encodeURIComponent(world.owner.user.name)}`);

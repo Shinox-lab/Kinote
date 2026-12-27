@@ -8,7 +8,7 @@ import { defaultView } from '@kinote/contracts';
 import { api } from '../../lib/api.js';
 import { linkMenuEntries } from '../../lib/links.js';
 import { createNamedPage } from '../../lib/newPage.js';
-import { useRefresh } from '../../lib/queries.js';
+import { useRefresh, useSpaceName } from '../../lib/queries.js';
 import { LINK_TRIGGER } from './linkTrigger.js';
 import type { WikiEditor } from './schema.js';
 import { drawingMenuItem, useLiveDoc } from '../drawing/drawingRules.js';
@@ -45,6 +45,7 @@ function insertLink(editor: WikiEditor, documentId: string, title: string) {
  * Only for an editable editor.
  */
 export function WikiMenus({ editor, place }: { editor: WikiEditor; place: EditorPlace }) {
+  const spaceName = useSpaceName();
   const refresh = useRefresh();
   const live = useLiveDoc();
 
@@ -65,7 +66,7 @@ export function WikiMenus({ editor, place }: { editor: WikiEditor; place: Editor
 
   const linkItems = async (query: string): Promise<DefaultReactSuggestionItem[]> => {
     const targets = await api.linkTargets(query).catch(() => []);
-    return linkMenuEntries(targets, query, { canCreate: true, selfId: place.pageId }).map((entry) =>
+    return linkMenuEntries(targets, query, { canCreate: true, selfId: place.pageId, spaceName }).map((entry) =>
       entry.kind === 'target'
         ? {
             title: entry.title,
@@ -175,7 +176,7 @@ export function WikiMenus({ editor, place }: { editor: WikiEditor; place: Editor
         group: 'Groups',
         onItemClick: () => editor.insertInlineContent([{ type: 'groupMention', props: { groupId: g.groupId, name: g.name } }, ' ']),
       })),
-      ...linkMenuEntries(pages.slice(0, 3), query, { canCreate: false, selfId: place.pageId }).flatMap((entry) =>
+      ...linkMenuEntries(pages.slice(0, 3), query, { canCreate: false, selfId: place.pageId, spaceName }).flatMap((entry) =>
         entry.kind === 'target'
           ? [
               {

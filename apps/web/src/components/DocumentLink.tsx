@@ -15,6 +15,7 @@ export function DocumentLink({
   className,
   activeClassName,
   draggable,
+  tabIndex,
   onDragStart,
   onContextMenu,
   onClick,
@@ -30,13 +31,14 @@ export function DocumentLink({
   activeClassName?: string;
   /** The row can be dragged (the tree moves it). */
   draggable?: boolean;
+  tabIndex?: number;
   onDragStart?: (e: DragEvent<HTMLAnchorElement>) => void;
   onContextMenu?: (e: MouseEvent<HTMLAnchorElement>) => void;
   onClick?: (e: MouseEvent<HTMLAnchorElement>) => void;
   children: ReactNode;
 }) {
   const activeProps = activeClassName ? { className: activeClassName } : undefined;
-  const rest = { draggable, onDragStart, onContextMenu };
+  const rest = { draggable, tabIndex, onDragStart, onContextMenu };
   if (kind === 'page') {
     return (
       <Link

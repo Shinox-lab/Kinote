@@ -34,8 +34,7 @@ export function SpaceCard({ space }: { space: SpaceResponse }) {
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-base font-semibold text-fg">{space.name}</h2>
-          {space.kind === 'inbox' && <span className="rounded-full bg-hover px-2 py-0.5 text-xs text-fg">Personal</span>}
-          {space.reviewRequired && space.kind !== 'inbox' && (
+          {space.reviewRequired && (
             <span className="rounded-full bg-warn-bg px-2 py-0.5 text-xs text-warn-text">Review required</span>
           )}
           {archived && <span className="rounded-full bg-hover px-2 py-0.5 text-xs text-fg">Archived</span>}
@@ -77,8 +76,6 @@ export function SpaceCard({ space }: { space: SpaceResponse }) {
             />
           </fieldset>
 
-          {/* The Inbox is personal: every member has one, and its items are private to their creator. */}
-          {space.kind !== 'inbox' && (
             <div className="flex flex-col gap-3 border-t border-line pt-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex min-w-0 flex-col gap-1">
@@ -115,9 +112,7 @@ export function SpaceCard({ space }: { space: SpaceResponse }) {
               </div>
               {showGrants && <SpaceGrants spaceId={space.id} />}
             </div>
-          )}
 
-          {space.kind !== 'inbox' && (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
               <div>
                 <h3 className="text-sm font-semibold text-fg">Archive this space</h3>
@@ -138,7 +133,6 @@ export function SpaceCard({ space }: { space: SpaceResponse }) {
                 </Button>
               )}
             </div>
-          )}
           <ErrorNote error={update.error ?? archive.error} />
         </>
       )}

@@ -25,6 +25,7 @@ export const ALLOWED_ROUTES: ReadonlySet<string> = new Set([
   'POST /api/v1/contents/folders',
   'POST /api/v1/contents/trash',
   'POST /api/v1/contents/zip',
+  'GET /api/v1/needs-place',
   'GET /api/v1/trash',
   'POST /api/v1/trash/restore',
   'GET /api/v1/recent',

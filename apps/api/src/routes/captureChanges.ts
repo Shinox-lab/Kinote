@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import {
   withTenantTx,
   captureChanges,
@@ -522,6 +522,20 @@ export async function listNeedsHome(actor: Actor) {
       createdAt: fact.createdAt.toISOString(),
     }));
   });
+}
+
+/** How many facts and documents of the actor's own captures wait for a person to choose where they go. */
+export async function waitingInCapture(tx: DbTransaction, actor: Actor): Promise<number> {
+  const [facts] = await tx
+    .select({ n: count() })
+    .from(captureFacts)
+    .innerJoin(captures, and(eq(captures.tenantId, captureFacts.tenantId), eq(captures.id, captureFacts.captureId)))
+    .where(and(eq(captureFacts.tenantId, actor.tenantId), eq(captureFacts.outcome, 'needs_home'), sentByOrFor(actor)));
+  const [notes] = await tx
+    .select({ n: count() })
+    .from(captures)
+    .where(and(eq(captures.tenantId, actor.tenantId), eq(captures.shape, 'document'), eq(captures.documentOutcome, 'needs_home'), sentByOrFor(actor)));
+  return facts!.n + notes!.n;
 }
 
 async function needsHomeFact(tx: DbTransaction, actor: Actor, id: string): Promise<{ fact: FactRow; capture: CaptureRow }> {

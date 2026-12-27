@@ -3,10 +3,11 @@ import { useMutation } from '@tanstack/react-query';
 import type { SpaceResponse } from '@kinote/contracts';
 import { api } from '../../lib/api.js';
 import { slugify } from '../../lib/console.js';
+import { realSpaces } from '../../lib/places.js';
 import { useRefresh, useSpaces } from '../../lib/queries.js';
 import { useFocusTrap } from '../../lib/useFocusTrap.js';
 import { useMediaQuery } from '../../lib/useMediaQuery.js';
-import { BookIcon, InboxIcon } from '../../components/icons.js';
+import { BookIcon } from '../../components/icons.js';
 import { DemoSeedCard } from '../../components/DemoSeedCard.js';
 import { SpaceCard } from '../../components/SpaceCard.js';
 import { Button, Checkbox, ErrorNote, Loading, TextField } from '../../components/ui.js';
@@ -84,7 +85,8 @@ function CreateSpaceForm({ onCreated }: { onCreated: (space: SpaceResponse) => v
 
 /** `/w/$tenantSlug/admin/spaces`: rows of spaces, and the selected space's settings in a docked pane. */
 export function SpacesPage() {
-  const { data: spaces, error, isPending } = useSpaces();
+  const { data: all, error, isPending } = useSpaces();
+  const spaces = all && realSpaces(all);
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const wide = useMediaQuery('(min-width: 1200px)');
@@ -144,17 +146,13 @@ export function SpacesPage() {
                     }`}
                   >
                     <span className="flex size-7 shrink-0 items-center justify-center text-base text-muted">
-                      {space.kind === 'inbox' ? <InboxIcon /> : <BookIcon />}
+                      <BookIcon />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-fg">{space.name}</span>
                       <span className="block truncate text-xs text-muted">
                         /{space.slug}
-                        {space.kind === 'inbox' ? (
-                          ' · Personal'
-                        ) : space.reviewRequired ? (
-                          <span className="text-warn-text"> · Review required</span>
-                        ) : null}
+                        {space.reviewRequired && <span className="text-warn-text"> · Review required</span>}
                         {space.archivedAt !== null && ' · Archived'}
                       </span>
                     </span>

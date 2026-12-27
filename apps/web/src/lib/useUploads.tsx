@@ -7,7 +7,7 @@ import { newId } from './newId.js';
 import { useRefresh, useWorkspace } from './queries.js';
 import { WaitError, sendFile } from './sendFile.js';
 import { readInput } from './pickFolder.js';
-import { planUpload, type Clash, type ClashChoice, type Picked } from './uploadPlan.js';
+import { planUpload, sizeRefusal, type Clash, type ClashChoice, type Picked } from './uploadPlan.js';
 import { LOST_WAITS_MS, isActive, reduceUploads, toStart, type UploadItem } from './uploadQueue.js';
 
 /** Where files go: the top of a space, or a page in it. */
@@ -29,6 +29,8 @@ interface AddOptions {
 interface Uploads {
   /** Queues files, after asking what must be asked. `target` null asks where to put them. False when the person thinks better of it. */
   add: (files: Picked | readonly File[], target: UploadTarget | null, o?: AddOptions) => Promise<boolean>;
+  /** Sends a file as the next version of one that is here. */
+  replace: (file: { id: string; title: string }, chosen: File, target: UploadTarget) => void;
   retry: (id: string) => void;
   /** Cancels one that is under way, or dismisses one that is over. */
   remove: (id: string) => void;
@@ -190,10 +192,16 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const actions = useMemo<Uploads>(() => {
+    const row = (target: UploadTarget, item: Partial<UploadItem> & Pick<UploadItem, 'name'>): UploadItem => ({
+      id: newId(), kind: 'file', size: 0, sent: 0, place: target.name, status: 'waiting', documentId: null, message: null, tries: 0, canRetry: true, ...item,
+    });
+    /** The last batch, over by now, makes room for this one. */
+    const put = (items: UploadItem[]) => {
+      if (!latest.current.some(isActive)) dispatch({ type: 'clearFinished' });
+      dispatch({ type: 'add', items });
+    };
     const plan = async (picked: Picked, target: UploadTarget, o: AddOptions) => {
-      const say = (item: Partial<UploadItem> & Pick<UploadItem, 'name'>): UploadItem => ({
-        id: newId(), kind: 'file', size: 0, sent: 0, place: target.name, status: 'waiting', documentId: null, message: null, tries: 0, canRetry: true, ...item,
-      });
+      const say = (item: Partial<UploadItem> & Pick<UploadItem, 'name'>) => row(target, item);
       let planned: Awaited<ReturnType<typeof planUpload>>;
       try {
         planned = await planUpload(picked, target.parentId, {
@@ -249,9 +257,7 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
         }
       }
       for (const index of left) o.onResult?.(index, null);
-      // The last batch, over by now, makes room for this one.
-      if (!latest.current.some(isActive)) dispatch({ type: 'clearFinished' });
-      dispatch({ type: 'add', items });
+      put(items);
       return items.length > 0;
     };
 
@@ -279,6 +285,14 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
           picked.files.forEach((_, index) => o.onResult?.(index, null));
           return false;
         }),
+      replace: (file, chosen, target) => {
+        const item = row(target, { name: chosen.name, size: chosen.size });
+        const refused = sizeRefusal(chosen, maxUploadBytes);
+        if (refused) return put([{ ...item, status: 'failed', canRetry: false, message: refused }]);
+        // The file keeps its name; its bytes and their name are the new version's.
+        jobs.current.set(item.id, { file: chosen, name: chosen.name, folder: null, target, ref: newId(), replaces: file.id, tell: () => undefined, stop: new AbortController() });
+        put([item]);
+      },
       retry: (id) => {
         setPausedUntil(0);
         dispatch({ type: 'retry', id });

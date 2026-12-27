@@ -25,7 +25,7 @@ test('turn Clients into a collection, add Status and Launch date; a sub-page fil
   clientsId = await createPageInSpace(page, world, 'Clients');
 
   await page.getByRole('button', { name: 'Page actions' }).first().click();
-  await page.getByRole('button', { name: 'Turn into collection' }).click();
+  await page.getByRole('menuitem', { name: 'Turn into a collection' }).click();
   const setup = fields(page);
   await expect(setup.getByText('No fields yet.')).toBeVisible();
 
@@ -85,8 +85,8 @@ test('removing a field says how many pages it clears', async ({ browser }) => {
   await page.goto(`/w/${world.slug}/p/${clientsId}`);
   const setup = fields(page);
   await setup.getByRole('button', { name: 'Remove Launch date' }).click();
-  await expect(setup.getByText('Launch date will be removed from 1 page.')).toBeVisible();
-  await setup.getByRole('button', { name: 'Remove field' }).click();
+  await expect(page.getByRole('dialog').getByText('Launch date will be removed from 1 page.')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove field' }).click();
   await expect(setup.getByText('Launch date', { exact: true })).toHaveCount(0);
 
   await page.goto(`/w/${world.slug}/p/${georgeId}`);
