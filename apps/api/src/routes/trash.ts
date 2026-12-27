@@ -33,9 +33,9 @@ const TRASH_PAGE = 200;
 const isOwn = (actor: Actor, d: Pick<DocumentRow, 'createdByType' | 'createdBy'>) => d.createdByType === actor.principalType && d.createdBy === actor.principalId;
 
 /** Runs one step per chosen item, each in its own transaction, so one refusal leaves the others done. */
-async function each<T>(actor: Actor, input: unknown, log: Log, step: (tx: DbTransaction, doc: DocumentRow, fixed: Set<string>) => Promise<T>): Promise<{ done: T[]; failed: ContentsFailure[] }> {
+async function each<T>(actor: Actor, input: unknown, log: Log, pick: { each?: boolean }, step: (tx: DbTransaction, doc: DocumentRow, fixed: Set<string>) => Promise<T>): Promise<{ done: T[]; failed: ContentsFailure[] }> {
   const { ids } = ContentsIdsRequestSchema.parse(input);
-  const { picked, missing, fixed } = await withTenantTx(actor.tenantId, async (tx) => ({ ...(await pickItems(tx, actor, ids)), fixed: await fixedFolderIds(tx, actor.tenantId) }));
+  const { picked, missing, fixed } = await withTenantTx(actor.tenantId, async (tx) => ({ ...(await pickItems(tx, actor, ids, pick)), fixed: await fixedFolderIds(tx, actor.tenantId) }));
   const done: T[] = [];
   const failed: ContentsFailure[] = [];
   for (const { id, title } of picked) {
@@ -53,7 +53,7 @@ async function each<T>(actor: Actor, input: unknown, log: Log, step: (tx: DbTran
  * nothing: a partner's folder inside, or in the Inbox something of someone else's, keeps the whole item where it is.
  */
 export async function trashContents(actor: Actor, input: unknown, log: Log = () => {}): Promise<TrashContentsResponse> {
-  const { done, failed } = await each(actor, input, log, async (tx, doc, fixed) => {
+  const { done, failed } = await each(actor, input, log, {}, async (tx, doc, fixed) => {
     const { space } = await requireDocumentRole(tx, actor, doc, 'editor');
     if (doc.archivedAt) throw new AppError('page_archived');
     const inside = (await lockContents(tx, doc)).filter((d) => d.archivedAt === null);
@@ -76,7 +76,7 @@ export async function trashContents(actor: Actor, input: unknown, log: Log = () 
  * can't approve there: unless they deleted it themselves within the hour, its newest version waits for approval.
  */
 export async function restoreContents(actor: Actor, input: unknown, log: Log = () => {}): Promise<RestoreContentsResponse> {
-  const { done, failed } = await each(actor, input, log, async (tx, doc) => {
+  const { done, failed } = await each(actor, input, log, { each: true }, async (tx, doc) => {
     const access = await requireDocumentRole(tx, actor, doc, 'editor', { lock: 'share' });
     const at = async (parentId: string | null) => ({ id: doc.id, title: doc.title, spaceId: doc.spaceId, parentId, place: await placeName(tx, access, parentId) });
     if (!doc.archivedAt) return { ...(await at(doc.parentId)), waiting: false };

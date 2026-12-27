@@ -275,14 +275,17 @@ const REASONS: Partial<Record<string, string>> = {
 };
 
 export interface Picked {
-  /** The live items to act on, those inside another picked one left out: they go with it. */
+  /** The items to act on, those inside another picked one left out: they go with it. */
   picked: DocumentRow[];
   /** What is not there for the actor. */
   missing: ContentsFailure[];
 }
 
-/** The chosen items in the order chosen. One the actor can't see is reported by its id alone. */
-export async function pickItems(tx: DbTransaction, actor: Actor, ids: string[]): Promise<Picked> {
+/**
+ * The chosen items in the order chosen. One the actor can't see is reported by its id alone. With `each`, those inside
+ * another picked one are kept, after it: what comes back from Trash does not bring what was deleted before it.
+ */
+export async function pickItems(tx: DbTransaction, actor: Actor, ids: string[], opts: { each?: boolean } = {}): Promise<Picked> {
   const wanted = [...new Set(ids.map((id) => id.toLowerCase()))];
   const found = new Map((await tx.select().from(documents).where(and(eq(documents.tenantId, actor.tenantId), inArray(documents.id, wanted)))).map((d) => [d.id, d]));
   const picked: DocumentRow[] = [];
@@ -298,8 +301,15 @@ export async function pickItems(tx: DbTransaction, actor: Actor, ids: string[]):
       missing.push({ id, title: '', error: err.code, message: REASONS[err.code]! });
     }
   }
-  const inside = await insideAnother(tx, actor.tenantId, picked.map((d) => d.id));
-  return { picked: picked.filter((d) => !inside.has(d.id)), missing };
+  const outer: DocumentRow[] = [];
+  for (let left = picked; left.length > 0; ) {
+    const inside = await insideAnother(tx, actor.tenantId, left.map((d) => d.id));
+    const top = left.filter((d) => !inside.has(d.id));
+    outer.push(...top);
+    if (!opts.each || top.length === 0) break;
+    left = left.filter((d) => inside.has(d.id));
+  }
+  return { picked: outer, missing };
 }
 
 /** Which of these documents are somewhere inside another of them. */

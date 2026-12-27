@@ -93,6 +93,13 @@ function pageStateStore(): Database {
       const bytes = Buffer.from(state);
       const ydoc = openYDoc(bytes);
       await withTenantTx(tenantId, async (tx) => {
+        // The document row before the page row, as a snapshot, a move and a delete take them: `page_files` refers to
+        // the document, so the other way round the two could wait for each other and one would be stopped.
+        await tx
+          .select({ one: sql`1` })
+          .from(documents)
+          .where(and(eq(documents.tenantId, tenantId), eq(documents.id, pageId)))
+          .for('key share');
         // A store that changes what the page says also marks the page
         // live-changed (R20), so a snapshot that read the older state just
         // before this landed cannot leave the page looking unchanged since
