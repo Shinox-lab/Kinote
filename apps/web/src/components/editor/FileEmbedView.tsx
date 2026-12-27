@@ -39,7 +39,7 @@ function Card({ name, mimeType, bad = false, line, href, onOpen, children, below
         {href ? (
           <a
             href={href}
-            className="flex min-w-0 flex-1 items-center gap-3 p-3 no-underline hover:bg-hover"
+            className="flex min-w-0 flex-1 items-center gap-3 p-3 no-underline! hover:bg-hover"
             onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey) return;
               e.preventDefault();

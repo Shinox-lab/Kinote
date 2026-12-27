@@ -246,6 +246,11 @@ git tag v0.2.0 && git push origin v0.2.0
   the public domain (`SERVICE_URL_WEB_80`) and `api` a second one (`SERVICE_URL_API_8787`) for the control plane.
   `apps/api/test/releaseCompose.test.ts` fails when the two files drift apart: change both together.
 - Moving an instance to an older release only works when that release has the same database migrations.
+- **When pages can hold something new** (a property of a block the editor of the release before does not know), raise
+  `EDITOR_FORMAT` in `packages/contracts/src/editor.ts` with it. A tab that was open before the release then still shows
+  the page, may not write to it, and asks its person to reload; without that it would quietly drop the new property from
+  every page it touched. The check has to be live before the first number it guards against: the release that brings it
+  goes out before the one that raises `EDITOR_FORMAT` to 2 (pictures with a size, place and caption).
 
 ## Demo content
 
@@ -575,6 +580,16 @@ sends the bytes and gets text back. With the extractor stopped, TXT, MD and CSV 
 for download, and other files wait for it and fail with a plain sentence after their retries (Retry recovers them).
 `EXTRACTOR_MODE=fake` (tests, `pnpm e2e` and `pnpm e2e:local`) reads the text a test file carries after a
 `FAKE-EXTRACT` line instead.
+
+**Small pictures.** A picture's or PDF's small pictures (320 and 640 px WebP, upright, without camera or place) are made
+by the extractor's `POST /thumbnails` after the upload, as the job `file.thumbnail`, and kept beside the file's bytes
+(`thumb-320.webp`, `thumb-640.webp`). `versions.thumbnail` is `ready`, `none` (nothing to make: another type, damaged,
+above 50 megapixels, too slow) or null (not yet). Files from before get theirs from a sweep in the worker, five a minute,
+newest first; a file whose job was lost is picked up by the same sweep. With the extractor away they wait, and lists show
+the file's icon. To make them again: `update versions set thumbnail = null where id = '…';`
+
+**Which pages show a file** (`page_files`) is written when a page is saved. A sweep in the worker fills it in once for
+pages from before, and then finds nothing to do.
 
 ## Sources (the upload API)
 
