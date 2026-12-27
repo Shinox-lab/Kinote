@@ -14,7 +14,7 @@ export const COLLAB_PATH = '/collab';
 let shared: HocuspocusProviderWebsocket | null = null;
 
 export function collabSocket(url: string): HocuspocusProviderWebsocket {
-  if (!shared) shared = new HocuspocusProviderWebsocket({ url });
+  if (!shared) shared = new HocuspocusProviderWebsocket({ url: withFormat(url) });
   return shared;
 }
 

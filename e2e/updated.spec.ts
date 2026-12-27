@@ -17,6 +17,9 @@ test('a tab from before an update says so, keeps what was typed, and lets it be 
   });
   const pageId = await createPageInSpace(page, world, 'Opening hours');
   await expectConnected(page);
+  // What the tab was built for goes with the connection: a server that wants more lets it read only.
+  expect(sockets.length).toBeGreaterThan(0);
+  for (const ws of sockets) expect(new URL(ws.url()).searchParams.get('format')).toMatch(/^[1-9]\d*$/);
   await typeAtEnd(page, 'Open from nine.');
   await expect(page.getByText('Kinote was updated')).toHaveCount(0);
   // Long enough for the server to have stored it.
