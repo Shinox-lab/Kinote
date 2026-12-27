@@ -33,6 +33,7 @@ export const ALLOWED_ROUTES: ReadonlySet<string> = new Set([
   'GET /api/v1/updates',
   'GET /api/v1/attention',
   'GET /api/v1/link-targets',
+  'GET /api/v1/find',
   'GET /api/v1/documents/titles',
   'POST /api/v1/search',
   'POST /api/v1/ask',

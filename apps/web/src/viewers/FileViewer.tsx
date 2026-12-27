@@ -4,7 +4,7 @@ import { Loading } from '../components/ui.js';
 import { tooBigToPreview, viewerFor, type ViewerKind } from '../lib/viewers.js';
 import { DownloadCard } from './DownloadCard.js';
 import { ViewerBoundary } from './ViewerBoundary.js';
-import { useFileBytes } from './useFileBytes.js';
+import { useFileBytes } from '../lib/useFileBytes.js';
 
 /** What every viewer gets: the bytes, the version they belong to, the place to open, and optional editing. */
 export interface ViewerProps {

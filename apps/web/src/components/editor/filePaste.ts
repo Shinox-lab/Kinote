@@ -25,6 +25,24 @@ export function dropTarget(
   return { reference: id, placement: rect && (rect.top + rect.bottom) / 2 > at.top ? 'before' : 'after' };
 }
 
+/** Puts files in the text at a block, and answers the blocks made: none when that block is gone. */
+export function insertEmbeds(editor: WikiEditor, embeds: readonly { documentId: string; name: string }[], at: { reference: string; placement: 'before' | 'after' }) {
+  const reference = editor.getBlock(at.reference);
+  if (!reference || embeds.length === 0) return [];
+  const blocks = embeds.map((props) => ({ type: 'fileEmbed' as const, props }));
+  // An empty line is replaced by the first file.
+  if (at.placement === 'after' && reference.type === 'paragraph' && reference.content.length === 0) {
+    const here = editor.getTextCursorPosition().block.id === reference.id;
+    const first = editor.updateBlock(reference, blocks[0]!);
+    const made = [first, ...editor.insertBlocks(blocks.slice(1), first, 'after')];
+    // The writing goes on under them, not on them.
+    const next = here && editor.getNextBlock(made.at(-1)!);
+    if (next) editor.setTextCursorPosition(next, 'start');
+    return made;
+  }
+  return editor.insertBlocks(blocks, reference, at.placement);
+}
+
 /** Queues files; `onResult` is told about each by its place in the list (`useUploads().add`). */
 export type AddFiles = (files: readonly File[], target: UploadTarget, o: { keepAll: boolean; onResult: (index: number, result: UploadResult) => void }) => Promise<boolean>;
 
@@ -41,20 +59,7 @@ export function insertFiles(
   keepAll = false
 ): void {
   if (files.length === 0) return;
-  const placeholders = files.map((file) => ({
-    type: 'fileEmbed' as const,
-    props: { name: file.name, documentId: '', error: '' },
-  }));
-  const reference = editor.getBlock(at.reference);
-  if (!reference) return;
-
-  let blocks;
-  if (at.placement === 'after' && Array.isArray(reference.content) && reference.content.length === 0) {
-    // The empty line the cursor was on is replaced by the first file.
-    blocks = [editor.updateBlock(reference, placeholders[0]!), ...editor.insertBlocks(placeholders.slice(1), reference, 'after')];
-  } else {
-    blocks = editor.insertBlocks(placeholders, reference, at.placement);
-  }
+  const blocks = insertEmbeds(editor, files.map((file) => ({ name: file.name, documentId: '' })), at);
 
   const ids = blocks.map((b) => b.id);
   void add(files, { spaceId: place.spaceId, parentId: place.pageId, name: 'This page' }, {

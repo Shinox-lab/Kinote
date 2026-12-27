@@ -36,7 +36,10 @@ async function dropFile(
   );
 }
 
-test('a pasted text file becomes a file under the page, previewed in place and kept on reload', async ({ browser, request }) => {
+/** A file's card in the page's text. */
+const cardOf = (page: Page, name: string) => page.locator('[data-file-embed]').filter({ hasText: name });
+
+test('a pasted text file becomes a file under the page; its preview is shown when asked for, and kept with the page', async ({ browser, request }) => {
   const world = await seedWorld(request, { reviewRequired: false });
   const page = await openAs(browser, world, world.owner);
   const pageId = await createPageInSpace(page, world, 'Paste target');
@@ -50,12 +53,16 @@ test('a pasted text file becomes a file under the page, previewed in place and k
   const embed = editorOf(page).getByRole('link', { name: /Pasted notes\.txt/ });
   await expect(embed).toBeVisible();
   await expect(editorOf(page).getByRole('link', { name: /Second notes\.txt/ })).toBeVisible();
-  await expect(page.getByText(`hello from paste ${world.suffix}`)).toBeVisible();
+  await cardOf(page, 'Pasted notes.txt').getByRole('button', { name: 'Show preview' }).click();
+  await expect(editorOf(page).getByText(`hello from paste ${world.suffix}`)).toBeVisible();
+  await expect(cardOf(page, 'Second notes.txt').getByRole('button', { name: 'Show preview' })).toBeVisible();
+  await expect(page.getByText(`second from paste ${world.suffix}`)).toHaveCount(0);
 
   await embed.click();
-  await page.waitForURL(/\/f\/[0-9a-f-]{36}$/);
-  const fileId = page.url().split('/f/')[1]!;
-  await expect(page.getByRole('heading', { name: 'Pasted notes.txt', level: 1 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Preview of Pasted notes.txt' })).toContainText(`hello from paste ${world.suffix}`);
+  const fileId = new URL(page.url()).searchParams.get('preview')!;
+  // Long enough for the page to have been stored.
+  await page.waitForTimeout(1500);
 
   // A proper Kinote file: it is filed under the page that pasted it.
   const file = await call<{ parentId: string | null }>(request, `/files/${fileId}`, {
@@ -67,7 +74,7 @@ test('a pasted text file becomes a file under the page, previewed in place and k
   // The embed lives in the page's Yjs document, preview included.
   await page.goto(`/w/${world.slug}/p/${pageId}`);
   await expect(page.getByText(`hello from paste ${world.suffix}`)).toBeVisible();
-  await expect(page.getByText(`second from paste ${world.suffix}`)).toBeVisible();
+  await expect(page.getByText(`second from paste ${world.suffix}`)).toHaveCount(0);
   await expect(editorOf(page).getByRole('link', { name: /Pasted notes\.txt/ })).toBeVisible();
   await expect(editorOf(page).getByRole('link', { name: /Second notes\.txt/ })).toBeVisible();
 });
@@ -118,7 +125,7 @@ test('a file pasted with focus on a tree row goes under that row’s folder', as
     .toBe(pageId);
 });
 
-test('a dropped file lands at the drop point and is previewed in place', async ({ browser, request }) => {
+test('a dropped file lands at the drop point', async ({ browser, request }) => {
   const world = await seedWorld(request, { reviewRequired: false });
   const page = await openAs(browser, world, world.owner);
   await createPageInSpace(page, world, 'Drop target');
@@ -134,8 +141,20 @@ test('a dropped file lands at the drop point and is previewed in place', async (
   );
 
   await expect(editorOf(page).getByRole('link', { name: /Dropped notes\.txt/ })).toBeVisible();
+  await cardOf(page, 'Dropped notes.txt').getByRole('button', { name: 'Show preview' }).click();
   await expect(page.getByText(`dropped preview ${world.suffix}`)).toBeVisible();
   await expect(page.getByText('Drop here')).toBeVisible();
+
+  // Who only reads opens it on their own screen.
+  const viewer = await addMember(request, world, 'Vera Viewer', 'viewer');
+  await cardOf(page, 'Dropped notes.txt').getByRole('button', { name: 'Hide preview' }).click();
+  await page.waitForTimeout(1500);
+  const reader = await openAs(browser, world, viewer);
+  await reader.goto(page.url());
+  await cardOf(reader, 'Dropped notes.txt').getByRole('button', { name: 'Show preview' }).click();
+  await expect(reader.getByText(`dropped preview ${world.suffix}`)).toBeVisible();
+  await expect(cardOf(reader, 'Dropped notes.txt').getByRole('button', { name: 'File Dropped notes.txt' })).toHaveCount(0);
+  await expect(page.getByText(`dropped preview ${world.suffix}`)).toHaveCount(0);
 });
 
 test('a file a page shows: deleting it names the page, the page says it is in Trash, and it comes back from there', async ({ browser, request }) => {
@@ -146,8 +165,7 @@ test('a file a page shows: deleting it names the page, the page says it is in Tr
   await expectConnected(page);
   await editorOf(page).click();
   await pasteFiles(page, [{ name: 'Hours.txt', mimeType: 'text/plain', text: `Open from nine ${world.suffix}` }]);
-  await expect(editorOf(page).getByText('Hours.txt')).toBeVisible();
-  await expect(page.getByText(`Open from nine ${world.suffix}`)).toBeVisible();
+  await expect(editorOf(page).getByRole('link', { name: /Hours\.txt/ })).toBeVisible();
   // Long enough for the page to have been stored.
   await page.waitForTimeout(1500);
 
@@ -176,6 +194,6 @@ test('a file a page shows: deleting it names the page, the page says it is in Tr
   await expect(reader.getByRole('button', { name: 'Restore' })).toHaveCount(0);
 
   await editorOf(page).getByRole('button', { name: 'Restore' }).click();
-  await expect(page.getByText(`Open from nine ${world.suffix}`)).toBeVisible();
+  await expect(editorOf(page).getByRole('link', { name: /Hours\.txt/ })).toBeVisible();
   await expect(rowOf(page, 'Hours.txt')).toBeVisible();
 });

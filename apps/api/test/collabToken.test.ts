@@ -1,6 +1,7 @@
 import { test, describe, beforeEach, expect } from 'vitest';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { EDITOR_FORMAT } from '@kinote/contracts';
 import { getCollabTokenSecret, verifyCollabToken } from '@kinote/shared';
 import { asUser, bootstrapTenant, buildTestApp, signUp, signUpMember, useTestDb } from './support/testkit.js';
 
@@ -43,7 +44,7 @@ describe('POST /api/v1/pages/:id/collab-token', () => {
   }
 
   const issue = (headers: Record<string, string>, id: string) =>
-    app.inject({ method: 'POST', url: `/api/v1/pages/${id}/collab-token`, headers });
+    app.inject({ method: 'POST', url: `/api/v1/pages/${id}/collab-token`, headers, payload: { format: EDITOR_FORMAT } });
 
   test('a viewer gets a read token, an editor a write token', async () => {
     const w = await world();

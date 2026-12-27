@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, type ClipboardEvent, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useMemo, useRef, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { NodeSelection } from 'prosemirror-state';
 import { CommentsExtension } from '@blocknote/core/comments';
 import { useCreateBlockNote } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
@@ -17,9 +18,11 @@ import { blockSourcesExtension, setBlockSources, type BlockSource } from './edit
 import { linkTriggerExtension } from './editor/linkTrigger.js';
 import { editorLinkOf, openEditorLink } from './editor/externalLinks.js';
 import { useDropSpot } from './drive/DropLayer.js';
+import { WIDTH_STEP, clampWidth, pastedText } from '../lib/picture.js';
 import { namePasted, readDrop } from '../lib/pickFolder.js';
 import { useUploads } from '../lib/useUploads.js';
 import { dropTarget, filesOf, insertFiles } from './editor/filePaste.js';
+import { widthOf } from './editor/PictureView.js';
 import { WikiMenus, type EditorPlace } from './editor/menus.js';
 import { EditorPlaceContext } from './editor/place.js';
 import { wikiSchema } from './editor/schema.js';
@@ -124,8 +127,8 @@ function BoundEditor({
   const onPasteCapture = (e: ClipboardEvent) => {
     if (!editable) return;
     const files = filesOf(e.clipboardData);
-    // Inside a drawing, Excalidraw decides (and refuses images with its own notice).
-    if (files.length === 0 || (e.target as HTMLElement).closest?.('input, textarea, .drawing-block')) return;
+    // Inside a drawing, Excalidraw decides (and refuses images with its own notice). Words copied with a picture of them are pasted as words.
+    if (pastedText(e.clipboardData) !== 'files' || (e.target as HTMLElement).closest?.('input, textarea, .drawing-block')) return;
     e.preventDefault();
     e.stopPropagation();
     insertFiles(editor, namePasted(files, new Date()), { reference: editor.getTextCursorPosition().block.id, placement: 'after' }, place, add, true);
@@ -150,6 +153,21 @@ function BoundEditor({
     insertFiles(editor, files, at, place, add);
   };
 
+  // The left and right arrows size a picture that is chosen; up and down leave it.
+  const onKeyDownCapture = (e: KeyboardEvent) => {
+    if (!editable || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const { selection } = editor.prosemirrorView.state;
+    if (e.target !== editor.domElement || !(selection instanceof NodeSelection) || selection.node.type.name !== 'fileEmbed') return;
+    const { block } = editor.getTextCursorPosition();
+    const figure = editor.domElement.querySelector<HTMLElement>(`[data-id="${block.id}"] [data-picture]`);
+    if (block.type !== 'fileEmbed' || !figure) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const width = clampWidth((block.props.width || widthOf(figure)) + (e.key === 'ArrowRight' ? WIDTH_STEP : -WIDTH_STEP));
+    if (width !== block.props.width) editor.updateBlock(block, { props: { width } });
+    editor.setTextCursorPosition(block.id);
+  };
+
   // A read-only editor leaves link clicks to the browser, which would follow the
   // link's stored target and rel (a collaborator can set rel="opener"). A plain
   // click opens it the same safe way as in an editable page.
@@ -166,6 +184,7 @@ function BoundEditor({
       {...(editable ? textSpot : {})}
       onClickCapture={onClickCapture}
       onPasteCapture={onPasteCapture}
+      onKeyDownCapture={onKeyDownCapture}
       onDropCapture={onDropCapture}
       onDragOverCapture={(e) => {
         if (editable && e.dataTransfer.types.includes('Files')) e.preventDefault();

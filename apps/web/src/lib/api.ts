@@ -20,6 +20,8 @@ import {
   DrawingSceneSchema,
   CollabTokenResponseSchema,
   EDITOR_FORMAT,
+  FindResponseSchema,
+  type FindQuery,
   UsedOnResponseSchema,
   CreateTenantResponseSchema,
   DocumentSummarySchema,
@@ -433,6 +435,7 @@ export const api = {
   recent: (limit = 3) => request(`/api/v1/recent?limit=${limit}`, RecentResponseSchema),
 
   // Links
+  find: (q: { q: string; type: FindQuery['type'] }) => request(`/api/v1/find?q=${e(q.q)}&type=${q.type ?? 'any'}`, FindResponseSchema),
   linkTargets: (q: string) => request(`/api/v1/link-targets?q=${e(q)}`, LinkTargetListSchema),
   documentTitles: (ids: string[]) => request(`/api/v1/documents/titles?ids=${ids.map(e).join(',')}`, DocumentTitleListSchema),
   pageConnections: (pageId: string) => request(`/api/v1/pages/${e(pageId)}/connections`, PageConnectionsSchema),

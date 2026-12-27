@@ -66,6 +66,13 @@ describe('pageToMarkdown', () => {
     expect(body).not.toContain('![');
   });
 
+  test("a caption is the picture's or the link's text", async () => {
+    const embed = (id: string, documentId: string) => ({ id, type: 'fileEmbed', props: { documentId, name: 'x', error: '', caption: 'The front desk' }, children: [] });
+    const { body } = await pageToMarkdown([embed('f', PNG), embed('g', PDF)], ctx());
+    expect(body).toContain('![The front desk](Onboarding/shot.png)');
+    expect(body).toContain('[The front desk](Onboarding/spec.pdf)');
+  });
+
   test('collection view becomes a link to the collection', async () => {
     const { body } = await pageToMarkdown([{ id: 'v', type: 'collectionView', props: { collectionId: COLL, title: 'Customers' }, children: [] }], ctx());
     expect(body).toContain('[Customers](Customers.md)');

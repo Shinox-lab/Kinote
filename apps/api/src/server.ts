@@ -209,7 +209,7 @@ import {
 import { listUpdates } from './routes/updates.js';
 import { listAttention } from './routes/attention.js';
 import { listRecent } from './routes/recent.js';
-import { getPageConnections, listDocumentTitles, listLinkTargets } from './routes/connections.js';
+import { findByName, getPageConnections, listDocumentTitles, listLinkTargets } from './routes/connections.js';
 import {
   addComment,
   createThread,
@@ -265,7 +265,7 @@ import { createFolder, getContents, moveContents, needsPlace } from './routes/co
 import { createZipLink, downloadZip } from './routes/contentsZip.js';
 import { getUsedOn } from './routes/usedOn.js';
 import { listTrash, restoreContents, trashContents } from './routes/trash.js';
-import { ZipLinkSchema, ContentsResponseSchema, MoveContentsResponseSchema, NeedsPlaceResponseSchema, RestoreContentsResponseSchema, TrashContentsResponseSchema, TrashResponseSchema, UsedOnResponseSchema } from '@kinote/contracts';
+import { FindResponseSchema, ZipLinkSchema, ContentsResponseSchema, MoveContentsResponseSchema, NeedsPlaceResponseSchema, RestoreContentsResponseSchema, TrashContentsResponseSchema, TrashResponseSchema, UsedOnResponseSchema } from '@kinote/contracts';
 
 import { answerPassages } from './search/ask.js';
 import { getCollabTokenSecret, type CollabClient } from '@kinote/shared';
@@ -1225,6 +1225,8 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   app.get('/api/v1/link-targets', async (req, reply) => {
     return reply.send(parseReply(LinkTargetListSchema, await listLinkTargets(actorOf(req), req.query)));
   });
+
+  app.get('/api/v1/find', async (req, reply) => reply.send(parseReply(FindResponseSchema, await findByName(actorOf(req), req.query))));
 
   app.get('/api/v1/documents/titles', async (req, reply) => {
     return reply.send(parseReply(DocumentTitleListSchema, await listDocumentTitles(actorOf(req), req.query)));

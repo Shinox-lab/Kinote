@@ -86,6 +86,21 @@ export const CreateFolderRequestSchema = z.object({
 /** Body of POST /api/v1/contents/trash, /contents/used-on and POST /api/v1/trash/restore. */
 export const ContentsIdsRequestSchema = z.object({ ids: idsSchema });
 
+/** GET /api/v1/find: live pages and files by name, the best match first; the newest when `q` is empty. */
+export const FindQuerySchema = z.object({ q: z.string().max(200).default(''), type: z.enum(['picture', 'file', 'page', 'any']).default('any') });
+export const FoundSchema = z.object({
+  id: z.string().uuid(),
+  kind: z.enum(['page', 'file']),
+  title: z.string(),
+  icon: z.string().nullable(),
+  spaceId: z.string().uuid(),
+  /** Where it is, e.g. "Docs › Contracts": the space and the folder it is in. */
+  within: z.string(),
+});
+export type Found = z.infer<typeof FoundSchema>;
+export type FindQuery = z.input<typeof FindQuerySchema>;
+export const FindResponseSchema = z.array(FoundSchema);
+
 /** Reply of POST /api/v1/contents/used-on: `count` pages the caller can open, the first 20 by name. */
 export const UsedOnResponseSchema = z.object({
   pages: z.array(z.object({ id: z.string().uuid(), title: z.string(), icon: z.string().nullable(), spaceId: z.string().uuid(), spaceName: z.string() })),
