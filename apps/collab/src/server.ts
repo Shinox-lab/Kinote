@@ -4,7 +4,7 @@ import { guardTitle } from './titleGuard.js';
 import { Database } from '@hocuspocus/extension-database';
 import { and, eq, sql } from 'drizzle-orm';
 import * as Y from 'yjs';
-import { isFixedFolder } from '@kinote/core';
+import { isFixedFolder, openYDoc, pageHasText } from '@kinote/core';
 import { documents, withTenantTx, pages, pageFieldValues } from '@kinote/db';
 import { FIELDS_MAP, storableFields } from '@kinote/contracts';
 import { DEFAULT_COLLAB_MAX_MESSAGE_BYTES, parseDocumentName } from '@kinote/shared';
@@ -98,7 +98,7 @@ function pageStateStore(): Database {
         // it. Identical bytes change nothing and are not written again.
         const changed = await tx
           .update(pages)
-          .set({ ydocState: bytes, liveUpdatedAt: sql`now()`, liveChangedSinceSnapshot: true })
+          .set({ ydocState: bytes, hasText: pageHasText(openYDoc(bytes)), liveUpdatedAt: sql`now()`, liveChangedSinceSnapshot: true })
           .where(
             and(
               eq(pages.tenantId, tenantId),

@@ -65,6 +65,10 @@ import {
   assertNotFixedFolder,
   isFixedFolder,
   relocateDocument,
+  openYDoc,
+  pageHasText,
+  settleHasText,
+  withdrawLiveVersions,
 } from '@kinote/core';
 import {
   signCollabToken,
@@ -77,7 +81,6 @@ import type { BlockLike } from '@kinote/shared';
 import {
   requireVisibleParent,
   requeueWithdrawnFile,
-  withdrawLiveVersions,
   wouldCreateCycle,
   freePageSlug,
   lockContents,
@@ -191,6 +194,7 @@ export async function createPage(actor: Actor, input: unknown, existingTx?: DbTr
         // In the Inbox a slug is unique per creator (pages_space_slug_idx).
         slugScope: pageSlugScope(space.kind, doc),
         ydocState: initialYdocState,
+        hasText: pageHasText(openYDoc(initialYdocState)),
         liveChangedSinceSnapshot: parsed.markdown.trim().length > 0,
         agentChangedAt: actor.principalType === 'agent' ? new Date() : null,
       })
@@ -304,7 +308,9 @@ export async function getPageDetails(
       ? pageVersions.find((v) => v.id === doc.indexedVersionId) ?? null
       : null;
 
+    const hasText = page.hasText ?? (await settleHasText(tx, actor.tenantId, [pageId])).get(pageId) ?? true;
     const badge = computePageBadge({
+      hasText,
       liveChangedSinceSnapshot: page.liveChangedSinceSnapshot,
       agentChangedAt: page.agentChangedAt,
       spaceReviewRequired: space.reviewRequired,

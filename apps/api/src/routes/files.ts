@@ -41,6 +41,7 @@ import {
   type VersionRow,
   relocateDocument,
   currentFileVersion,
+  withdrawLiveVersions,
 } from '@kinote/core';
 import { signMediaToken, verifyMediaToken, type ObjectStorage } from '@kinote/shared';
 import { actorForUser } from '../auth/actor.js';
@@ -48,7 +49,6 @@ import {
   requeueWithdrawnFile,
   requireVisibleParent,
   versionToRestore,
-  withdrawLiveVersions,
   wouldCreateCycle,
 } from '../documents/lifecycle.js';
 import { computeFileBadge } from '../pages/badge.js';

@@ -27,6 +27,7 @@ function node(n: number, parent: number | null, title: string, position = 'a0', 
     title,
     icon: null,
     slug: kind === 'page' ? title.toLowerCase() : null,
+    hasText: true,
     attention: null,
   };
 }

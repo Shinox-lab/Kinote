@@ -13,6 +13,8 @@ export {
 } from './permissions.js';
 export { assertNotFixedFolder, isFixedFolder } from './fixedFolders.js';
 export { takePageSnapshot, type TakePageSnapshotHooks } from './snapshot.js';
+export { embeddedFileIds, openYDoc, pageHasText, settleHasText } from './pageContent.js';
+export { withdrawLiveVersions } from './withdraw.js';
 export { indexVersion, type IndexVersionResult, type IndexDeps } from './indexing/indexVersion.js';
 export { enqueueReindex, indexedChildPages, reindexDocument } from './indexing/reindex.js';
 export { loadFileChunks } from './files/loadChunks.js';

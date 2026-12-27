@@ -13,8 +13,7 @@ import {
   type DocumentRow,
 } from '@kinote/db';
 import { AppError, ExternalIdSchema, type SourceDeleteResponse, type SourcePutResponse } from '@kinote/contracts';
-import { cleanFileName, insertFileVersion, type VersionRow } from '@kinote/core';
-import { withdrawLiveVersions } from '../documents/lifecycle.js';
+import { cleanFileName, insertFileVersion, withdrawLiveVersions, type VersionRow } from '@kinote/core';
 import type { SourceActor } from '../auth/actor.js';
 import { detect, fileArchived, toFileVersion, withStoredBytes, type FileDeps, type UploadedFile } from './files.js';
 import { toDocumentSummary } from './pages.js';

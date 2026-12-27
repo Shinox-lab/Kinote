@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { withTenantTx, documents, pages, versions } from '@kinote/db';
 import type { AttentionItem, AttentionReason } from '@kinote/contracts';
-import { isTenantAdmin, type Actor } from '@kinote/core';
+import { isTenantAdmin, settleHasText, type Actor } from '@kinote/core';
 import { computeFileBadge, computePageBadge, isAwaitingApproval } from '../pages/badge.js';
 import { indexingPausedIn } from '../usageLimits.js';
 import { readableSpaces } from './updates.js';
@@ -46,6 +46,7 @@ export async function listAttention(actor: Actor): Promise<AttentionItem[]> {
         liveChangedSinceSnapshot: pages.liveChangedSinceSnapshot,
         liveUpdatedAt: pages.liveUpdatedAt,
         agentChangedAt: pages.agentChangedAt,
+        hasText: pages.hasText,
         latestNumber: latest.number,
         latestStatus: latest.status,
         latestExtractedKey: latest.extractedKey,
@@ -66,6 +67,8 @@ export async function listAttention(actor: Actor): Promise<AttentionItem[]> {
       .where(and(eq(documents.tenantId, actor.tenantId), isNull(documents.archivedAt), scopes.length === 1 ? scopes[0] : sql`(${sql.join(scopes, sql` or `)})`));
 
     const out: AttentionItem[] = [];
+    const settled = await settleHasText(tx, actor.tenantId, rows.filter((r) => r.kind === 'page' && r.hasText === null).map((r) => r.id));
+    const hasText = (r: { id: string; hasText: boolean | null }) => r.hasText ?? settled.get(r.id) ?? true;
     const indexingPaused = rows.length > 0 && (await indexingPausedIn(tx, actor.tenantId));
     for (const r of rows) {
       const space = byId.get(r.spaceId)!;
@@ -76,6 +79,7 @@ export async function listAttention(actor: Actor): Promise<AttentionItem[]> {
       let changedAt: Date | null;
       if (r.kind === 'page') {
         const input = {
+          hasText: hasText(r),
           liveChangedSinceSnapshot: r.liveChangedSinceSnapshot ?? false,
           agentChangedAt: r.agentChangedAt,
           spaceReviewRequired: space.reviewRequired,
@@ -86,7 +90,7 @@ export async function listAttention(actor: Actor): Promise<AttentionItem[]> {
         badge = computePageBadge(input);
         if (latestVersion?.status === 'failed') reason = 'failed';
         else if (isAwaitingApproval(input)) reason = 'review';
-        else if (badge.startsWith('Saved') || badge === 'Indexing…' || (input.liveChangedSinceSnapshot && badge.startsWith('Indexed'))) reason = 'unindexed';
+        else if (badge.startsWith('Saved ·') || badge === 'Indexing…' || (input.liveChangedSinceSnapshot && badge.startsWith('Indexed'))) reason = 'unindexed';
         changedAt = r.liveUpdatedAt ?? r.latestCreatedAt;
       } else {
         badge = computeFileBadge({

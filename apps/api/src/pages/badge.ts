@@ -1,4 +1,6 @@
 export interface BadgeInput {
+  /** False when nothing is written on the page (`pages.has_text`). */
+  hasText?: boolean;
   liveChangedSinceSnapshot: boolean;
   agentChangedAt: Date | null;
   spaceReviewRequired: boolean;
@@ -23,6 +25,12 @@ export const LIVE_EDIT_WINDOW_SECONDS = 60;
 
 // Status predicates. `computePageBadge` and `pageAttention` both decide from
 // these, so the badge text and the tree dot cannot drift apart.
+
+/** Nothing on it, and nothing it used to say is in search or waiting: a plain folder, which has no state to worry about. */
+export function isEmptyPage(input: BadgeInput): boolean {
+  const status = input.latestVersion?.status;
+  return input.hasText === false && !input.indexedVersion && status !== 'pending_review' && status !== 'indexing' && status !== 'failed';
+}
 
 /** The latest version is withdrawn and the live text has not moved since. */
 export function isWithdrawn(input: BadgeInput): boolean {
@@ -61,6 +69,7 @@ export function needsReview(input: BadgeInput): boolean {
  */
 function isUnsavedText(input: BadgeInput): boolean {
   return (
+    !isEmptyPage(input) &&
     !isWithdrawn(input) &&
     !isIndexFailed(input) &&
     !isIndexing(input) &&
@@ -78,6 +87,9 @@ export function isAwaitingApproval(input: BadgeInput): boolean {
 export function computePageBadge(input: BadgeInput): string {
   const { liveChangedSinceSnapshot, latestVersion, indexedVersion } = input;
 
+  if (isEmptyPage(input)) {
+    return 'Saved';
+  }
   if (isWithdrawn(input)) {
     return 'Withdrawn';
   }
@@ -115,6 +127,7 @@ export function pageAttention(
 ): 'failed' | 'review' | 'editing' | null {
   if (isIndexFailed(input)) return 'failed';
   if (isAwaitingApproval(input)) return 'review';
+  if (isEmptyPage(input)) return null;
   if (
     input.liveChangedSinceSnapshot &&
     now.getTime() - input.liveUpdatedAt.getTime() <= LIVE_EDIT_WINDOW_SECONDS * 1000

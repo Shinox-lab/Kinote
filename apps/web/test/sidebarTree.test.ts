@@ -3,7 +3,7 @@ import type { TreeNode } from '@kinote/contracts';
 import { ancestorIds, attentionLabel, buildTree, canCreatePages, expandedFor, pasteParent } from '../src/lib/wiki.js';
 
 function node(id: string, parentId: string | null, attention: TreeNode['attention'] = null): TreeNode {
-  return { id, parentId, position: 'a0', kind: 'page', title: id, icon: null, slug: id, attention };
+  return { id, parentId, position: 'a0', kind: 'page', title: id, icon: null, slug: id, hasText: true, attention };
 }
 
 // root -> mid -> leaf, plus a second root with a child.

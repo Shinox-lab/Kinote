@@ -22,6 +22,7 @@ import { rowCollectionOf } from './collections/fields.js';
 import { versionDrawings, withDrawingText } from './drawings.js';
 import { notify, recordPageMentions, usersWithSpaceRole } from './talk/notify.js';
 import { flattenBlocks, pageLinksOf, type BlockLike } from '@kinote/shared';
+import { withdrawLiveVersions } from './withdraw.js';
 
 const editor = createServerEditor();
 
@@ -60,6 +61,24 @@ export interface TakePageSnapshotHooks {
    * decides on: document, space, latest version, page).
    */
   afterRead?: (tx: DbTransaction) => Promise<void>;
+}
+
+/**
+ * A page with nothing on it gets no version. What it said before leaves search and stops waiting for review, as if
+ * the page had been deleted: otherwise it would look like an empty folder while its old text was still found.
+ */
+async function settleEmptied(tx: DbTransaction, doc: DocumentRow, latest: { status: string } | null, liveUpdatedAt: string, actor: { type: 'user' | 'agent'; id: string }) {
+  const { tenantId, id } = doc;
+  if (doc.indexedVersionId !== null || (latest !== null && ['indexed', 'indexing', 'failed', 'pending_review'].includes(latest.status))) {
+    await withdrawLiveVersions(tx, tenantId, id, 'owner');
+    await tx.update(documents).set({ indexedVersionId: null }).where(and(eq(documents.tenantId, tenantId), eq(documents.id, id)));
+    await tx.delete(links).where(and(eq(links.tenantId, tenantId), eq(links.fromPageId, id)));
+    await writeAuditEvent(tx, { tenantId, type: 'page.emptied', actorType: actor.type, actorId: actor.id, subjectType: 'page', subjectId: id });
+  }
+  await tx
+    .update(pages)
+    .set({ hasText: false, liveChangedSinceSnapshot: false })
+    .where(and(eq(pages.tenantId, tenantId), eq(pages.documentId, id), sql`${pages.liveUpdatedAt} = ${liveUpdatedAt}::timestamptz`));
 }
 
 /** Returned from the snapshot transaction so no_changes is thrown after it commits. */
@@ -162,6 +181,7 @@ export async function takePageSnapshot(
       if (manual) {
         throw new AppError('empty_file', 'Page body cannot be empty.');
       }
+      await settleEmptied(tx, docRow, latestVersion, pageRow.liveUpdatedAt, { type: actorType, id: actorId });
       return null;
     }
 
@@ -176,11 +196,12 @@ export async function takePageSnapshot(
     // Same content as the latest version: nothing to snapshot. Except that a
     // manual snapshot of a WITHDRAWN latest version is how a withdrawn (or
     // archived and restored) page goes back in unchanged, so it makes a new
-    // version. A quiet snapshot never undoes a withdraw on its own.
+    // version. A quiet snapshot never undoes a reviewer's withdraw on its own;
+    // text that only left because the page was emptied does come back.
     const sameAsLatest =
       latestVersion !== null &&
       latestVersion.contentHash === contentHash &&
-      !(manual && latestVersion.status === 'withdrawn');
+      !(latestVersion.status === 'withdrawn' && (manual || latestVersion.withdrawnFrom !== null));
     if (latestVersion && sameAsLatest) {
       // The live bytes can change with no content change (opening a page, a
       // capture round-trip), which raises the flag. The content matches the
@@ -189,7 +210,7 @@ export async function takePageSnapshot(
       // no_changes after the commit, because throwing here would roll this back.
       await tx
         .update(pages)
-        .set({ liveChangedSinceSnapshot: false })
+        .set({ hasText: true, liveChangedSinceSnapshot: false })
         .where(
           and(
             eq(pages.tenantId, tenantId),
@@ -366,7 +387,7 @@ export async function takePageSnapshot(
     // live_updated_at on, so the page stays "changed since" this snapshot.
     await tx
       .update(pages)
-      .set({ liveChangedSinceSnapshot: false })
+      .set({ hasText: true, liveChangedSinceSnapshot: false })
       .where(
         and(
           eq(pages.tenantId, tenantId),

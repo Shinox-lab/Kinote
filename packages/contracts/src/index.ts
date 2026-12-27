@@ -81,6 +81,7 @@ export const AuditEventTypeSchema = z.enum([
   'page.archived',
   'page.restored',
   'page.withdrawn',
+  'page.emptied',
   'collection.created',
   'collection.removed',
   'collection.field_added',
@@ -901,6 +902,8 @@ export const TreeNodeSchema = z.object({
   icon: z.string().nullable(),
   slug: z.string().nullable(),
   attention: AttentionSchema,
+  /** False for a page with nothing on it: a plain folder. */
+  hasText: z.boolean(),
 });
 export type TreeNode = z.infer<typeof TreeNodeSchema>;
 

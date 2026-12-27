@@ -43,13 +43,13 @@ Test `packages/core/test/pageContent.test.ts`, `apps/api/test/emptyPages.test.ts
 - `pageHasText(ydoc: Y.Doc): boolean` (any text, or any block other than an empty paragraph, or a field value); `embeddedFileIds(ydoc: Y.Doc): string[]`
 - `pages.has_text boolean` (null: not worked out yet); `settleHasText(tx, tenantId, ids): Promise<Map<string, boolean>>` works out and stores the nulls.
 - Migration 0070 also adds what Task 3 needs: `documents.trash_id uuid`, `documents.trashed_by_type text`, `documents.trashed_by uuid`,
-  `versions.trashed_status text`, index `documents_trash_idx (tenant_id, archived_at) WHERE archived_at IS NOT NULL`.
+  `versions.withdrawn_from text` (what a version was before deleting or emptying took it out), index `documents_trash_idx (tenant_id, archived_at) WHERE archived_at IS NOT NULL`.
 
 - [ ] Tests: empty document and one of empty paragraphs hold nothing; a word, a file block, a drawing and a field value each count.
 - [ ] Tests: an empty page has no dot in the tree and is not in `attention`, in a space with and without review; an emptied page's chunks are gone,
   `indexed_version_id` is null and nothing waits for review; typing the same words again makes a new version.
-- [ ] Implement. Emptying is in `takePageSnapshot` (not `manual`): live versions become `superseded`, chunks and placement rows go. A latest version
-  that is `superseded` never counts as "same as latest".
+- [ ] Implement. Emptying is in `takePageSnapshot` (not `manual`): live versions become `withdrawn` with `withdrawn_from` set, chunks and placement rows go.
+  Such a latest version never counts as "same as latest". (Not `superseded`: that hands its authors on, and none of them could approve again.)
 - [ ] Run both files and `snapshot`, `badge`, `attention` tests. Commit.
 
 ### Task 2: The contents of a folder, and moving many
@@ -88,7 +88,7 @@ Test `apps/api/test/contents.test.ts`, `apps/api/test/contentsMove.test.ts`.
 - [ ] Tests, review: in a space with review, someone who can approve, and the deleter within an hour, get it back as it was; an editor after that gets
   `waiting: true` and one version waiting; an agent never skips review.
 - [ ] Tests, list: only spaces the person can edit, own items only in the Inbox, items deleted before this change included.
-- [ ] Implement: deleting stores each live version's status in `versions.trashed_status`. Commit.
+- [ ] Implement: deleting stores each live version's status in `versions.withdrawn_from`. Commit.
 
 ### Task 4: Uploads on the server
 

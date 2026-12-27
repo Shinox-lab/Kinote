@@ -1002,6 +1002,7 @@ export async function createEnginePage(
       spaceId: page.spaceId,
       slug: pageSlug(page.title, doc!.id.slice(0, 8)),
       ydocState: encodeBlocksYDoc(page.title, blocks, page.fields),
+      hasText: true,
       liveChangedSinceSnapshot: true,
       agentChangedAt: new Date(),
     });

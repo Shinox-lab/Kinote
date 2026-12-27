@@ -76,6 +76,10 @@ export const documents = pgTable('documents', {
   publishedVersionId: uuid('published_version_id'),
   sourceDeletedAt: timestamp('source_deleted_at', { withTimezone: true }),
   archivedAt: timestamp('archived_at', { withTimezone: true }),
+  /** Which delete took it: the id of the item that was deleted (its own, or the folder it was in). */
+  trashId: uuid('trash_id'),
+  trashedByType: text('trashed_by_type', { enum: ['user', 'agent', 'connector'] }),
+  trashedBy: uuid('trashed_by'),
   /** Made by the demo seed (migration 0055): any other page or file in a demo workspace is someone's own. */
   demo: boolean('demo').notNull().default(false),
   createdByType: text('created_by_type', { enum: ['user', 'agent', 'connector'] }).notNull(),
@@ -87,6 +91,8 @@ export const documents = pgTable('documents', {
   uniqueIndex('documents_client_ref_idx').on(t.tenantId, t.createdBy, t.clientRef).where(sql`${t.clientRef} IS NOT NULL`),
   // What is inside a page.
   index('documents_parent_idx').on(t.tenantId, t.parentId),
+  index('documents_trash_idx').on(t.tenantId, t.archivedAt).where(sql`${t.archivedAt} IS NOT NULL`),
+  index('documents_trash_id_idx').on(t.tenantId, t.trashId).where(sql`${t.trashId} IS NOT NULL`),
   // The `[[` picker matches titles by trigram similarity.
   index('documents_title_trgm_idx').using('gin', t.title.op('gin_trgm_ops')),
 ]);
@@ -115,6 +121,8 @@ export const pages = pgTable(
     liveUpdatedAt: timestamp('live_updated_at', { withTimezone: true }).notNull().defaultNow(),
     liveChangedSinceSnapshot: boolean('live_changed_since_snapshot').notNull().default(false),
     agentChangedAt: timestamp('agent_changed_at', { withTimezone: true }),
+    /** Whether anything is written or shown on it (`pageHasText`): a page without is a plain folder. Null: not looked at yet. */
+    hasText: boolean('has_text'),
     /** How wide the page reads: a layout choice of the page, the same for everyone who opens it. */
     width: text('width', { enum: ['default', 'wide', 'full'] }).notNull().default('default'),
   },
@@ -146,6 +154,8 @@ export const versions = pgTable(
         'stored',
       ],
     }).notNull(),
+    /** What it was when deleting or emptying its document took it out of search; null when a reviewer did. */
+    withdrawnFrom: text('withdrawn_from'),
     contentHash: text('content_hash').notNull(),
     reason: text('reason', {
       enum: ['quiet', 'submit', 'agent', 'restore', 'upload', 'source', 'transcript', 'capture'],

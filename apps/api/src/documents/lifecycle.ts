@@ -6,7 +6,6 @@ import {
   enqueueJob,
   pages,
   versions,
-  chunks,
   type DbTransaction,
   type DocumentRow,
 } from '@kinote/db';
@@ -14,7 +13,6 @@ import { AppError } from '@kinote/contracts';
 import {
   requireDocumentRole,
   assertValidUuid,
-  deletePlacementIndex,
   fileReviewDecision,
   publishStoredVersion,
   type Actor,
@@ -53,30 +51,6 @@ export async function requireVisibleParent(
     throw new AppError('parent_not_found');
   }
   await requireDocumentRole(tx, actor, parentDoc, 'viewer', { notFound: 'parent_not_found' });
-}
-
-/**
- * Takes a document out of the index (Rule 9: removing is fast): every version
- * that is extracting, indexed, indexing, failed, stored or waiting for review becomes `withdrawn`
- * and the document's chunks are deleted. `failed` is included so a withdrawn
- * page can never be revived by Retry (which accepts `failed`, and `withdrawn` only for a file). The caller
- * holds the document lock and clears `indexed_version_id`.
- */
-export async function withdrawLiveVersions(tx: DbTransaction, tenantId: string, documentId: string) {
-  await tx
-    .update(versions)
-    .set({ status: 'withdrawn' })
-    .where(
-      and(
-        eq(versions.tenantId, tenantId),
-        eq(versions.documentId, documentId),
-        inArray(versions.status, ['extracting', 'indexed', 'indexing', 'failed', 'pending_review', 'stored'])
-      )
-    );
-  await tx
-    .delete(chunks)
-    .where(and(eq(chunks.tenantId, tenantId), eq(chunks.documentId, documentId)));
-  await deletePlacementIndex(tx, tenantId, documentId);
 }
 
 /**
