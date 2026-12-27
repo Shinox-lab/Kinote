@@ -173,6 +173,12 @@ export function createCollabServer(
       const fixedTitle = await titleToKeep(requireDocumentName(documentName));
       if (fixedTitle !== null) guardTitle(document, fixedTitle);
     },
+    async beforeUnloadDocument({ document, documentName, instance }) {
+      // Hocuspocus unloads by name, and a copy the server edited itself twice. When someone opened the page in between,
+      // the second time would drop the copy they are on: they would go on typing where nobody else sees it. Throwing
+      // keeps a copy; without a message nothing is logged.
+      if (instance.documents.get(documentName) !== document) throw new Error();
+    },
     async afterStoreDocument(payload) {
       // Runs only when every onStoreDocument hook succeeded: the evidence
       // `storeDocumentNow` checks, since Hocuspocus swallows store errors.
