@@ -126,7 +126,7 @@ describe('upload routes leave no temporary files', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  test('after a stored upload, a duplicate, a refused type, a file too large and an Office file', async () => {
+  test('after a stored upload, a duplicate, a type kept as it is, a file too large and an Office file', async () => {
     const storage = new InMemoryObjectStorage();
     const app = buildTestApp({ storage, maxUploadBytes: 100_000, uploadTmpDir: dir });
     const { headers } = await bootstrapTenant(app, { name: 'Spool Co', slug: 'spool-co' });
@@ -140,8 +140,10 @@ describe('upload routes leave no temporary files', () => {
     expect(again.json().unchanged).toBe(true);
     expect(await readdir(dir)).toEqual([]);
 
+    // Any type is kept (only downloaded, never shown as a page).
     const svg = await app.inject(uploadRequest('/api/v1/files', headers, { name: 'x.svg', data: '<svg></svg>' }));
-    expect(svg.statusCode).toBe(415);
+    expect(svg.statusCode).toBe(201);
+    expect(svg.json().version.status).toBe('stored');
     expect(await readdir(dir)).toEqual([]);
 
     const big = await app.inject(uploadRequest('/api/v1/files', headers, { name: 'big.txt', data: 'a'.repeat(200_000) }));

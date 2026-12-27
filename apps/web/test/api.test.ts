@@ -186,6 +186,7 @@ describe('web api client', () => {
 
   test('errorMessage and isUnauthenticated classify thrown values', () => {
     expect(errorMessage(new ApiError('forbidden', 403))).toBe(ERROR_SENTENCES.forbidden);
+    expect(errorMessage(new ApiError('managed_by_source', 409))).toBe('A source keeps this file up to date, so change it there.');
     const unknown = errorMessage(new Error('secret internals'));
     expect(unknown).not.toContain('secret');
     expect(isUnauthenticated(new ApiError('unauthenticated', 401))).toBe(true);

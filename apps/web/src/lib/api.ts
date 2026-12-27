@@ -172,9 +172,17 @@ const GENERIC_SENTENCE = 'Something went wrong. Please try again.';
 export const NETWORK_ERROR = 'network_error';
 const NETWORK_SENTENCE = 'Could not reach the server. Check your connection and try again.';
 
+/** Sentences the console says in its own words. The shared ones are also what agents read, and stay as they are. */
+const OWN_SENTENCES: Record<string, string> = {
+  managed_by_source: 'A source keeps this file up to date, so change it there.',
+  file_too_large: 'This file is larger than this Kinote accepts.',
+  unsupported_file_type: "Kinote can't read this type of file, or what is in it doesn't match its name.",
+};
+
 /** The contract sentence for an error code; a generic sentence (never the code itself) for an unknown one. */
 export function errorSentence(code: string): string {
   if (code === NETWORK_ERROR) return NETWORK_SENTENCE;
+  if (Object.hasOwn(OWN_SENTENCES, code)) return OWN_SENTENCES[code]!;
   return Object.hasOwn(ERROR_SENTENCES, code)
     ? ERROR_SENTENCES[code as keyof typeof ERROR_SENTENCES]
     : GENERIC_SENTENCE;
