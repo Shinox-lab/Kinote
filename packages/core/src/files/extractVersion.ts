@@ -66,12 +66,14 @@ async function storedSize(tenantId: string, objectKey: string, storage: ObjectSt
   return sizeBytes;
 }
 
-async function detectStored(
+/** What a stored file is, from its first bytes (and its zip directory), as `detect` decides. */
+export async function detectStored(
   tenantId: string,
   objectKey: string,
   sizeBytes: number,
   fileName: string,
-  storage: ObjectStorage
+  storage: Pick<ObjectStorage, 'getRange'>,
+  detect: typeof detectFileTypeOf = detectFileTypeOf
 ): Promise<DetectedFile> {
   if (sizeBytes <= 0) throw new AppError('file_unreadable');
   const range = (offset: number, length: number) =>
@@ -80,7 +82,7 @@ async function detectStored(
   // Only a file that starts like a zip can be Word, Excel or PowerPoint: the others skip the directory reads.
   const isZip = head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
   const entries = isZip ? await listZipEntriesAsync(range, sizeBytes) : null;
-  const detected = detectFileTypeOf(fileName, { sizeBytes, head, zipEntries: () => entries });
+  const detected = detect(fileName, { sizeBytes, head, zipEntries: () => entries });
   if (!detected.ok) throw new AppError('file_unreadable');
   return detected.file;
 }

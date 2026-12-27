@@ -1175,7 +1175,7 @@ export type CollabReplacePageRequest = z.infer<typeof CollabReplacePageRequestSc
 // Files (Slice 2)
 // ---------------------------------------------------------------------------
 
-/** What a file is, decided by the server from its bytes. SVG and XML are not types: they are refused. HTML is read as text and only ever served as plain text. */
+/** What a file is, decided by the server from its bytes. `other` is anything else a person keeps here (SVG and XML too): plain bytes, only ever downloaded. Agents and sources can't send it. HTML is read as text and only ever served as plain text. */
 export const FILE_TYPES = [
   'pdf',
   'docx',
@@ -1194,6 +1194,7 @@ export const FILE_TYPES = [
   'gif',
   'audio',
   'video',
+  'other',
 ] as const;
 export const FileTypeSchema = z.enum(FILE_TYPES);
 export type FileType = z.infer<typeof FileTypeSchema>;
@@ -1226,6 +1227,8 @@ export const UploadFileFieldsSchema = z.object({
   parent_id: z.string().uuid().optional(),
   /** `true` keeps the bytes as a new document under the parent, even when they exist elsewhere. */
   copy: z.enum(['true', 'false']).optional(),
+  /** Names this upload: sent again after a lost reply, it answers the file already made. */
+  client_ref: z.string().uuid().optional(),
 });
 export type UploadFileFields = z.infer<typeof UploadFileFieldsSchema>;
 

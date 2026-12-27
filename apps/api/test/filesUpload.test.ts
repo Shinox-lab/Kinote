@@ -129,12 +129,12 @@ describe('uploading and replacing files', () => {
     assert.equal(direct.response.document.title, '.._.._y.txt');
   });
 
-  test('the same bytes again in the same space answer unchanged and write nothing', async () => {
+  test('the same name and bytes again in the same folder answer unchanged and write nothing', async () => {
     const { tenant, space, editor, editor2 } = await setup();
     const first = await upload(editor.headers, { name: 'notes.txt', data: 'same bytes' }, { space_id: space.id });
     assert.equal(first.statusCode, 201);
     const putsBefore = storage.puts.length;
-    const again = await upload(editor2.headers, { name: 'copy.txt', data: 'same bytes' }, { space_id: space.id });
+    const again = await upload(editor2.headers, { name: 'Notes.txt', data: 'same bytes' }, { space_id: space.id });
     assert.equal(again.statusCode, 200, again.body);
     assert.equal(again.json().unchanged, true);
     assert.equal(again.json().document.id, first.json().document.id);
@@ -180,8 +180,9 @@ describe('uploading and replacing files', () => {
     assert.deepEqual(storage.puts, []);
   });
 
-  test('HTML, SVG and mismatched files are refused with 415 and store nothing', async () => {
-    const { space, editor } = await setup();
+  test('HTML, SVG and mismatched files are refused when no person put them there, and store nothing', async () => {
+    const { tenant, space, editor } = await setup();
+    const actor = { tenantId: tenant.id, principalType: 'user' as const, principalId: editor.userId, tenantRole: 'member' as const };
     for (const [name, data] of [
       ['x.png', '<!DOCTYPE html><p>hi</p>'],
       ['x.txt', '<svg xmlns="http://www.w3.org/2000/svg"/>'],
@@ -189,10 +190,10 @@ describe('uploading and replacing files', () => {
       ['x.docx', 'not a zip'],
       ['x.exe', 'MZ'],
     ] as const) {
-      const res = await upload(editor.headers, { name, data }, { space_id: space.id });
-      assert.equal(res.statusCode, 415, `${name}: ${res.body}`);
-      assert.equal(res.json().error, 'unsupported_file_type');
-      assert.equal(res.json().message, ERROR_SENTENCES.unsupported_file_type);
+      await assert.rejects(uploadFile(actor, { fields: { space_id: space.id }, file: bytesFile(name, new TextEncoder().encode(data)) }, { storage }), {
+        code: 'unsupported_file_type',
+        message: ERROR_SENTENCES.unsupported_file_type,
+      });
     }
     assert.deepEqual(storage.puts, []);
   });

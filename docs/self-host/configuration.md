@@ -33,7 +33,7 @@ them the same way. After a change, run `docker compose up -d` again to apply it.
 | `ASK_RATE_LIMIT_PER_MIN` | `10` | Questions one person may Ask per minute. |
 | `SEARCH_RATE_LIMIT_PER_MIN` | `60` | Searches one person may run per minute. |
 | `CAPTURE_RATE_LIMIT_PER_MIN` | `20` | Captures one person may send per minute. |
-| `UPLOAD_RATE_LIMIT_PER_MIN` | `30` | Files one person, or one source token, may upload per minute. |
+| `UPLOAD_RATE_LIMIT_PER_MIN` | `120` | Files one person, or one source token, may upload per minute. |
 | `MCP_SEARCH_MAX_DISTANCE` | `0.55` | For agents connected over MCP: a passage that matches a search only by meaning, not by its words, is left out when its cosine distance from the query is above this (0 to 2). Lower it if agents get unrelated passages; raise it if they miss related ones. Search and Ask limits apply to each agent separately. |
 | `SIGNUP_MODE` | `auto` | Who may create an account. `auto`: anyone until the first account exists, then only someone with an invitation link. `open`: anyone. `invite`: only from an invitation link. `closed`: no new accounts. An account made from an invitation always uses the invited email. |
 | `MAX_TENANTS_PER_USER` | `5` | Workspaces one person may own. Creating workspaces is also limited to 5 an hour. |
@@ -149,7 +149,7 @@ person who owns that inbox.
 | Setting | Default | What it does |
 |---|---|---|
 | `MAX_UPLOAD_BYTES` | `52428800` (50 MB) | The largest upload, at most 500 MB. |
-| `MAX_CONCURRENT_UPLOADS` | `4` | Uploads the API takes at once; others are asked to retry a few seconds later. Each waits on disk while it's checked and stored, so `UPLOAD_TMP_DIR` needs about this many times `MAX_UPLOAD_BYTES` free. |
+| `MAX_CONCURRENT_UPLOADS` | `12` | Uploads the API takes at once; others are asked to retry a few seconds later. Each waits on disk while it's checked and stored, so `UPLOAD_TMP_DIR` needs about this many times `MAX_UPLOAD_BYTES` free. |
 | `UPLOAD_TMP_DIR` | *(the OS temp dir)* | Where uploads wait on disk. Point it at a volume if the container's own disk is small. |
 | `MAX_EXTRACTED_CHARS` | `2000000` | The most text one file may produce. A file with more fails; it's never cut short. |
 | `EXTRACTOR_MODE` | `http` | `http` uses the bundled file reader. `off` reads only text, Markdown and CSV files. `fake` is for tests. |

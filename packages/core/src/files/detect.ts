@@ -172,6 +172,17 @@ export function detectFileTypeOf(fileName: string, input: DetectInput): DetectRe
   return { ok: true, file };
 }
 
+/**
+ * {@link detectFileTypeOf} for what a person puts in Kinote themselves: a file of no known type, or whose bytes do not
+ * match its name, is kept as `other`. Its type is plain bytes, so it is only ever downloaded and no browser runs it.
+ */
+export function detectAnyFile(fileName: string, input: DetectInput): DetectResult {
+  const known = detectFileTypeOf(fileName, input);
+  if (known.ok || known.reason === 'empty') return known;
+  const extension = /\.([a-z0-9]{1,12})$/i.exec(fileName)?.[1]?.toLowerCase() ?? '';
+  return { ok: true, file: { type: 'other', mimeType: 'application/octet-stream', extension, handling: 'stored' } };
+}
+
 const ZIP_END = 0x06054b50;
 const ZIP_ENTRY = 0x02014b50;
 const MAX_ZIP_ENTRIES = 10_000;

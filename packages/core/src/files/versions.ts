@@ -39,11 +39,11 @@ export interface InsertFileVersionParams {
     handling: FileHandling;
   };
   actor: { type: 'user' | 'agent' | 'connector'; id: string };
-  reason: 'upload' | 'source';
+  reason: 'upload' | 'restore' | 'source';
   sourceRevision?: string | null;
 }
 
-const STORED_REASON = 'Kept for download. No text is read from audio or video.';
+const STORED_REASON = 'Kept for download. No text is read from this type of file.';
 
 /**
  * Adds a version to a file document under the caller's document lock: the next

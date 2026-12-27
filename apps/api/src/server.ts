@@ -201,6 +201,7 @@ import {
   renameFile,
   withMultipartUpload,
   replaceFile,
+  restoreFileVersion,
   restoreFile,
   uploadFile,
   withdrawFile,
@@ -291,7 +292,7 @@ export interface ApiServerOptions {
   devEmails?: { brand: EmailBrand };
   /** Per-person request limits and the daily AI allowance (DEFAULT_USAGE_LIMITS; usageLimitsOf(config) in main.ts). */
   limits?: UsageLimits;
-  /** Uploads read at once in this process (MAX_CONCURRENT_UPLOADS; default 4). */
+  /** Uploads read at once in this process (MAX_CONCURRENT_UPLOADS; default 12). */
   maxConcurrentUploads?: number;
   /**
    * Trust X-Forwarded-For from a reverse proxy, so `req.ip` (and the per-IP
@@ -386,7 +387,7 @@ function warnOnTrustProxyMismatch(app: FastifyInstance, setting: boolean | numbe
 }
 
 /** Uploads read at once per process when MAX_CONCURRENT_UPLOADS is unset. */
-const DEFAULT_MAX_CONCURRENT_UPLOADS = 4;
+const DEFAULT_MAX_CONCURRENT_UPLOADS = 12;
 
 const DEFAULT_AUTH_RATE_LIMIT: AuthRateLimit = { max: DEFAULT_AUTH_RATE_LIMIT_MAX, timeWindow: '1 minute' };
 
@@ -1012,7 +1013,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     const release = uploads.take(reply);
     let out: Awaited<ReturnType<typeof uploadFile>>;
     try {
-      out = await withMultipartUpload(req, opts.uploadTmpDir, (upload) => uploadFile(actor, upload, deps));
+      out = await withMultipartUpload(req, opts.uploadTmpDir, (upload) => uploadFile(actor, upload, deps, { person: true }));
     } finally {
       release();
     }
@@ -1057,7 +1058,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     const release = uploads.take(reply);
     let out: Awaited<ReturnType<typeof replaceFile>>;
     try {
-      out = await withMultipartUpload(req, opts.uploadTmpDir, ({ file }) => replaceFile(actor, (req.params as any).id, file, deps));
+      out = await withMultipartUpload(req, opts.uploadTmpDir, ({ file }) => replaceFile(actor, (req.params as any).id, file, deps, { person: true }));
     } finally {
       release();
     }
@@ -1065,6 +1066,18 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     return reply
       .status(out.status === 'created' ? 201 : 200)
       .send(parseReply(UploadFileResponseSchema, out.response));
+  });
+
+  app.post('/api/v1/files/:id/versions/:n/restore', { onRequest: uploadLimit }, async (req, reply) => {
+    const { id, n } = req.params as { id: string; n: string };
+    const release = uploads.take(reply);
+    try {
+      const out = await restoreFileVersion(actorOf(req), id, n, { ...fileDeps(), ...(opts.uploadTmpDir ? { tmpDir: opts.uploadTmpDir } : {}) });
+      invalidateTreeCache(actorOf(req).tenantId, out.response.document.spaceId);
+      return reply.status(out.status === 'created' ? 201 : 200).send(parseReply(UploadFileResponseSchema, out.response));
+    } finally {
+      release();
+    }
   });
 
   app.get('/api/v1/files/:id', async (req, reply) => {

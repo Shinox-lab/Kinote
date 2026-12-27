@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { agents, captures, documents, tenantBilling, withTenantTx } from '@kinote/db';
 import { useCaptureKit, type CaptureWorld } from './support/capturekit.js';
+import { ERROR_SENTENCES } from '@kinote/contracts';
 import { issueAgentToken, mcpRequest } from './support/mcpkit.js';
 import { createAgent, signUpMember } from './support/testkit.js';
 
@@ -180,7 +181,7 @@ describe('kinote_upload and the file panel upload tools', { timeout: 60_000 }, (
     await call(a.token, 'kinote_upload_chunk', { upload_id: id, index: 0, data: mp3.toString('base64') });
     const done = await call(a.token, 'kinote_upload_finish', { upload_id: id, about: 'A clip' });
     // Detection follows the name, and begin refuses audio and video names, so audio never reaches the Inbox.
-    expect(done).toMatchObject({ isError: true, text: 'This file type is not supported for security reasons.' });
+    expect(done).toMatchObject({ isError: true, text: ERROR_SENTENCES.unsupported_file_type });
     const live = await withTenantTx(w.tenant.id, (tx) => tx.select().from(documents).where(eq(documents.title, 'clip')));
     expect(live.filter((d) => d.archivedAt === null)).toEqual([]);
   });

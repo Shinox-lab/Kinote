@@ -115,20 +115,26 @@ function passagesFrom(f: ChunkFilter): SQL {
 }
 
 /**
- * The `top` CTE body over a ranked CTE `name (chunk_id, rrf_score, vector_distance)`: with `maxPerDocument`,
- * each document's rows are ranked by score and only its first N kept, before the final LIMIT.
+ * The `top` CTE body over a ranked CTE `name (chunk_id, rrf_score, vector_distance)`. Files with the same bytes (a copy
+ * kept in another folder) say the same words: each passage of them counts once, its best (the first line of a passage
+ * is only the file's name and heading). With `maxPerDocument`, each
+ * document's rows are then ranked by score and only its first N kept, before the final LIMIT.
  */
 function topOf(f: ChunkFilter, name: SQL, limit: number, maxPerDocument: number | undefined): SQL {
-  if (maxPerDocument === undefined) {
-    return sql`SELECT chunk_id, rrf_score, vector_distance FROM ${name} ORDER BY rrf_score DESC, chunk_id LIMIT ${limit}`;
-  }
+  const perDocument = maxPerDocument === undefined ? sql`` : sql` WHERE doc_rank <= ${maxPerDocument}`;
   return sql`SELECT chunk_id, rrf_score, vector_distance FROM (
-      SELECT r.chunk_id, r.rrf_score, r.vector_distance,
-        ROW_NUMBER() OVER (PARTITION BY c.document_id ORDER BY r.rrf_score DESC, r.chunk_id) AS doc_rank
-      FROM ${name} r
-      JOIN chunks c ON c.id = r.chunk_id AND c.tenant_id = NULLIF(${f.tenantId}, '')::uuid
-    ) per_doc
-    WHERE doc_rank <= ${maxPerDocument}
+      SELECT chunk_id, rrf_score, vector_distance,
+        ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY rrf_score DESC, chunk_id) AS doc_rank
+      FROM (
+        SELECT r.chunk_id, r.rrf_score, r.vector_distance, c.document_id, d.kind,
+          ROW_NUMBER() OVER (PARTITION BY d.kind, v.content_hash, c.heading_path, regexp_replace(c.text, '^[^\n]*', '') ORDER BY r.rrf_score DESC, c.document_id, r.chunk_id) AS copy_rank
+        FROM ${name} r
+        JOIN chunks c ON c.id = r.chunk_id AND c.tenant_id = NULLIF(${f.tenantId}, '')::uuid
+        JOIN versions v ON v.id = c.version_id AND v.tenant_id = c.tenant_id
+        JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
+      ) copies
+      WHERE kind <> 'file' OR copy_rank = 1
+    ) per_doc${perDocument}
     ORDER BY rrf_score DESC, chunk_id
     LIMIT ${limit}`;
 }

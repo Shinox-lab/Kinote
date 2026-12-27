@@ -23,7 +23,7 @@ and joins the workspace in the same step.
 ### Files and pages
 
 - **Downloads are streamed,** so many people downloading large files at once no longer fills the API's memory.
-  Uploads are still read whole: at most `MAX_CONCURRENT_UPLOADS` (4) at a time per API, and the rest are asked to
+  Uploads are still read whole: at most `MAX_CONCURRENT_UPLOADS` (12) at a time per API, and the rest are asked to
   retry a few seconds later.
 - **Images, video and audio from other sites in text written by AI or through the API** arrive as plain links,
   not embedded media. The browser no longer loads them for every reader.

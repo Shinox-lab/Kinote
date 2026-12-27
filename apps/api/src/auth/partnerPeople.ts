@@ -65,6 +65,7 @@ export const ALLOWED_ROUTES: ReadonlySet<string> = new Set([
   'PATCH /api/v1/files/:id',
   'GET /api/v1/files/:id/versions',
   'POST /api/v1/files/:id/versions',
+  'POST /api/v1/files/:id/versions/:n/restore',
   'POST /api/v1/files/:id/archive',
   'POST /api/v1/files/:id/move',
   'POST /api/v1/files/:id/restore',

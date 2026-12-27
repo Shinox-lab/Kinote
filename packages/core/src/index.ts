@@ -46,6 +46,7 @@ export {
 } from './answer.js';
 export {
   detectFileType,
+  detectAnyFile,
   detectFileTypeOf,
   listZipEntries,
   listZipEntriesFrom,
@@ -75,7 +76,7 @@ export {
 } from './files/versions.js';
 export { publishStoredVersion, currentFileVersion } from './files/publish.js';
 export { fileReviewDecision } from './files/review.js';
-export {
+export { detectStored,
   extractVersion,
   type ExtractDeps,
   type ExtractVersionResult,
