@@ -1,10 +1,11 @@
 import { describe, test, afterEach, expect } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
+import * as Y from 'yjs';
 import { pageFiles, pages, withTenantTx } from '@kinote/db';
 import { getCollabTokenSecret } from '@kinote/shared';
 import { createCollabServer, openDirectSession, type CollabServer } from '../src/server.js';
 import { connectClient, type ConnectedClient } from './support/wsClient.js';
-import { readBlocks, writeBlocks, fragmentText } from './support/blocks.js';
+import { BLOCK_FRAGMENT, readBlocks, writeBlocks, fragmentText } from './support/blocks.js';
 import {
   buildCollabWorld,
   storedDoc,
@@ -89,6 +90,33 @@ describe('collab persistence', () => {
     expect(await listed()).toEqual({ files: [FILE], current: true });
     writeBlocks(client.doc, [{ id: 'p', type: 'paragraph', text: 'x' }]);
     await waitFor(async () => (await listed()).files.length === 0, 8000);
+  });
+
+  test('a click that adds an empty line at the end, or a comment, is stored and changes nothing of the page; words do', async () => {
+    const w = await buildCollabWorld(app);
+    const { port } = await start();
+    const client = await connectClient({ port, documentName: w.docName(w.pageA.id), token: w.token(w.pageA.id, 'user', w.editor.userId) });
+    clients.push(client);
+    const row = () =>
+      withTenantTx(w.tenant.id, async (tx) => (await tx.select({ changed: pages.liveChangedSinceSnapshot, at: pages.liveUpdatedAt }).from(pages).where(eq(pages.documentId, w.pageA.id)))[0]!);
+    const stored = async (what: string) => fragmentText(await storedDoc(w.tenant.id, w.pageA.id)).includes(what);
+    writeBlocks(client.doc, [{ id: 'one', type: 'paragraph', text: 'Hello world' }]);
+    await waitFor(() => stored('Hello world'), 8000);
+    await waitFor(async () => (await row()).changed, 8000);
+    await withTenantTx(w.tenant.id, (tx) => tx.update(pages).set({ liveChangedSinceSnapshot: false }).where(eq(pages.documentId, w.pageA.id)));
+    const before = await row();
+
+    writeBlocks(client.doc, [...readBlocks(client.doc), { id: 'the-end', type: 'paragraph', text: '' }]);
+    await waitFor(() => stored('the-end'), 8000);
+    expect(await row()).toEqual(before);
+
+    const words = (n: Y.XmlFragment): Y.XmlText => n.toArray().map((c) => (c instanceof Y.XmlText ? c : words(c as Y.XmlElement))).find((t) => t && t.length > 0)!;
+    words(client.doc.getXmlFragment(BLOCK_FRAGMENT)).format(0, 5, { comment: { threadId: 'thread-1', orphan: false } });
+    await waitFor(() => stored('thread-1'), 8000);
+    expect(await row()).toEqual(before);
+
+    words(client.doc.getXmlFragment(BLOCK_FRAGMENT)).format(0, 5, { bold: true });
+    await waitFor(async () => (await row()).changed, 8000);
   });
 
   test('a second unload of an old copy leaves the copy people are on: what they type is seen by others and stored', async () => {

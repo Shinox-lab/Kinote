@@ -14,7 +14,7 @@ export {
 export { assertNotFixedFolder, fixedFolderIds, isFixedFolder } from './fixedFolders.js';
 export { takePageSnapshot, type TakePageSnapshotHooks } from './snapshot.js';
 export { listPageFiles, settlePageFiles } from './pageFiles.js';
-export { embeddedFileIds, openYDoc, pageHasText, settleHasText } from './pageContent.js';
+export { embeddedFileIds, openYDoc, pageHasText, samePageContent, settleHasText } from './pageContent.js';
 export { putInTrash, takeFromTrash, leaveRestInTrash, OUT_OF_TRASH, UNDO_WINDOW_MS } from './trash.js';
 export { withdrawLiveVersions } from './withdraw.js';
 export { indexVersion, type IndexVersionResult, type IndexDeps } from './indexing/indexVersion.js';
