@@ -119,7 +119,7 @@ test('adding a page from the sidebar opens it', async ({ browser, request }) => 
   await side.getByRole('button', { name: 'Expand Docs' }).click();
   await side.getByRole('button', { name: /^(Expand|Collapse) Docs$/ }).hover();
   await side.getByRole('button', { name: 'Add to Docs' }).click();
-  await side.getByRole('menuitem', { name: 'New page' }).click();
+  await page.getByRole('menuitem', { name: 'New page' }).click();
 
   // The page is made as "Untitled" and opens with its name ready to type over.
   await page.waitForURL(/\/p\/[0-9a-f-]{36}$/);
@@ -343,16 +343,16 @@ test('updates show what others did, and your own changes read "You"; typing show
   }).toPass({ timeout: 30_000 });
 
   // Eli publishes; the owner's Updates names Eli, Eli's own reads "You".
-  await runPageAction(b, 'Index now');
+  await runPageAction(b, 'Update search now');
   await expect(async () => {
     await a.goto(`/w/${world.slug}`);
-    await expect(a.getByRole('region', { name: 'Updates' })).toContainText('Eli Editor published v1 of Notes', {
+    await expect(a.getByRole('region', { name: 'Updates' })).toContainText('Eli Editor wrote Notes', {
       timeout: 2_000,
     });
   }).toPass({ timeout: 30_000 });
   await expect(async () => {
     await b.goto(`/w/${world.slug}`);
-    await expect(b.getByRole('region', { name: 'Updates' })).toContainText('You published v1 of Notes', {
+    await expect(b.getByRole('region', { name: 'Updates' })).toContainText('You wrote Notes', {
       timeout: 2_000,
     });
   }).toPass({ timeout: 30_000 });
@@ -505,8 +505,8 @@ test("switching workspace does not carry the sidebar's open spaces over to the o
   await sidebar(page).getByRole('button', { name: 'Expand Docs' }).click();
   await expect(sidebar(page).getByRole('button', { name: 'Collapse Docs' })).toBeVisible();
 
-  await sidebar(page).getByRole('button', { name: new RegExp(`^Acme ${world.suffix}`) }).click();
-  await sidebar(page).getByRole('link', { name: `Beta ${world.suffix}` }).click();
+  await sidebar(page).getByRole('button', { name: `Workspace: Acme ${world.suffix}` }).click();
+  await page.getByRole('menuitemradio', { name: `Beta ${world.suffix}` }).click();
   await page.waitForURL(new RegExp(`/w/beta-${world.suffix}$`));
   await expect(sidebar(page).getByRole('link', { name: 'Home' })).toBeVisible();
 

@@ -11,10 +11,12 @@ import { MoreIcon, SearchIcon } from '../../components/icons.js';
 import { InviteForm } from '../../components/InviteForm.js';
 import { PendingInvitations } from '../../components/PendingInvitations.js';
 import { LeftoverTokensNotice } from '../../components/LeftoverTokensNotice.js';
+import { useToast } from '../../components/ui/toast.js';
 import { Avatar, Button, EmptyState, ErrorNote, Loading } from '../../components/ui.js';
 
 function MemberRow({ member, actorRole, isSelf }: { member: Member; actorRole: TenantRole; isSelf: boolean }) {
   const refresh = useRefresh();
+  const toast = useToast();
   const [confirming, setConfirming] = useState(false);
   const [menu, setMenu] = useState(false);
   const locked = isSelf || !canChangeRole(actorRole, member.role);
@@ -42,6 +44,7 @@ function MemberRow({ member, actorRole, isSelf }: { member: Member; actorRole: T
 
   const changeRole = useMutation({
     mutationFn: (role: TenantRole) => api.changeMemberRole(member.userId, { role }),
+    onSuccess: () => toast.show({ text: 'Saved' }),
     onSettled: () => refresh('members'),
   });
   const remove = useMutation({

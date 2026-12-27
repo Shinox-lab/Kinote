@@ -60,7 +60,7 @@ async function render(it: ReviewRequestItem) {
   root = createRoot(container);
   const client = new QueryClient();
   await act(async () => {
-    root!.render(createElement(QueryClientProvider, { client }, createElement(ReviewRequest, { item: it, now: new Date('2026-12-18T12:00:00Z') })));
+    root!.render(createElement(QueryClientProvider, { client }, createElement(ReviewRequest, { item: it })));
   });
   return container;
 }

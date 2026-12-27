@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { addMember, createPageInSpace, editorOf, expectConnected, openAs, seedWorld, typeAtEnd } from './support.js';
 
-test('a viewer sees the page read-only, without Submit', async ({ browser, request }) => {
+test('a viewer sees the page read-only, without Send for review', async ({ browser, request }) => {
   const world = await seedWorld(request, { reviewRequired: true });
   const viewer = await addMember(request, world, 'Vera Viewer', 'viewer');
 
@@ -10,12 +10,7 @@ test('a viewer sees the page read-only, without Submit', async ({ browser, reque
   const pageId = await createPageInSpace(owner, world, 'Leave policy');
   await typeAtEnd(owner, 'Employees get twenty days of leave.');
   await expect(editorOf(owner)).toContainText('twenty days of leave');
-  await owner.getByRole('button', { name: 'Page status and actions' }).click();
-  await expect(
-    owner
-      .getByRole('dialog', { name: 'Page status and actions' })
-      .getByRole('button', { name: 'Submit for review' })
-  ).toBeVisible();
+  await expect(owner.getByRole('button', { name: 'Send for review' })).toBeVisible();
 
   const page = await openAs(browser, world, viewer);
   await page.goto(`/w/${world.slug}/p/${pageId}`);
@@ -25,9 +20,10 @@ test('a viewer sees the page read-only, without Submit', async ({ browser, reque
   await expect(editorOf(page)).toContainText('twenty days of leave');
   await expect(editorOf(page)).toHaveAttribute('contenteditable', 'false');
   await expect(page.getByText('Read only')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Submit for review' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Index now' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Page actions' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Send for review' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Page actions' }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Download', 'Copy link', 'Details', 'Comments', 'History', 'Search this space']);
+  await page.keyboard.press('Escape');
 
   // Typing into it changes nothing, here or for the owner.
   await editorOf(page).click();

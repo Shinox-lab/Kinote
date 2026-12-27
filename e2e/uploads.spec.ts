@@ -97,7 +97,7 @@ test('a folder is taken as it is, its folders made in Kinote', async ({ browser,
     fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
     fs.writeFileSync(path.join(dir, name), `${name} ${world.suffix}`);
   }
-  await page.getByLabel('Upload a folder to Docs').setInputFiles(dir);
+  await page.getByLabel('Upload a folder to Docs', { exact: true }).setInputFiles(dir);
   await expect(uploadPanel(page)).toContainText('4 uploaded');
   const all = await nodes(request, world);
   const where = (n: Node): string => (n.parentId ? `${where(all.find((p) => p.id === n.parentId)!)}/` : '') + n.title;

@@ -65,7 +65,11 @@ function requireSession(href: string): Session {
 /** The user's memberships; a rejected session ends here with a redirect to /sign-in. */
 async function loadMe(staleTime: number) {
   try {
-    return await queryClient.fetchQuery({ queryKey: ME_KEY, queryFn: () => api.me(), staleTime });
+    const me = await queryClient.fetchQuery({ queryKey: ME_KEY, queryFn: () => api.me(), staleTime });
+    // A name changed on another device, or a new address, reaches this one.
+    const session = loadSession();
+    if (session && (session.user.name !== me.user.name || session.user.email !== me.user.email)) saveSession({ ...session, user: me.user });
+    return me;
   } catch (err) {
     if (isUnauthenticated(err)) {
       throw redirect({ to: endSession(), search: { redirect: undefined } });
@@ -81,9 +85,9 @@ const validateRedirectSearch = (search: Record<string, unknown>): { redirect?: s
 function NotFound() {
   return (
     <main className="mx-auto max-w-md px-4 py-16">
-      <h1 className="mb-2 text-xl font-semibold">Page not found</h1>
+      <h1 className="mb-2 text-xl font-semibold">This page isn&apos;t here, or you don&apos;t have access</h1>
       <Link to="/" className="text-sm font-medium text-accent-text underline">
-        Go to your workspace
+        Go to Home
       </Link>
     </main>
   );
@@ -187,8 +191,10 @@ const workspaceRoute = createRoute({
   // Any workspace screen can show a page in the side panel, or a file over it.
   validateSearch: (search: Record<string, unknown>) => ({ ...parsePeekSearch(search), ...parsePreviewSearch(search) }),
   beforeLoad: async ({ params, location }) => {
-    const session = requireSession(location.href);
+    requireSession(location.href);
     const me = await loadMe(30_000);
+    // As it is now: what was just asked may have changed the name in it.
+    const session = requireSession(location.href);
     const membership = me.memberships.find((m) => m.tenant.slug === params.tenantSlug);
     if (!membership) throw redirect({ to: '/' });
     const ownLogin = me.partnerSignIn && !session.partnerSignIn ? { ownLogin: true as const } : {};

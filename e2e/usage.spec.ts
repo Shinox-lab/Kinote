@@ -115,13 +115,13 @@ test('a page waits with "indexing limit reached" and is indexed after the limit 
 
   const page = await openAs(browser, world, world.owner);
   await page.goto(`/w/${world.slug}/p/${created.id}`);
-  await expect(badgeOf(page)).toContainText('Saved · not indexed (indexing limit reached)');
+  await expect(badgeOf(page)).toHaveText('Saved. Search is paused: plan limit reached');
 
   await putLimits(request, world, { ...UNLIMITED, indexCreditsPerMonth: 1_000_000 });
   await expect
     .poll(async () => (await call<{ badge: string }>(request, `/pages/${created.id}`, as)).badge, { timeout: 30_000 })
     .toMatch(/^Indexed/);
   await page.reload();
-  await expect(badgeOf(page)).toContainText('Indexed');
+  await expect(badgeOf(page)).toHaveText('Saved');
   await page.context().close();
 });

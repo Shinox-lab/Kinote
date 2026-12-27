@@ -2,10 +2,10 @@ import { describe, expect, test } from 'vitest';
 import type { VersionListItem, VersionSummary } from '@kinote/contracts';
 import {
   defaultComparison,
+  publishedVersions,
   versionReasonLabel,
   versionStatusLabel,
   versionWho,
-  whenLabel,
 } from '../src/lib/history.js';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -30,11 +30,11 @@ function version(number: number, over: Partial<VersionSummary> = {}): VersionSum
 
 describe('labels', () => {
   test('every status and reason reads as words', () => {
-    expect(versionStatusLabel('pending_review')).toBe('Awaiting review');
-    expect(versionStatusLabel('indexed')).toBe('Indexed');
-    expect(versionStatusLabel('failed')).toBe('Failed');
-    expect(versionReasonLabel('quiet')).toBe('Autosaved');
-    expect(versionReasonLabel('submit')).toBe('Submitted');
+    expect(versionStatusLabel('pending_review')).toBe('Waiting for review');
+    expect(versionStatusLabel('indexed')).toBe('In search');
+    expect(versionStatusLabel('failed')).toBe('Saved, but not in search');
+    expect(versionReasonLabel('quiet')).toBe('Saved while writing');
+    expect(versionReasonLabel('submit')).toBe('Saved by hand');
     expect(versionReasonLabel('restore')).toBe('Restored');
   });
 });
@@ -72,13 +72,6 @@ describe('versionWho', () => {
   });
 });
 
-describe('whenLabel', () => {
-  test('formats a timestamp and falls back to the text for one it cannot read', () => {
-    expect(whenLabel('2026-10-18T10:00:00.000Z')).not.toBe('2026-10-18T10:00:00.000Z');
-    expect(whenLabel('not a date')).toBe('not a date');
-  });
-});
-
 describe('defaultComparison', () => {
   test('compares the second newest with the newest (the list is newest first)', () => {
     expect(defaultComparison([version(3), version(2), version(1)])).toEqual({ from: 2, to: 3 });
@@ -87,5 +80,16 @@ describe('defaultComparison', () => {
   test('has nothing to compare for fewer than two versions', () => {
     expect(defaultComparison([version(1)])).toBeNull();
     expect(defaultComparison([])).toBeNull();
+  });
+});
+
+describe('publishedVersions', () => {
+  test('a reader is shown what was published, and nothing of what waited, failed or was turned down', () => {
+    const v = (number: number, status: string, indexedAt: string | null = null) => ({ number, status, indexedAt }) as never;
+    const list = [
+      v(8, 'pending_review'), v(7, 'rejected'), v(6, 'failed'), v(5, 'indexed', '2026-01-05'), v(4, 'superseded', null),
+      v(3, 'superseded', '2026-01-03'), v(2, 'withdrawn', '2026-01-02'), v(1, 'stored'),
+    ];
+    expect(publishedVersions(list).map((x: { number: number }) => x.number)).toEqual([5, 3, 1]);
   });
 });

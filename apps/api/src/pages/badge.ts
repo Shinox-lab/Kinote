@@ -126,7 +126,7 @@ export function pageAttention(
   now: Date
 ): 'failed' | 'review' | 'editing' | null {
   if (isIndexFailed(input)) return 'failed';
-  if (isAwaitingApproval(input)) return 'review';
+  if (isPendingReview(input)) return 'review';
   if (isEmptyPage(input)) return null;
   if (
     input.liveChangedSinceSnapshot &&

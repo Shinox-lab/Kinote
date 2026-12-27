@@ -51,6 +51,7 @@ import {
   OUT_OF_TRASH,
   putInTrash,
   withdrawLiveVersions,
+  type SpaceAccess,
 } from '@kinote/core';
 import { signMediaToken, verifyMediaToken, type ObjectStorage } from '@kinote/shared';
 import { actorForUser } from '../auth/actor.js';
@@ -63,7 +64,7 @@ import {
 import { computeFileBadge } from '../pages/badge.js';
 import { indexingPausedIn } from '../usageLimits.js';
 import { resolveActorNames } from '../people.js';
-import { toDocumentSummary, toVersionSummary } from './pages.js';
+import { reviewerName, toDocumentSummary, toVersionSummary } from './pages.js';
 
 /** What the file routes need besides the database. */
 export interface FileDeps {
@@ -786,15 +787,14 @@ export async function restoreFile(actor: Actor, fileId: string): Promise<Documen
 }
 
 /** The file document, readable by the actor (404 `document_not_found` otherwise, a page included). */
-async function readableFile(tx: DbTransaction, actor: Actor, fileId: string): Promise<DocumentRow> {
+async function readableFile(tx: DbTransaction, actor: Actor, fileId: string): Promise<{ doc: DocumentRow; access: SpaceAccess }> {
   assertValidUuid(fileId, 'document_not_found');
   const [doc] = await tx
     .select()
     .from(documents)
     .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, fileId)));
   if (!doc || doc.kind !== 'file') throw new AppError('document_not_found');
-  await requireDocumentRole(tx, actor, doc, 'viewer', { notFound: 'document_not_found' });
-  return doc;
+  return { doc, access: await requireDocumentRole(tx, actor, doc, 'viewer', { notFound: 'document_not_found' }) };
 }
 
 const fileVersionsOf = (tx: DbTransaction, tenantId: string, fileId: string) =>
@@ -807,7 +807,7 @@ const fileVersionsOf = (tx: DbTransaction, tenantId: string, fileId: string) =>
 /** GET /api/v1/files/:id: the file, its server-computed badge and its latest and indexed versions (viewer). */
 export async function getFileDetails(actor: Actor, fileId: string): Promise<FileDetails> {
   return withTenantTx(actor.tenantId, async (tx) => {
-    const doc = await readableFile(tx, actor, fileId);
+    const { doc, access } = await readableFile(tx, actor, fileId);
     const all = await fileVersionsOf(tx, actor.tenantId, fileId);
     const latest = all[0] ?? null;
     const indexed = doc.indexedVersionId ? (all.find((v) => v.id === doc.indexedVersionId) ?? null) : null;
@@ -830,6 +830,7 @@ export async function getFileDetails(actor: Actor, fileId: string): Promise<File
         indexingPaused: latest?.status === 'indexing' && (await indexingPausedIn(tx, actor.tenantId)),
       }),
       latestVersion: latest ? toFileVersion(latest) : null,
+      reviewedByName: await reviewerName(tx, actor, access, latest),
       indexedVersion: indexed ? toFileVersion(indexed) : null,
       publishedVersion: published ? toFileVersion(published) : null,
     };

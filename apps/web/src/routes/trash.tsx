@@ -5,8 +5,8 @@ import { FileTypeTile } from '../components/FileTypeTile.js';
 import { CloseIcon, FolderIcon, PageIcon, TrashIcon } from '../components/icons.js';
 import { isKnownIcon } from '../lib/emoji.js';
 import { Button, ErrorNote, Loading } from '../components/ui.js';
-import { changedWhenInText } from '../lib/drive.js';
-import { whenLabel } from '../lib/history.js';
+import { When } from '../components/When.js';
+import { TITLE } from '../lib/pageUi.js';
 import { useSpaceName, useTrash } from '../lib/queries.js';
 import { useContentsActions } from '../lib/useContentsActions.js';
 import { isElsewhere, useRows } from '../lib/useRows.js';
@@ -40,9 +40,9 @@ export function TrashPage() {
 
   return (
     <div className="flex flex-col gap-3">
-      <AppTopBar crumbs={<span className="truncate text-sm font-medium">Trash</span>} />
+      <AppTopBar title="Trash" />
       <header className="flex flex-col gap-1 pt-3">
-        <h1 className="text-[26px] font-semibold leading-[1.12] tracking-[-0.024em] md:text-[2.125rem]">Trash</h1>
+        <h1 className={TITLE}>Trash</h1>
         <p className="text-sm text-muted">Nothing here is erased. Restore puts things back where they were.</p>
       </header>
       <input
@@ -142,9 +142,7 @@ export function TrashPage() {
                     </span>
                     <span className="truncate text-xs text-muted">
                       {where(item, spaceName(item))} · deleted{' '}
-                      <time dateTime={item.deletedAt} title={whenLabel(item.deletedAt)}>
-                        {changedWhenInText(item.deletedAt)}
-                      </time>
+                      <When iso={item.deletedAt} inText />
                       {item.deletedBy && ` by ${item.deletedBy}`}
                     </span>
                   </span>

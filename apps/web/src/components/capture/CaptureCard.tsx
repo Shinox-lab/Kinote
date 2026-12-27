@@ -4,7 +4,8 @@ import type { CaptureDetail, CaptureSummary } from '@kinote/contracts';
 import { api } from '../../lib/api.js';
 import { captureStatusLabel, captureText, captureWaitingOnFile } from '../../lib/capture.js';
 import { useCapture, useRefresh } from '../../lib/queries.js';
-import { relativeTime } from '../../lib/pageStatus.js';
+import { whenInText } from '../../lib/when.js';
+import { When } from '../When.js';
 import { ErrorNote, Loading } from '../ui.js';
 import { Receipt } from './Receipt.js';
 
@@ -92,14 +93,14 @@ export function CaptureCard({ capture, defaultOpen }: { capture: CaptureSummary;
     if (waiting > 0) void refresh('needs-home');
   }, [waiting]);
   return (
-    <article aria-label={`Capture from ${relativeTime(capture.createdAt)}`} className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4">
+    <article aria-label={`Capture from ${whenInText(capture.createdAt)}`} className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${STATUS_TONE[status]}`}>
           {captureWaitingOnFile({ status, file: capture.file }) ? 'Reading the file…' : captureStatusLabel(status)}
         </span>
         <span className="text-xs text-muted">
           {capture.senderType === 'agent' ? `via ${capture.senderName} · ` : ''}
-          {relativeTime(capture.createdAt)}
+          <When iso={capture.createdAt} />
         </span>
       </div>
       {capture.text && <p className="whitespace-pre-wrap break-words text-sm text-fg">{capture.text}</p>}

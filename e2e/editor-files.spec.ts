@@ -176,7 +176,7 @@ test('a file a page shows: deleting it names the page, the page says it is in Tr
   await expect(row).toContainText('In text');
   await row.getByRole('button', { name: 'Actions for Hours.txt' }).click();
   await page.getByRole('menuitem', { name: 'Details' }).click();
-  const details = page.getByRole('complementary', { name: 'Details of Hours.txt' });
+  const details = page.getByRole('complementary', { name: 'About Hours.txt' });
   await expect(details.getByRole('list', { name: 'Shown on' }).getByRole('link', { name: 'Opening hours' })).toBeVisible();
   await page.keyboard.press('Escape');
 

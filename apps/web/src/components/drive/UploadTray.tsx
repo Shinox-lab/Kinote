@@ -90,7 +90,7 @@ export function UploadTray() {
           onPointerLeave={() => setHeld(false)}
           onFocus={() => setHeld(true)}
           onBlur={() => setHeld(false)}
-          className="fixed bottom-4 right-4 z-40 w-[340px] overflow-hidden rounded-xl border border-line bg-surface shadow-pop max-md:inset-x-0 max-md:bottom-0 max-md:w-auto max-md:rounded-b-none"
+          className="fixed bottom-4 right-[calc(1rem+var(--panel-room))] z-40 w-[340px] overflow-hidden rounded-xl border border-line bg-surface shadow-pop max-md:inset-x-0 max-md:bottom-0 max-md:w-auto max-md:rounded-b-none"
         >
           <div className="flex items-center gap-1 px-2 py-2">
             <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-1 text-left text-sm font-medium">

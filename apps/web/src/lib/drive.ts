@@ -89,20 +89,6 @@ const STATE_WORD: Record<ContentsState, string | null> = {
 /** What a row says about its state; null when it is plainly fine. */
 export const stateWord = (state: ContentsState): string | null => STATE_WORD[state];
 
-/** "Today", "Yesterday", "12 Dec", or "12 Dec 2025". */
-export function changedWhen(iso: string, now = Date.now()): string {
-  const then = new Date(iso);
-  const today = new Date(now);
-  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((midnight(today) - midnight(then)) / 86_400_000);
-  if (days <= 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  return then.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(then.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) });
-}
-
-/** The same inside a sentence: "deleted today". */
-export const changedWhenInText = (iso: string, now = Date.now()): string => changedWhen(iso, now).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase());
-
 type Named = { title: string };
 type Refused = Named & { message: string };
 const quoted = (title: string) => `“${title}”`;

@@ -106,10 +106,10 @@ export function NewMenu({ items, name }: { items: MenuItem[]; name: string }) {
       title={`Add to ${name}`}
       items={items}
       right
-      className="flex h-8 items-center gap-1 rounded-md bg-accent px-3 text-sm font-medium text-accent-fg hover:opacity-90 max-md:h-11"
+      className="flex h-8 items-center gap-1 rounded-md bg-accent px-3 text-sm font-medium text-accent-fg hover:opacity-90 max-md:size-11 max-md:justify-center max-md:px-0"
     >
       <PlusIcon />
-      New
+      <span className="max-md:hidden">New</span>
     </MenuButton>
   );
 }

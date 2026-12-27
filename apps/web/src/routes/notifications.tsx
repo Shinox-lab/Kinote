@@ -3,15 +3,11 @@ import { useNavigate } from '@tanstack/react-router';
 import type { Notification } from '@kinote/contracts';
 import { api } from '../lib/api.js';
 import { notificationHeadline, notificationTarget } from '../lib/notifications.js';
+import { READING, TITLE } from '../lib/pageUi.js';
 import { useNotifications, useRefresh, useWorkspace } from '../lib/queries.js';
-import { relativeTime } from '../lib/updates.js';
+import { When } from '../components/When.js';
 import { AppTopBar } from '../components/AppTopBar.js';
 import { Button, ErrorNote, Loading } from '../components/ui.js';
-
-function ago(iso: string): string {
-  const value = relativeTime(iso, new Date());
-  return /^\d/.test(value) ? `${value} ago` : value;
-}
 
 /** `/w/$tenantSlug/notifications`: what people asked of you, newest first; opening one marks it read. */
 export function NotificationsPage() {
@@ -31,10 +27,10 @@ export function NotificationsPage() {
 
   return (
     <>
-      <AppTopBar crumbs={<span className="text-sm font-medium text-fg">Notifications</span>} />
-      <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4">
+      <AppTopBar title="Notifications" />
+      <div className={`flex flex-col gap-4 pt-3 ${READING}`}>
         <header className="flex flex-wrap items-end justify-between gap-3">
-          <h1 className="text-2xl font-semibold text-fg">Notifications</h1>
+          <h1 className={TITLE}>Notifications</h1>
           {(data?.unread ?? 0) > 0 && (
             <Button variant="secondary" disabled={markRead.isPending} onClick={() => markRead.mutate(undefined)}>
               Mark all read
@@ -66,7 +62,7 @@ export function NotificationsPage() {
                     </span>
                     {n.excerpt && <span className="line-clamp-2 text-xs text-muted">{n.excerpt}</span>}
                   </span>
-                  <span className="shrink-0 text-xs text-muted">{ago(n.createdAt)}</span>
+                  <When iso={n.createdAt} className="shrink-0 text-xs text-muted" />
                 </button>
               </li>
             ))}

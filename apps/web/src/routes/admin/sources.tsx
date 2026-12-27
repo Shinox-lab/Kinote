@@ -1,15 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type { Source, SourceToken, SpaceResponse } from '@kinote/contracts';
 import { api, errorMessage } from '../../lib/api.js';
 import { useRefresh, useSources, useSpaces } from '../../lib/queries.js';
-import { useFocusTrap } from '../../lib/useFocusTrap.js';
-import { useMediaQuery } from '../../lib/useMediaQuery.js';
+import { useReportUnsaved, useSettingsPane, type OnUnsaved } from '../../lib/useSettingsPane.js';
 import { lastUsedLabel, sourceStatusLabel, tokenState } from '../../lib/sources.js';
-import { relativeTime } from '../../lib/updates.js';
-import { whenLabel } from '../../lib/history.js';
+import { day } from '../../lib/when.js';
+import { When } from '../../components/When.js';
 import { SourceTokenModal } from '../../components/SourceTokenModal.js';
 import { LeftoverTokensNotice } from '../../components/LeftoverTokensNotice.js';
+import { useToast } from '../../components/ui/toast.js';
 import { Button, Checkbox, ErrorNote, Loading, SelectField, TextField } from '../../components/ui.js';
 
 const TRUSTED_HINT =
@@ -18,11 +18,12 @@ const TRUSTED_HINT =
 /** Spaces a script may deliver into: not the Inbox (it belongs to one person) and not archived. */
 const targets = (spaces: readonly SpaceResponse[]) => spaces.filter((s) => s.kind !== 'inbox' && s.archivedAt === null);
 
-function CreateSourceForm({ spaces, onCreated }: { spaces: readonly SpaceResponse[]; onCreated: (source: Source) => void }) {
+function CreateSourceForm({ spaces, onCreated, onUnsaved }: { spaces: readonly SpaceResponse[]; onCreated: (source: Source) => void; onUnsaved: OnUnsaved }) {
   const refresh = useRefresh();
   const options = targets(spaces);
   const [name, setName] = useState('');
   const [spaceId, setSpaceId] = useState('');
+  useReportUnsaved(name.trim() !== '', onUnsaved);
   const chosen = options.some((s) => s.id === spaceId) ? spaceId : (options[0]?.id ?? '');
   const create = useMutation({
     mutationFn: () => api.createSource({ name: name.trim(), target_space_id: chosen }),
@@ -72,11 +73,11 @@ function TokenRow({ source, token, now }: { source: Source; token: SourceToken; 
       <span className="min-w-32 font-medium">{token.name}</span>
       <span className="font-mono text-xs text-muted">{token.prefix}…</span>
       <span className="text-muted">
-        Created {relativeTime(token.createdAt, now)} by {token.createdBy.name}
+        Created <When iso={token.createdAt} inText /> by {token.createdBy.name}
         {token.createdBy.role === null && <span className="text-warn-text"> (no longer in this workspace)</span>}
       </span>
       <span className="text-muted">{lastUsedLabel(token, now)}</span>
-      <span className="text-muted">{token.expiresAt ? `Expires ${whenLabel(token.expiresAt)}` : 'Never expires: revoke it and issue one that does'}</span>
+      <span className="text-muted">{token.expiresAt ? `Expires ${day(token.expiresAt)}` : 'Never expires: revoke it and issue one that does'}</span>
       <span
         className={`rounded-full px-2 py-0.5 text-xs ${state === 'active' ? 'bg-success-bg text-success' : 'bg-hover text-muted'}`}
         aria-label={`Token ${token.name} is ${state}`}
@@ -133,14 +134,14 @@ function NewTokenForm({ source, onIssued }: { source: Source; onIssued: (token: 
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
+    <form onSubmit={submit} className="flex flex-wrap items-start gap-3">
       <div className="min-w-48 flex-1">
         <TextField label="Token name" value={name} onChange={setName} required />
       </div>
       <div className="w-40">
         <TextField label="Expires in days" value={days} onChange={setDays} pattern="[0-9]*" hint="1 to 365. Leave empty for 90 days." />
       </div>
-      <Button type="submit" disabled={busy || name.trim() === ''}>
+      <Button type="submit" className="mt-6" disabled={busy || name.trim() === ''}>
         New token
       </Button>
       {error !== null && <p role="alert" className="w-full text-sm text-danger">{errorMessage(error)}</p>}
@@ -148,17 +149,22 @@ function NewTokenForm({ source, onIssued }: { source: Source; onIssued: (token: 
   );
 }
 
-function SourcePanel({ source, spaces, onIssued }: { source: Source; spaces: readonly SpaceResponse[]; onIssued: (source: Source, token: string) => void }) {
+function SourcePanel({ source, spaces, onUnsaved, onIssued }: { source: Source; spaces: readonly SpaceResponse[]; onUnsaved: OnUnsaved; onIssued: (source: Source, token: string) => void }) {
   const refresh = useRefresh();
   const options = targets(spaces);
   const [name, setName] = useState(source.name);
-  const [spaceId, setSpaceId] = useState(source.targetSpaceId);
+  const toast = useToast();
   const update = useMutation({
     mutationFn: (body: Parameters<typeof api.updateSource>[1]) => api.updateSource(source.id, body),
-    onSuccess: () => refresh('sources'),
+    // Said once the form knows it too, so that leaving right after does not ask.
+    onSuccess: async () => {
+      await refresh('sources');
+      toast.show({ text: 'Saved' });
+    },
   });
   const now = new Date();
-  const dirty = name.trim() !== source.name || spaceId !== source.targetSpaceId;
+  const dirty = name.trim() !== source.name;
+  useReportUnsaved(dirty, onUnsaved);
   // The space it delivers to now may be archived or the Inbox of nobody: keep it selectable so the form shows the truth.
   const spaceOptions = options.some((s) => s.id === source.targetSpaceId)
     ? options.map((s) => ({ value: s.id, label: s.name }))
@@ -173,7 +179,7 @@ function SourcePanel({ source, spaces, onIssued }: { source: Source; spaces: rea
             </span>
             <span className="text-sm text-muted">
               Delivers to {source.targetSpaceName} · {source.itemCount} {source.itemCount === 1 ? 'file' : 'files'} ·{' '}
-              {source.lastSyncAt ? `Last sync ${relativeTime(source.lastSyncAt, now)}` : 'Never synced'} · {source.trusted ? 'Trusted' : 'Not trusted'}
+              {source.lastSyncAt ? <>Last sync <When iso={source.lastSyncAt} inText /></> : 'Never synced'} · {source.trusted ? 'Trusted' : 'Not trusted'}
             </span>
           </div>
 
@@ -181,26 +187,23 @@ function SourcePanel({ source, spaces, onIssued }: { source: Source; spaces: rea
             className="flex flex-wrap items-end gap-3"
             onSubmit={(e) => {
               e.preventDefault();
-              update.mutate({
-                ...(name.trim() !== source.name ? { name: name.trim() } : {}),
-                ...(spaceId !== source.targetSpaceId ? { target_space_id: spaceId } : {}),
-              });
+              update.mutate({ name: name.trim() });
             }}
           >
             <div className="min-w-48 flex-1">
               <TextField label="Name" value={name} onChange={setName} required />
             </div>
-            <div className="min-w-48">
-              <SelectField label="Delivers to space" value={spaceId} options={spaceOptions} onChange={setSpaceId} />
-            </div>
             <Button type="submit" variant="secondary" disabled={!dirty || update.isPending || name.trim() === ''}>
-              Save changes
+              Save
             </Button>
           </form>
-          <p className="-mt-2 text-xs text-muted">A new space receives files sent from now on; files already here stay where they are.</p>
+          <div className="flex flex-col gap-1">
+            <SelectField label="Delivers to space" value={(update.isPending ? update.variables.target_space_id : undefined) ?? source.targetSpaceId} options={spaceOptions} disabled={update.isPending} onChange={(target_space_id) => update.mutate({ target_space_id })} />
+            <p className="text-xs text-muted">A new space receives files sent from now on; files already here stay where they are.</p>
+          </div>
 
           <div className="flex flex-col gap-1">
-            <Checkbox label="Trusted" checked={source.trusted} disabled={update.isPending} onChange={(trusted) => update.mutate({ trusted })} />
+            <Checkbox label="Trusted" checked={(update.isPending ? update.variables.trusted : undefined) ?? source.trusted} disabled={update.isPending} onChange={(trusted) => update.mutate({ trusted })} />
             <p className="text-xs text-muted">{TRUSTED_HINT}</p>
           </div>
 
@@ -237,42 +240,18 @@ function SourcePanel({ source, spaces, onIssued }: { source: Source; spaces: rea
 export function SourcesPage() {
   const { data: sources, error, isPending } = useSources();
   const { data: spaces = [] } = useSpaces();
-  const [selected, setSelected] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  const { current, creating, choose, create, made, onUnsaved, question, beside } = useSettingsPane(sources);
   // The one-time token, held only while its dialog is open.
   const [issued, setIssued] = useState<{ sourceName: string; token: string } | null>(null);
-  const wide = useMediaQuery('(min-width: 1200px)');
-  const pane = useRef<HTMLDivElement>(null);
-  const current = sources?.find((source) => source.id === selected) ?? null;
-  const now = new Date();
-  const paneOpen = creating || current !== null;
-  const closePane = () => {
-    setCreating(false);
-    setSelected(null);
-  };
-  useFocusTrap(pane, !wide && paneOpen, closePane);
-  useEffect(() => {
-    if (wide || !paneOpen) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, [wide, paneOpen]);
 
   return (
     <div className="flex flex-col gap-4">
+      {question}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">
           {sources?.length ?? 0} {sources?.length === 1 ? 'source' : 'sources'}
         </p>
-        <Button
-          onClick={() => {
-            setCreating(true);
-            setSelected(null);
-          }}
-          disabled={creating}
-        >
+        <Button onClick={create} disabled={creating}>
           Add source
         </Button>
       </div>
@@ -288,16 +267,13 @@ export function SourcesPage() {
           <ul aria-label="Sources" className="flex flex-col">
             {sources?.length === 0 && !creating && <li className="py-2 text-sm text-muted">No sources yet.</li>}
             {sources?.map((source) => {
-              const active = source.id === selected;
+              const active = source.id === current?.id;
               return (
                 <li key={source.id} className="border-b border-line last:border-0">
                   <button
                     type="button"
                     aria-current={active ? 'true' : undefined}
-                    onClick={() => {
-                      setCreating(false);
-                      setSelected(source.id);
-                    }}
+                    onClick={() => choose(source.id)}
                     className={`flex w-full flex-col gap-0.5 rounded-md px-2 py-3 text-left max-md:min-h-11 ${active ? 'bg-active' : 'hover:bg-hover'}`}
                   >
                     <span className="flex flex-wrap items-baseline gap-x-2">
@@ -307,7 +283,7 @@ export function SourcesPage() {
                     </span>
                     <span className="text-[10.5px] text-muted">
                       {sourceStatusLabel(source)} · {source.itemCount} {source.itemCount === 1 ? 'file' : 'files'} ·{' '}
-                      {source.lastSyncAt ? `Last sync ${relativeTime(source.lastSyncAt, now)}` : 'Never synced'} ·{' '}
+                      {source.lastSyncAt ? <>Last sync <When iso={source.lastSyncAt} inText /></> : 'Never synced'} ·{' '}
                       {source.trusted ? 'Trusted' : 'Not trusted'}
                     </span>
                   </button>
@@ -316,39 +292,23 @@ export function SourcesPage() {
             })}
           </ul>
 
-          {(creating || current) && (
-            <div
-              ref={pane}
-              role={wide ? undefined : 'dialog'}
-              aria-modal={wide ? undefined : 'true'}
-              aria-label={creating ? 'Add a source' : 'Source settings'}
-              tabIndex={-1}
-              className="fixed inset-0 z-30 overflow-y-auto bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] outline-none min-[1200px]:static min-[1200px]:z-auto min-[1200px]:rounded-lg min-[1200px]:border min-[1200px]:border-line min-[1200px]:p-4"
-            >
-              <button
-                type="button"
-                onClick={closePane}
-                className="mb-3 rounded-md px-1 py-1 text-xs font-medium text-accent-text hover:underline min-[1200px]:hidden"
-              >
-                Close
-              </button>
-              {creating ? (
-                <CreateSourceForm
-                  spaces={spaces}
-                  onCreated={(source) => {
-                    setCreating(false);
-                    setSelected(source.id);
-                  }}
-                />
-              ) : current ? (
-                <SourcePanel
-                  key={current.id}
-                  source={current}
-                  spaces={spaces}
-                  onIssued={(source, token) => setIssued({ sourceName: source.name, token })}
-                />
-              ) : null}
-            </div>
+          {beside(
+            creating ? 'Add a source' : 'Source settings',
+            creating ? (
+              <CreateSourceForm
+                onUnsaved={onUnsaved}
+                spaces={spaces}
+                onCreated={(source) => made(source.id)}
+              />
+            ) : current ? (
+              <SourcePanel
+                key={current.id}
+                source={current}
+                onUnsaved={onUnsaved}
+                spaces={spaces}
+                onIssued={(source, token) => setIssued({ sourceName: source.name, token })}
+              />
+            ) : null
           )}
         </div>
       )}

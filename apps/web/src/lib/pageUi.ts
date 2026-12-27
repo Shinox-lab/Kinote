@@ -1,49 +1,6 @@
 import type { PageWidth } from '@kinote/contracts';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
-// Which page's history drawer is open, and which tab it should show. The
-// status chip lives in the page screen, so the state is shared here, outside React.
-
-export type HistoryTab = 'versions' | 'changes';
-interface OpenHistory {
-  pageId: string;
-  tab: HistoryTab;
-}
-
-let openFor: OpenHistory | null = null;
-const listeners = new Set<() => void>();
-
-function set(next: OpenHistory | null): void {
-  if (openFor?.pageId === next?.pageId && openFor?.tab === next?.tab) return;
-  openFor = next;
-  for (const l of [...listeners]) l();
-}
-
-export const getHistoryOpenFor = (): string | null => openFor?.pageId ?? null;
-export const getHistoryTab = (): HistoryTab => openFor?.tab ?? 'versions';
-export const openHistory = (pageId: string, tab: HistoryTab = 'versions'): void =>
-  set({ pageId, tab });
-export const closeHistory = (): void => set(null);
-
-export function subscribeHistory(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-}
-
-/** Whether the history drawer is open for this page. */
-export function useHistoryOpen(pageId: string): boolean {
-  return useSyncExternalStore(subscribeHistory, () => openFor?.pageId === pageId, () => false);
-}
-
-/** The tab the drawer should open on for this page (null when it is closed). */
-export function useHistoryTab(pageId: string): HistoryTab | null {
-  return useSyncExternalStore(
-    subscribeHistory,
-    () => (openFor?.pageId === pageId ? openFor.tab : null),
-    () => null
-  );
-}
-
 // The page just made from a "+" starts with its title in edit mode, once. A module
 // flag keeps the address clean: a reload opens it as a normal page.
 let titleEditFor: string | null = null;
@@ -65,21 +22,20 @@ export function takeTitleEdit(pageId: string): boolean {
   return fresh;
 }
 
-/** The page column for each width. Tailwind sees the full class names here, so they are never purged. */
-const PAGE_WIDTH_CLASS: Record<PageWidth, string> = {
-  default: 'max-w-[660px]',
-  wide: 'max-w-[960px]',
-  full: 'max-w-none',
-};
+/** The title of a screen, the same on every one. */
+export const TITLE = 'text-[26px] font-semibold leading-[1.12] tracking-[-0.024em] text-fg md:text-[2.125rem]';
 
-/** The column class of a page's width; a page without one (an older server) reads at the default width. */
-export function pageWidthClass(width: PageWidth | undefined): string {
-  return PAGE_WIDTH_CLASS[width ?? 'default'];
+/** The two widths a screen has: one to read at, and all there is. */
+export const READING = 'mx-auto w-full max-w-[720px]';
+export type ReadAt = Exclude<PageWidth, 'wide'>;
+
+/** The column of a page: reading, unless the person chose to have it full. */
+export function pageWidthClass(width: ReadAt): string {
+  return width === 'full' ? 'w-full' : READING;
 }
 
-export const PAGE_WIDTH_OPTIONS: ReadonlyArray<{ value: PageWidth; label: string }> = [
-  { value: 'default', label: 'Default' },
-  { value: 'wide', label: 'Wide' },
+export const PAGE_WIDTH_OPTIONS: ReadonlyArray<{ value: ReadAt; label: string }> = [
+  { value: 'default', label: 'Reading' },
   { value: 'full', label: 'Full' },
 ];
 
@@ -94,18 +50,19 @@ function browserStorage(): Storage | undefined {
   }
 }
 
-/** The remembered width; the default column when nothing usable is stored or storage is unavailable. */
-export function loadPageWidth(storage: Pick<Storage, 'getItem'> | undefined = browserStorage()): PageWidth {
+/** The remembered width; reading when nothing usable is stored or storage is unavailable. */
+export function loadPageWidth(storage: Pick<Storage, 'getItem'> | undefined = browserStorage()): ReadAt {
   try {
     const stored = storage?.getItem(PAGE_WIDTH_KEY);
-    return PAGE_WIDTH_OPTIONS.find((o) => o.value === stored)?.value ?? 'default';
+    // "Wide" was one of three widths once.
+    return stored === 'full' || stored === 'wide' ? 'full' : 'default';
   } catch {
     return 'default';
   }
 }
 
 /** Remembers the width for every page; never throws (a private window or blocked storage just forgets it). */
-export function savePageWidth(width: PageWidth, storage: Pick<Storage, 'setItem'> | undefined = browserStorage()): void {
+export function savePageWidth(width: ReadAt, storage: Pick<Storage, 'setItem'> | undefined = browserStorage()): void {
   try {
     storage?.setItem(PAGE_WIDTH_KEY, width);
   } catch {
@@ -114,14 +71,14 @@ export function savePageWidth(width: PageWidth, storage: Pick<Storage, 'setItem'
 }
 
 // One width for every page, shared by the page and the account menu.
-let width: PageWidth | null = null;
+let width: ReadAt | null = null;
 const widthListeners = new Set<() => void>();
 
-export function getPageWidth(): PageWidth {
+export function getPageWidth(): ReadAt {
   return (width ??= loadPageWidth());
 }
 
-export function setPageWidth(next: PageWidth): void {
+export function setPageWidth(next: ReadAt): void {
   if (getPageWidth() === next) return;
   width = next;
   savePageWidth(next);
@@ -134,7 +91,7 @@ function subscribePageWidth(listener: () => void): () => void {
 }
 
 /** The width every page reads at, re-rendering when the account menu changes it. */
-export function usePageWidth(): PageWidth {
+export function usePageWidth(): ReadAt {
   return useSyncExternalStore(subscribePageWidth, getPageWidth, () => 'default');
 }
 

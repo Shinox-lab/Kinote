@@ -19,7 +19,7 @@ test('the review queue on a phone opens its detail full-screen with a back contr
   const edPage = await openAs(browser, world, editor);
   await createPageInSpace(edPage, world, 'Phone review');
   await typeAtEnd(edPage, 'A change to review on a phone.');
-  await runPageAction(edPage, 'Submit for review');
+  await runPageAction(edPage, 'Send for review');
 
   const page = await openAs(browser, world, reviewer);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -33,7 +33,7 @@ test('the review queue on a phone opens its detail full-screen with a back contr
   await expect(page).toHaveURL(/review=/);
   const detail = page.getByRole('region', { name: 'Review detail' });
   await expect(detail).toBeVisible();
-  await expect(detail.getByRole('button', { name: 'Full document' })).toBeVisible();
+  await expect(detail.getByRole('button', { name: 'Whole page' })).toBeVisible();
   await expect(detail.getByRole('button', { name: 'Approve' })).toBeVisible();
   await expect(queue).toHaveCount(0);
 
@@ -47,7 +47,7 @@ test('the review queue on a phone opens its detail full-screen with a back contr
   await page.getByRole('region', { name: 'Review detail' }).getByRole('button', { name: 'Approve' }).click();
   await expect(page).toHaveURL(new RegExp(`/w/${world.slug}/reviews$`));
   await expect(page.getByText('Nothing is waiting for your review.')).toBeVisible();
-  await expect(page.getByRole('status')).toContainText('Approved version 1 of Phone review.');
+  await expect(page.getByRole('region', { name: 'Messages' })).toContainText('Approved version 1 of Phone review.');
 });
 
 test('Settings on a phone: the tabs scroll and the space pane is a full-screen sheet', async ({ browser, request }) => {
@@ -81,10 +81,11 @@ test('the file on a phone: Info opens the rail and Download is in the menu', asy
   await page.goto(`/w/${world.slug}/f/${id}`);
 
   await expect(page.getByRole('heading', { name: 'Phone file.txt', level: 1 })).toBeVisible();
-  await page.getByRole('button', { name: 'Info' }).click();
-  const sheet = page.getByRole('dialog', { name: 'File information' });
+  await page.getByRole('button', { name: 'File actions' }).click();
+  await page.getByRole('menuitem', { name: 'Details' }).click();
+  const sheet = page.getByRole('dialog', { name: 'About Phone file.txt' });
   await expect(sheet).toBeVisible();
-  await expect(sheet.getByRole('tab', { name: /^Versions/ })).toBeVisible();
+  await expect(sheet.getByRole('tab', { name: 'History' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
 

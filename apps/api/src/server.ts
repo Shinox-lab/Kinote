@@ -25,6 +25,7 @@ import {
   AcceptInvitationResponseSchema,
   SpaceSchema,
   SpaceResponseSchema,
+  SpaceListQuerySchema,
   SpaceListSchema,
   TreeResponseSchema,
   UpsertGrantResponseSchema,
@@ -106,11 +107,13 @@ import {
   createTenantWithInbox,
   createSpace,
   getSpaceForActor,
+  listArchivedSpaces,
   listSpacesForActor,
   updateSpaceSettings,
   getSpaceTree,
   getSpaceArchived,
   archiveSpace,
+  restoreSpace,
   upsertSpaceGrant,
   inviteMember,
   acceptInvitation,
@@ -599,7 +602,8 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
 
   app.get('/api/v1/spaces', async (req, reply) => {
     const actor = actorOf(req);
-    const res = await listSpacesForActor(actor);
+    const { archived } = SpaceListQuerySchema.parse(req.query);
+    const res = archived === 'true' ? await listArchivedSpaces(actor) : await listSpacesForActor(actor);
     return reply.send(parseReply(SpaceListSchema, res));
   });
 
@@ -684,6 +688,13 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   app.post('/api/v1/spaces/:id/archive', async (req, reply) => {
     const actor = actorOf(req);
     const res = await archiveSpace(actor, (req.params as any).id);
+    invalidateTreeCache(actor.tenantId, res.id);
+    return reply.send(parseReply(SpaceResponseSchema, res));
+  });
+
+  app.post('/api/v1/spaces/:id/restore', async (req, reply) => {
+    const actor = actorOf(req);
+    const res = await restoreSpace(actor, (req.params as any).id);
     invalidateTreeCache(actor.tenantId, res.id);
     return reply.send(parseReply(SpaceResponseSchema, res));
   });

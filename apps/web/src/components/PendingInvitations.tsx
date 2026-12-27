@@ -4,7 +4,7 @@ import type { PendingInvitation } from '@kinote/contracts';
 import { api } from '../lib/api.js';
 import { expiryLabel, inviteLink } from '../lib/console.js';
 import { useInvitations, useRefresh } from '../lib/queries.js';
-import { relativeTime } from '../lib/pageStatus.js';
+import { When } from './When.js';
 import { TENANT_ROLE_INFO } from '../lib/roles.js';
 import { AcceptLink, useEmailEnabled } from './InviteForm.js';
 import { Button, ErrorNote } from './ui.js';
@@ -42,7 +42,7 @@ function InvitationRow({ invitation }: { invitation: PendingInvitation }) {
         <div className="min-w-0 flex-1 basis-56">
           <p className="truncate text-sm font-medium text-fg">{invitation.email}</p>
           <p className="text-xs text-muted">
-            {roleLabel(invitation.role)} · invited {relativeTime(invitation.createdAt)}
+            {roleLabel(invitation.role)} · invited <When iso={invitation.createdAt} inText />
             {invitation.invitedByName ? ` by ${invitation.invitedByName}` : ''} ·{' '}
             <span className={invitation.expired ? 'font-medium text-warn-text' : undefined}>
               {expiryLabel(invitation.expiresAt)}

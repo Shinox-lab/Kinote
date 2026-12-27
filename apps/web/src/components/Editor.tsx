@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
-import { NodeSelection } from 'prosemirror-state';
+import { NodeSelection, TextSelection } from 'prosemirror-state';
 import { CommentsExtension } from '@blocknote/core/comments';
 import { useCreateBlockNote } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
@@ -17,6 +17,7 @@ import { Button, ErrorNote, Loading } from './ui.js';
 import { blockSourcesExtension, setBlockSources, type BlockSource } from './editor/blockSources.js';
 import { linkTriggerExtension } from './editor/linkTrigger.js';
 import { editorLinkOf, openEditorLink } from './editor/externalLinks.js';
+import { commentRange } from './editor/commentRange.js';
 import { useDropSpot } from './drive/DropLayer.js';
 import { WIDTH_STEP, clampWidth, pastedText } from '../lib/picture.js';
 import { namePasted, readDrop } from '../lib/pickFolder.js';
@@ -97,6 +98,21 @@ function BoundEditor({
       quote: editor.getSelectedText() || null,
     }));
   }, [editor, threads]);
+  // From the panel: on the words selected, or the line the cursor is in.
+  useEffect(() => {
+    if (!threads || !editable) return;
+    threads.start = () => {
+      const { view, comments } = { view: editor.prosemirrorView, comments: editor.getExtension(CommentsExtension) };
+      const range = commentRange(view.state);
+      if (!range || !comments) return false;
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, range.from, range.to)).scrollIntoView());
+      comments.startPendingComment();
+      return true;
+    };
+    return () => {
+      threads.start = null;
+    };
+  }, [editor, threads, editable]);
   const sourceKey = sources.map((s) => `${s.blockId}:${s.pageId}:${s.title}`).join('|');
   useEffect(() => {
     setBlockSources(editor, sources);

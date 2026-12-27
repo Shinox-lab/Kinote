@@ -1,71 +1,21 @@
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
   PAGE_WIDTH_KEY,
   PAGE_WIDTH_OPTIONS,
-  closeHistory,
-  getHistoryOpenFor,
-  getHistoryTab,
   loadPageWidth,
-  openHistory,
   pageWidthClass,
   savePageWidth,
-  subscribeHistory,
 } from '../src/lib/pageUi.js';
 
-afterEach(() => closeHistory());
-
-describe('history drawer state', () => {
-  test('is closed to begin with, opens for one page and closes', () => {
-    expect(getHistoryOpenFor()).toBeNull();
-    openHistory('page-1');
-    expect(getHistoryOpenFor()).toBe('page-1');
-    closeHistory();
-    expect(getHistoryOpenFor()).toBeNull();
-  });
-
-  test('remembers the requested tab', () => {
-    openHistory('page-1', 'changes');
-    expect(getHistoryTab()).toBe('changes');
-    openHistory('page-2');
-    expect(getHistoryTab()).toBe('versions');
-  });
-
-  test('opening for another page replaces the first', () => {
-    openHistory('page-1');
-    openHistory('page-2');
-    expect(getHistoryOpenFor()).toBe('page-2');
-  });
-
-  test('tells subscribers once per real change, and not after they unsubscribe', () => {
-    const listener = vi.fn();
-    const stop = subscribeHistory(listener);
-    openHistory('page-1');
-    openHistory('page-1');
-    expect(listener).toHaveBeenCalledTimes(1);
-    closeHistory();
-    closeHistory();
-    expect(listener).toHaveBeenCalledTimes(2);
-    stop();
-    openHistory('page-3');
-    expect(listener).toHaveBeenCalledTimes(2);
-  });
-});
-
 describe('page width', () => {
-  test('default keeps the reading column, wide widens it, full uses the whole screen', () => {
-    expect(pageWidthClass('default')).toBe('max-w-[660px]');
-    expect(pageWidthClass('wide')).toBe('max-w-[960px]');
-    expect(pageWidthClass('full')).toBe('max-w-none');
+  test('a page is read at one width, or has all there is', () => {
+    expect(pageWidthClass('default')).toContain('max-w-[720px]');
+    expect(pageWidthClass('full')).not.toContain('max-w-');
   });
 
-  test('a missing width reads at the default width', () => {
-    expect(pageWidthClass(undefined)).toBe('max-w-[660px]');
-  });
-
-  test('the menu offers the three widths in order', () => {
+  test('the menu offers the two widths', () => {
     expect(PAGE_WIDTH_OPTIONS.map((o) => [o.value, o.label])).toEqual([
-      ['default', 'Default'],
-      ['wide', 'Wide'],
+      ['default', 'Reading'],
       ['full', 'Full'],
     ]);
   });
@@ -73,7 +23,9 @@ describe('page width', () => {
 
 describe('remembered page width', () => {
   test('loads the stored width and defaults to the reading column', () => {
-    expect(loadPageWidth({ getItem: (k) => (k === PAGE_WIDTH_KEY ? 'wide' : null) })).toBe('wide');
+    expect(loadPageWidth({ getItem: (k) => (k === PAGE_WIDTH_KEY ? 'full' : null) })).toBe('full');
+    // One of three widths once.
+    expect(loadPageWidth({ getItem: () => 'wide' })).toBe('full');
     expect(loadPageWidth({ getItem: () => null })).toBe('default');
     expect(loadPageWidth({ getItem: () => 'huge' })).toBe('default');
     expect(
@@ -90,7 +42,7 @@ describe('remembered page width', () => {
     savePageWidth('full', { setItem: (k, v) => void (written[k] = v) });
     expect(written).toEqual({ [PAGE_WIDTH_KEY]: 'full' });
     expect(() =>
-      savePageWidth('wide', {
+      savePageWidth('full', {
         setItem: () => {
           throw new Error('quota');
         },

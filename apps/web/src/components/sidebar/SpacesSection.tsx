@@ -20,6 +20,7 @@ import { AddMenu } from '../AddMenu.js';
 import { DocumentLink } from '../DocumentLink.js';
 import { AttentionDot } from './AttentionDot.js';
 import { ConfirmDialog } from '../ui/ConfirmDialog.js';
+import { itemMenu } from '../../lib/itemMenu.js';
 import { Menu, MenuButton } from '../ui/Menu.js';
 import { NewSpaceRow } from './NewSpaceRow.js';
 import { TitleInput } from './TitleInput.js';
@@ -496,16 +497,12 @@ export function SpacesSection() {
           items={
             menu.kind === 'space'
               ? [{ label: 'Archive space…', danger: true, onSelect: () => setArchiving(menu) }]
-              : [
-                  ...(menu.canRename
-                    ? [
-                        { label: 'Rename', onSelect: () => setRenaming({ id: menu.id, kind: menu.kind, title: menu.title }) },
-                        { label: 'Move to…', onSelect: () => void contents.askMoveOne(menu) },
-                      ]
-                    : []),
-                  { label: 'Copy link', onSelect: () => void contents.copyLink(menu) },
-                  ...(menu.canRename ? [{ label: 'Delete', danger: true, apart: true, onSelect: () => void contents.removeOne(menu) }] : []),
-                ]
+              : itemMenu({
+                  rename: menu.canRename && (() => setRenaming({ id: menu.id, kind: menu.kind, title: menu.title })),
+                  move: menu.canRename && (() => void contents.askMoveOne(menu)),
+                  copyLink: () => void contents.copyLink(menu),
+                  delete: menu.canRename && (() => void contents.removeOne(menu)),
+                })
           }
         />
       )}

@@ -3,8 +3,12 @@ import { Link, Outlet, useRouter } from '@tanstack/react-router';
 import { adminScreens } from '../../lib/console.js';
 import { useWorkspace } from '../../lib/queries.js';
 import { settingsReturnTarget } from '../../lib/settingsReturn.js';
+import { useTabTitle } from '../../lib/tabTitle.js';
 import { useFocusTrap } from '../../lib/useFocusTrap.js';
 import { CloseIcon } from '../../components/icons.js';
+
+/** On a phone the tabs run out of the screen: the one in front is brought into it. */
+const showCurrent = (nav: HTMLElement | null) => nav?.querySelector('[aria-current="page"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 
 /**
  * `/w/$tenantSlug/admin`: Settings as a pop-out panel over the app: a title, underline tabs and the screen
@@ -20,11 +24,8 @@ export function AdminLayout() {
     router.history.push(settingsReturnTarget(`/w/${encodeURIComponent(tenant.slug)}`));
   }
 
-  // A dialog opened from inside the panel (a new token, say) takes Escape first.
-  useFocusTrap(panel, true, () => {
-    const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
-    if (dialogs.length <= 1) close();
-  });
+  useFocusTrap(panel, true, close);
+  useTabTitle('Settings');
 
   return (
     <div className="fixed inset-0 z-40 flex items-stretch justify-center bg-overlay md:items-center md:p-6" onPointerDown={(e) => {
@@ -65,14 +66,15 @@ export function AdminLayout() {
           </div>
         ) : (
           <>
-            <nav aria-label="Settings" className="mx-5 mt-3 flex shrink-0 gap-5 overflow-x-auto border-b border-line md:mx-6">
+            <nav ref={showCurrent} aria-label="Settings" className="mx-5 mt-3 flex shrink-0 gap-5 overflow-x-auto border-b border-line md:mx-6">
               {screens.map((screen) => (
                 <Link
                   key={screen.to}
                   to={screen.to}
                   params={{ tenantSlug: tenant.slug }}
-                  className="-mb-px shrink-0 border-b-2 border-transparent px-1 py-2.5 text-sm font-medium text-muted hover:text-fg max-md:min-h-11"
-                  activeProps={{ className: '-mb-px shrink-0 border-b-2 border-accent px-1 py-2.5 text-sm font-medium text-fg max-md:min-h-11', 'aria-current': 'page' }}
+                  className="-mb-px shrink-0 border-b-2 px-1 py-2.5 text-sm font-medium max-md:min-h-11"
+                  activeProps={{ className: 'border-accent text-fg', 'aria-current': 'page' }}
+                  inactiveProps={{ className: 'border-transparent text-muted hover:text-fg' }}
                 >
                   {screen.label}
                 </Link>

@@ -1,24 +1,24 @@
 import type { VersionListItem, VersionReason, VersionStatus, VersionSummary } from '@kinote/contracts';
 import { authorLabel, type AuthorLabel } from './wiki.js';
 
-// Pure helpers behind the history drawer: labels for the contract's version
+// Pure helpers behind the history: labels for the contract's version
 // enums, who made a version, and which two versions to compare first.
 
 const STATUS: Record<VersionStatus, string> = {
-  extracting: 'Extracting',
-  pending_review: 'Awaiting review',
-  indexing: 'Indexing',
-  indexed: 'Indexed',
-  superseded: 'Superseded',
-  rejected: 'Rejected',
-  withdrawn: 'Withdrawn',
-  failed: 'Failed',
-  stored: 'Stored',
+  extracting: 'Its text is being read',
+  pending_review: 'Waiting for review',
+  indexing: 'Saved',
+  indexed: 'In search',
+  superseded: 'Older',
+  rejected: 'Not approved',
+  withdrawn: 'Not in search',
+  failed: 'Saved, but not in search',
+  stored: 'Saved',
 };
 
 const REASON: Record<VersionReason, string> = {
-  quiet: 'Autosaved',
-  submit: 'Submitted',
+  quiet: 'Saved while writing',
+  submit: 'Saved by hand',
   agent: 'Agent change',
   restore: 'Restored',
   upload: 'Uploaded',
@@ -48,10 +48,9 @@ export function versionWho(
   );
 }
 
-/** A timestamp for the reader's locale; text that is not a date is shown as it came. */
-export function whenLabel(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+/** The versions someone who only reads is shown: what was published, not what waited, failed or was turned down. */
+export function publishedVersions<V extends Pick<VersionListItem, 'status' | 'indexedAt'>>(versions: readonly V[]): V[] {
+  return versions.filter((v) => v.status === 'indexed' || v.status === 'stored' || (v.status === 'superseded' && v.indexedAt !== null));
 }
 
 /** The first comparison to offer: the second newest version against the newest (the list is newest first). */

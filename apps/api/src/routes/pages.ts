@@ -75,6 +75,7 @@ import {
   OUT_OF_TRASH,
   putInTrash,
   withdrawLiveVersions,
+  type SpaceAccess,
 } from '@kinote/core';
 import {
   signCollabToken,
@@ -137,6 +138,13 @@ export function toVersionSummary(row: VersionSummaryRow): VersionSummary {
     indexedAt: row.indexedAt?.toISOString() ?? null,
     error: row.error,
   };
+}
+
+/** The name of who reviewed a version, for those who write there; a reader is not told that anybody did. */
+export async function reviewerName(tx: DbTransaction, actor: Actor, access: SpaceAccess, latest: { reviewedBy: string | null } | null): Promise<string | null> {
+  const id = latest?.reviewedBy;
+  if (!id || access.effectiveRole === 'viewer') return null;
+  return (await resolveActorNames(tx, actor.tenantId, [{ type: 'user', id }])).get(`user:${id}`) ?? null;
 }
 
 /** A document row as the published DocumentSummary (timestamps as ISO strings). */
@@ -290,9 +298,10 @@ export async function getPageDetails(
       throw new AppError('page_not_found');
     }
 
-    const { space } = await requireDocumentRole(tx, actor, doc, 'viewer', {
+    const access = await requireDocumentRole(tx, actor, doc, 'viewer', {
       notFound: 'page_not_found',
     });
+    const { space } = access;
 
     const [page] = await tx
       .select()
@@ -363,6 +372,7 @@ export async function getPageDetails(
       width: page.width,
       archivedAt: doc.archivedAt?.toISOString() ?? null,
       latestVersion,
+      reviewedByName: await reviewerName(tx, actor, access, latestVersion),
       indexedVersion,
       versions: opts.meta ? [] : pageVersions,
       blockActivity: activity.map((a) => ({

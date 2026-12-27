@@ -57,9 +57,9 @@ function Lines({ title, data }: { title: string; data: NonNullable<ReturnType<ty
   return (
     <div className="flex flex-col gap-2">
       <p className="text-xs text-muted">
-        {data.pageCount !== null && `${data.pageCount} ${data.pageCount === 1 ? 'page' : 'pages'} · `}
-        {data.chunks.length} {data.chunks.length === 1 ? 'chunk' : 'chunks'} when indexed
-        {data.ocrUsed && ' · Text read with OCR'}
+        The text search will read
+        {data.pageCount !== null && ` · ${data.pageCount} ${data.pageCount === 1 ? 'page' : 'pages'}`}
+        {data.ocrUsed && ' · read from a picture of it'}
       </p>
       {lines.length === 0 ? (
         <p className="text-sm text-muted">No text was found in this file.</p>

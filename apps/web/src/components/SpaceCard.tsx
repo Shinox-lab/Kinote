@@ -4,11 +4,14 @@ import type { SpaceResponse } from '@kinote/contracts';
 import { api } from '../lib/api.js';
 import { Link } from '@tanstack/react-router';
 import { useGrants, useRefresh, useWorkspace } from '../lib/queries.js';
+import { useReportUnsaved, type OnUnsaved } from '../lib/useSettingsPane.js';
 import { Avatar, Button, Checkbox, ErrorNote, TextField } from './ui.js';
+import { useToast } from './ui/toast.js';
+import { ConfirmDialog } from './ui/ConfirmDialog.js';
 import { SpaceGrants } from './SpaceGrants.js';
 
-/** One space in the admin list: rename, review settings, archive, and its grants. */
-export function SpaceCard({ space }: { space: SpaceResponse }) {
+/** One space in the admin list: rename, review settings, archive and restore, and its grants. */
+export function SpaceCard({ space, onUnsaved }: { space: SpaceResponse; onUnsaved: OnUnsaved }) {
   const refresh = useRefresh();
   const { tenant } = useWorkspace();
   const { data: grants } = useGrants(space.id);
@@ -16,17 +19,21 @@ export function SpaceCard({ space }: { space: SpaceResponse }) {
   const [showGrants, setShowGrants] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const archived = space.archivedAt !== null;
+  const toast = useToast();
+  useReportUnsaved(!archived && name.trim() !== space.name, onUnsaved);
 
   const update = useMutation({
     mutationFn: (patch: Parameters<typeof api.updateSpace>[1]) => api.updateSpace(space.id, patch),
-    onSettled: () => refresh('spaces'),
-  });
-  const archive = useMutation({
-    mutationFn: () => api.archiveSpace(space.id),
-    onSettled: () => {
-      setConfirmArchive(false);
-      return refresh('spaces');
+    onSettled: async (_saved, error) => {
+      await refresh('spaces');
+      // Said once the form knows it too, so that leaving right after does not ask.
+      if (!error) toast.show({ text: 'Saved' });
     },
+  });
+  const restore = useMutation({
+    mutationFn: () => api.restoreSpace(space.id),
+    onSuccess: () => toast.show({ text: `${space.name} is back` }),
+    onSettled: () => refresh('spaces'),
   });
 
   return (
@@ -39,22 +46,31 @@ export function SpaceCard({ space }: { space: SpaceResponse }) {
           )}
           {archived && <span className="rounded-full bg-hover px-2 py-0.5 text-xs text-fg">Archived</span>}
         </div>
-        <p className="text-xs text-muted">URL slug /{space.slug}</p>
+        <p className="text-xs text-muted">Address /{space.slug}</p>
       </div>
+      {archived && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 flex-1 text-sm text-muted">Only workspace admins see it. Restore it to open it again for everyone it is shared with, as it was.</p>
+          <Button variant="secondary" disabled={restore.isPending} onClick={() => restore.mutate()}>
+            Restore space
+          </Button>
+          <ErrorNote error={restore.error} />
+        </div>
+      )}
       {!archived && (
         <>
           <form
             className="flex flex-wrap items-end gap-3"
             onSubmit={(e) => {
               e.preventDefault();
-              update.mutate({ name });
+              update.mutate({ name: name.trim() });
             }}
           >
             <div className="min-w-56 flex-1">
               <TextField label="Name" value={name} onChange={setName} required />
             </div>
-            <Button type="submit" variant="secondary" disabled={update.isPending || name.trim() === space.name}>
-              Save changes
+            <Button type="submit" variant="secondary" disabled={update.isPending || name.trim() === '' || name.trim() === space.name}>
+              Save
             </Button>
           </form>
 
@@ -63,14 +79,14 @@ export function SpaceCard({ space }: { space: SpaceResponse }) {
             <Checkbox
               label="Changes need review"
               hint="Edits stay out of search until a reviewer approves them."
-              checked={space.reviewRequired}
+              checked={(update.isPending ? update.variables.review_required : undefined) ?? space.reviewRequired}
               disabled={update.isPending}
               onChange={(review_required) => update.mutate({ review_required })}
             />
             <Checkbox
               label="Reviewers may approve their own changes"
               hint="Off means a second person must approve."
-              checked={space.allowSelfApproval}
+              checked={(update.isPending ? update.variables.allow_self_approval : undefined) ?? space.allowSelfApproval}
               disabled={update.isPending}
               onChange={(allow_self_approval) => update.mutate({ allow_self_approval })}
             />
@@ -118,22 +134,21 @@ export function SpaceCard({ space }: { space: SpaceResponse }) {
                 <h3 className="text-sm font-semibold text-fg">Archive this space</h3>
                 <p className="text-xs text-muted">Hides it from everyone but workspace admins.</p>
               </div>
-              {confirmArchive ? (
-                <div className="flex gap-2">
-                  <Button variant="danger" onClick={() => archive.mutate()} disabled={archive.isPending}>
-                    Confirm archive
-                  </Button>
-                  <Button variant="secondary" onClick={() => setConfirmArchive(false)}>
-                    Cancel
-                  </Button>
-                </div>
-              ) : (
-                <Button variant="danger" onClick={() => setConfirmArchive(true)}>
-                  Archive
-                </Button>
+              <Button variant="danger" onClick={() => setConfirmArchive(true)}>
+                Archive space
+              </Button>
+              {confirmArchive && (
+                <ConfirmDialog
+                  title={`Archive “${space.name}”?`}
+                  label="Archive space"
+                  run={() => api.archiveSpace(space.id).finally(() => refresh('spaces'))}
+                  onClose={() => setConfirmArchive(false)}
+                >
+                  Everyone but workspace admins stops seeing it and what is in it. Nothing is erased, and you can restore it here.
+                </ConfirmDialog>
               )}
             </div>
-          <ErrorNote error={update.error ?? archive.error} />
+          <ErrorNote error={update.error} />
         </>
       )}
     </section>

@@ -90,14 +90,14 @@ test('a synced file: new versions, removal at the source, dismissing it, and a r
   expect(second.status).toBe(201);
   await approveAll(request, world, world.owner).catch(() => 0);
   await page.reload();
-  await page.getByRole('tab', { name: /^Versions/ }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Details' }).click();
+  await page.getByRole('tab', { name: 'History' }).click();
   await expect(page.getByRole('list', { name: 'Versions' }).getByRole('listitem')).toHaveCount(2);
 
   // The script removes it: the file says so, and an editor can dismiss it.
   expect(await deleteAsSource(request, token, 'handbook')).toBe(200);
   await page.reload();
   await expect(page.getByRole('status', { name: 'File status: Removed at source' })).toBeVisible();
-  await expect(page.getByRole('note')).toHaveText('This file was removed at its source.');
   await page.getByRole('button', { name: 'File actions' }).click();
   await page.getByRole('menuitem', { name: 'Remove it here too' }).click();
   await page.goto(`/w/${world.slug}`);

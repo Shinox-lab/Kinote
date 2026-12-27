@@ -59,7 +59,7 @@ describe('file contracts', () => {
   it('describes a file with its badge and versions', () => {
     const details = {
       id, spaceId: id, parentId: null, title: 'a.pdf', archivedAt: null, placement: 'pinned',
-      sourceDeletedAt: null, badge: 'Indexed · v1', latestVersion: version, indexedVersion: version,
+      sourceDeletedAt: null, badge: 'Indexed · v1', latestVersion: version, reviewedByName: null, indexedVersion: version,
       publishedVersion: version,
     };
     expect(FileDetailsSchema.parse(details).badge).toBe('Indexed · v1');

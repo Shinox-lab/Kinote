@@ -35,6 +35,8 @@ import {
   GroupSchema,
   InviteMemberResponseSchema,
   MeResponseSchema,
+  UpdateMeResponseSchema,
+  type UpdateMeRequest,
   MemberListSchema,
   PendingInvitationListSchema,
   DemoSeedStatusSchema,
@@ -179,6 +181,16 @@ const NETWORK_SENTENCE = 'Could not reach the server. Check your connection and 
 /** Sentences the console says in its own words. The shared ones are also what agents read, and stay as they are. */
 const OWN_SENTENCES: Record<string, string> = {
   managed_by_source: 'A source keeps this file up to date, so change it there.',
+  document_not_found: 'This page or file could not be found.',
+  slug_taken: 'That address is already used by another page here.',
+  no_changes: 'Nothing has changed since the latest version.',
+  has_children: 'Move or delete what is in it first.',
+  page_archived: 'This page is in Trash. Restore it before you change it.',
+  file_text_too_large: 'This file has more text than search can read.',
+  quota_exceeded: 'This workspace has reached its limit for this month, so new files are not read for now.',
+  embedding_unavailable: "Search can't be updated just now. Kinote tries again by itself.",
+  extractor_unavailable: "Files can't be read just now. Kinote tries again by itself.",
+  collection_in_inbox: "A page without a place can't be a collection. Move it to a space first.",
   file_too_large: 'This file is larger than this Kinote accepts.',
   unsupported_file_type: "Kinote can't read this type of file, or what is in it doesn't match its name.",
 };
@@ -318,6 +330,7 @@ export const api = {
   previewInvitation: (token: string) =>
     request('/api/v1/auth/invitation', InvitationPreviewSchema, send('POST', { token })),
   me: () => request('/api/v1/me', MeResponseSchema),
+  updateMe: (body: UpdateMeRequest) => request('/api/v1/me', UpdateMeResponseSchema, send('PATCH', body)),
   createTenant: (body: CreateTenantRequest) =>
     request('/api/v1/tenants', CreateTenantResponseSchema, send('POST', body)),
   listInvitations: () => request('/api/v1/invitations', PendingInvitationListSchema),
@@ -329,10 +342,12 @@ export const api = {
 
   // Spaces
   listSpaces: () => request('/api/v1/spaces', SpaceListSchema),
+  listArchivedSpaces: () => request('/api/v1/spaces?archived=true', SpaceListSchema),
   createSpace: (body: CreateSpaceRequest) => request('/api/v1/spaces', SpaceResponseSchema, send('POST', body)),
   getSpace: (id: string) => request(`/api/v1/spaces/${e(id)}`, SpaceResponseSchema),
   updateSpace: (id: string, body: UpdateSpaceSettings) =>
     request(`/api/v1/spaces/${e(id)}`, SpaceSchema, send('PATCH', body)),
+  restoreSpace: (id: string) => request(`/api/v1/spaces/${e(id)}/restore`, SpaceResponseSchema, send('POST')),
   archiveSpace: (id: string) => request(`/api/v1/spaces/${e(id)}/archive`, SpaceResponseSchema, send('POST')),
   spaceTree: (id: string) => request(`/api/v1/spaces/${e(id)}/tree`, TreeResponseSchema),
 

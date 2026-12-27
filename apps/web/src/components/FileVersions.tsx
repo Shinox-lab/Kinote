@@ -3,16 +3,16 @@ import { useMutation } from '@tanstack/react-query';
 import { api, errorMessage } from '../lib/api.js';
 import { useFileVersions, useRefresh, useWorkspace } from '../lib/queries.js';
 import { formatBytes } from '../lib/fileUi.js';
-import { versionReasonLabel, versionStatusLabel, versionWho, whenLabel } from '../lib/history.js';
+import { publishedVersions, versionReasonLabel, versionStatusLabel, versionWho } from '../lib/history.js';
 import { loadSession } from '../lib/session.js';
 import { DocumentLink } from './DocumentLink.js';
+import { When } from './When.js';
 import { ErrorNote, Loading } from './ui.js';
 import { useToast } from './ui/toast.js';
 
 /**
- * A file's versions, newest first. Editors open any of them; everyone else sees the
- * list but only the published (indexed) version has a link, since the server shows
- * no other version's bytes to them.
+ * A file's versions, newest first. Editors open any of them; everyone else is shown those that were published, and
+ * only the one that is now has a link, since the server gives them no other version's bytes.
  */
 export function FileVersions({
   fileId,
@@ -46,7 +46,7 @@ export function FileVersions({
   if (error) return <ErrorNote error={error} />;
   return (
     <ol aria-label="Versions" className="flex flex-col divide-y divide-line">
-      {versions.map((v) => {
+      {(editor ? versions : publishedVersions(versions)).map((v) => {
         const who = versionWho(v, selfId);
         const openable = editor || v.status === 'indexed';
         const current = v.id === shownId;
@@ -67,8 +67,9 @@ export function FileVersions({
             )}
             {current && <span className="rounded border border-line px-1.5 text-[10px] uppercase tracking-wide text-muted">Showing</span>}
             <span className="text-muted">
-              {versionStatusLabel(v.status)} · {versionReasonLabel(v.reason)} · {who.name} · {formatBytes(v.sizeBytes)} ·{' '}
-              <time dateTime={v.createdAt}>{whenLabel(v.createdAt)}</time>
+              {editor && `${versionStatusLabel(v.status)} · `}
+              {versionReasonLabel(v.reason)} · {who.name} · {formatBytes(v.sizeBytes)} ·{' '}
+              <When iso={v.createdAt} />
             </span>
             {canRestore && v !== versions[0] && (
               <button

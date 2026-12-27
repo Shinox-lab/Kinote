@@ -7,7 +7,9 @@ import {
   captureHighlightCss,
   captureStatusLabel,
   capturesBusy,
+  captureBatch,
   captureFileProblem,
+  takeCaptureFiles,
   captureWaitingOnFile,
   documentHeadline,
   hiddenChangesText,
@@ -212,5 +214,21 @@ describe('field changes', () => {
   test('clearing a field is approved like a removal', () => {
     expect(suggestionAction({ kind: 'set_field', proposedMarkdown: 'null' })).toBe('Approve removal');
     expect(suggestionAction({ kind: 'set_field', proposedMarkdown: '"x"' })).toBe('Accept');
+  });
+});
+
+describe('several files at once', () => {
+  const f = (name: string, type = '', size = 1) => ({ name, type, size }) as File;
+  test('the text goes with the first file, each other file is a capture of its own', () => {
+    expect(captureBatch(' Lease signed. ', [f('a.pdf'), f('b.pdf')]).map((c) => [c.text, c.file?.name])).toEqual([[' Lease signed. ', 'a.pdf'], ['', 'b.pdf']]);
+    expect(captureBatch('Only words', [])).toEqual([{ text: 'Only words', file: null }]);
+    expect(captureBatch('  ', [])).toEqual([]);
+  });
+  test('what cannot be read is left out by name, and the same file is not taken twice', () => {
+    const a = f('a.pdf');
+    expect(takeCaptureFiles([a], [a, f('b.txt'), f('song.mp3', 'audio/mpeg'), f('tool.exe')])).toEqual({
+      files: [a, f('b.txt')],
+      problems: ["song.mp3: Audio and video can't be read yet.", "tool.exe: This kind of file can't be read."],
+    });
   });
 });

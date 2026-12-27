@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FileVersion, UploadFileResponse } from '@kinote/contracts';
 import { errorMessage } from '../lib/api.js';
 import { loadSession } from '../lib/session.js';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog.js';
 import { Button } from '../components/ui.js';
 import { downloadFileName } from '../lib/fileUi.js';
 import { gridcraftUrl, isSpreadsheetSave, parseGridCraftMessage } from './gridcraft.js';
@@ -205,9 +206,10 @@ export default function GridCraftEditor({ bytes, version, onSave, onDirtyChange,
     };
   }, [fullScreen]);
 
+  const [asking, setAsking] = useState(false);
   const back = () => {
-    if (parentDirty && !window.confirm('Discard unsaved spreadsheet changes?')) return;
-    onClose();
+    if (parentDirty) setAsking(true);
+    else onClose();
   };
 
   return (
@@ -222,6 +224,11 @@ export default function GridCraftEditor({ bytes, version, onSave, onDirtyChange,
           : 'overflow-hidden rounded-lg border border-line bg-surface'
       }
     >
+      {asking && (
+        <ConfirmDialog title="Close without saving?" label="Close without saving" run={async () => onClose()} onClose={() => setAsking(false)}>
+          What you changed in the spreadsheet is lost.
+        </ConfirmDialog>
+      )}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-2">
         <p role="status" aria-live="polite" className="min-w-0 flex-1 text-sm text-muted">
           {status}

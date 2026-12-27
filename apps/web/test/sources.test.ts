@@ -47,7 +47,7 @@ describe('token state', () => {
 
   test('last used reads as a relative time, or "Never used"', () => {
     expect(lastUsedLabel(token(), NOW)).toBe('Never used');
-    expect(lastUsedLabel(token({ lastUsedAt: '2026-10-20T09:00:00.000Z' }), NOW)).toBe('Used 3h ago');
+    expect(lastUsedLabel(token({ lastUsedAt: '2026-10-20T11:20:00.000Z' }), NOW)).toBe('Used 40 min ago');
     expect(lastUsedLabel(token({ lastUsedAt: '2026-10-20T11:59:30.000Z' }), NOW)).toBe('Used just now');
   });
 });

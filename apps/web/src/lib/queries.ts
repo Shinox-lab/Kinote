@@ -32,6 +32,11 @@ export function useSpaces() {
   return useQuery({ queryKey: useTenantKey('spaces'), queryFn: () => api.listSpaces(), select: namedSpaces });
 }
 
+/** The archived spaces, which only workspace admins get. */
+export function useArchivedSpaces() {
+  return useQuery({ queryKey: useTenantKey('spaces', 'archived'), queryFn: () => api.listArchivedSpaces() });
+}
+
 /** The name to show for a space the server named. */
 export function useSpaceName(): (space: { spaceId: string; spaceName: string }) => string {
   const { data: spaces } = useSpaces();

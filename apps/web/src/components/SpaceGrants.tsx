@@ -6,6 +6,7 @@ import { grantRoleChoices, isUuid } from '../lib/console.js';
 import { useGrants, useGroups, useMembers, useRefresh } from '../lib/queries.js';
 import { ROLE_LABEL, ROLE_SUMMARY, SPACE_ROLES } from '../lib/roles.js';
 import { CloseIcon } from './icons.js';
+import { useToast } from './ui/toast.js';
 import { Avatar, Button, ErrorNote, Loading, SelectField, TextField } from './ui.js';
 import { PrincipalCombobox, type PrincipalOption } from './PrincipalCombobox.js';
 
@@ -32,10 +33,12 @@ function grantDetail(grant: Grant, members: readonly Member[], groups: readonly 
 
 function GrantRow({ spaceId, grant, detail }: { spaceId: string; grant: Grant; detail: string }) {
   const refresh = useRefresh();
+  const toast = useToast();
   const [confirming, setConfirming] = useState(false);
   const change = useMutation({
     mutationFn: (role: SpaceRole) =>
       api.upsertGrant(spaceId, { principal_type: grant.principalType, principal_id: grant.principalId, role }),
+    onSuccess: () => toast.show({ text: 'Saved' }),
     onSettled: () => refresh('grants', spaceId),
   });
   const remove = useMutation({

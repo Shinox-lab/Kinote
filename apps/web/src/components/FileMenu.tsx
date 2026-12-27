@@ -4,13 +4,13 @@ import type { FileDetails, SpaceResponse } from '@kinote/contracts';
 import { api, errorMessage } from '../lib/api.js';
 import type { FileControls } from '../lib/fileUi.js';
 import { useWorkspace } from '../lib/queries.js';
+import { itemMenu } from '../lib/itemMenu.js';
+import { usePlaceActs } from '../lib/usePlaceActs.js';
 import { useContentsActions } from '../lib/useContentsActions.js';
-import { useMediaQuery } from '../lib/useMediaQuery.js';
-import { MoreIcon } from './icons.js';
 import { TitleInput } from './sidebar/TitleInput.js';
 import { ConfirmDialog } from './ui/ConfirmDialog.js';
 import { Dialog } from './ui/Dialog.js';
-import { MenuButton, type MenuItem } from './ui/Menu.js';
+import { MoreMenu } from './ui/MoreMenu.js';
 import { useToast } from './ui/toast.js';
 
 /**
@@ -21,6 +21,7 @@ export function FileMenu({
   file,
   spaces,
   controls,
+  acts,
   onReplace,
   onDownload,
   onChanged,
@@ -29,7 +30,10 @@ export function FileMenu({
   spaces: SpaceResponse[];
   controls: FileControls;
   onReplace: () => void;
-  /** The phone puts Download in this menu; the desktop keeps it in the top bar. */
+  /** Its panels. */
+  acts?: Pick<Parameters<typeof itemMenu>[0], 'details' | 'history'>;
+  /** The version that is shown. */
+  /** Absent when there is no version this person can have. */
   onDownload?: () => void;
   onChanged: () => void;
 }) {
@@ -37,9 +41,9 @@ export function FileMenu({
   const navigate = useNavigate();
   const actions = useContentsActions();
   const toast = useToast();
-  const phone = useMediaQuery('(max-width: 767px)');
   const [asking, setAsking] = useState<'rename' | 'withdraw' | null>(null);
   const space = spaces.find((s) => s.id === file.spaceId);
+  const placeActs = usePlaceActs(space);
   const close = () => setAsking(null);
 
   const attempt = (call: () => Promise<unknown>) => async () => {
@@ -57,33 +61,27 @@ export function FileMenu({
       ? void navigate({ to: '/w/$tenantSlug/p/$pageId', params: { tenantSlug: tenant.slug, pageId: file.parentId } })
       : space && void navigate({ to: '/w/$tenantSlug/s/$spaceSlug', params: { tenantSlug: tenant.slug, spaceSlug: space.slug } });
 
-  const all: (MenuItem | false)[] = [
-    phone && controls.download && onDownload !== undefined && { label: 'Download', onSelect: onDownload },
-    controls.replace && { label: 'Rename', onSelect: () => setAsking('rename') },
-    controls.move && { label: 'Move to…', onSelect: () => void actions.askMoveOne(file) },
-    file.archivedAt === null && { label: 'Copy link', onSelect: () => void actions.copyLink({ id: file.id, kind: 'file' }) },
-    controls.replace && { label: 'Upload new version', onSelect: onReplace },
-    controls.retry && file.latestVersion !== null && { label: 'Try reading it again', onSelect: () => void readAgain() },
-    controls.indexAgain && file.latestVersion !== null && { label: 'Put back in search', onSelect: () => void readAgain() },
-    controls.withdraw && { label: 'Take out of search…', onSelect: () => setAsking('withdraw') },
-    controls.restore && { label: 'Restore', onSelect: () => void actions.restore([file.id]) },
-    controls.dismissRemoval && { label: 'Remove it here too', onSelect: () => void attempt(() => api.dismissRemoval(file.id))() },
-    controls.archive && { label: 'Delete', danger: true, apart: true, onSelect: () => void actions.removeOne(file, leave) },
-  ];
-  const items = all.filter((item) => item !== false);
-  if (items.every((i) => i.label === 'Copy link')) return null;
+  const live = file.archivedAt === null;
+  const items = itemMenu({
+    ...acts,
+    // A file has no text to capture into.
+    ...(live ? { search: placeActs.search } : {}),
+    rename: controls.replace && (() => setAsking('rename')),
+    move: controls.move && (() => void actions.askMoveOne(file)),
+    download: controls.download && onDownload,
+    copyLink: live && (() => void actions.copyLink({ id: file.id, kind: 'file' })),
+    newVersion: controls.replace && onReplace,
+    readAgain: controls.retry && file.latestVersion !== null && (() => void readAgain()),
+    putBack: controls.indexAgain && file.latestVersion !== null && (() => void readAgain()),
+    withdraw: controls.withdraw && (() => setAsking('withdraw')),
+    restore: controls.restore && (() => void actions.restore([file.id])),
+    dismiss: controls.dismissRemoval && (() => void attempt(() => api.dismissRemoval(file.id))()),
+    delete: controls.archive && (() => void actions.removeOne(file, leave)),
+  });
 
   return (
     <>
-      <MenuButton
-        label="File actions"
-        title="File actions"
-        right
-        items={items}
-        className="flex size-8 items-center justify-center rounded-md text-lg text-muted hover:bg-hover max-md:size-11"
-      >
-        <MoreIcon />
-      </MenuButton>
+      <MoreMenu label="File actions" items={items} />
       {asking === 'rename' && (
         <Dialog title="Rename file" onClose={close}>
           <TitleInput

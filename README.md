@@ -38,18 +38,21 @@ questions from your pages with citations.
 
 - **Capture and routing.** Write something once; Kinote finds the pages it affects and edits them. Every change comes
   with a receipt, a reason, Undo, and "Wrong page → move to…".
+- **A drive and a wiki in one.** A space opens as a folder of pages and files. A folder is a page you can also write
+  on. Drop files or whole folders anywhere, preview, move, rename and download them, and bring back what went to Trash.
+  Ctrl+K goes to any page or file.
 - **Edit together, live.** People and AI agents on the same page at the same time, with cursors and live text.
 
 <p align="center"><img src="docs/assets/clips/co-edit.gif" alt="Two people edit the same page at the same time" width="880"></p>
 
-- **Review where it matters.** Turn on review for a space and changes wait for a reviewer. Every page shows its state,
-  from "awaiting approval" to "Indexed · v7", and any version can be restored. Anyone who can edit a space can archive
-  a page in it and restore it later.
+- **Review where it matters.** Turn on review for a space and changes wait for a reviewer. Every page and file says
+  where it stands, from "Draft" and "Waiting for review" to "Approved", and any version can be restored. Anyone who can
+  edit a space can delete a page in it and restore it from Trash.
 
-<p align="center"><img src="docs/assets/clips/review.gif" alt="A change waits for approval; a reviewer approves it and the page is indexed" width="880"></p>
+<p align="center"><img src="docs/assets/clips/review.gif" alt="A change waits for approval; a reviewer approves it and search finds it" width="880"></p>
 
 - **Files you can search.** PDFs, Office documents, spreadsheets and images, with previews, text extraction and a
-  built-in spreadsheet editor.
+  built-in spreadsheet editor. Paste a picture into a page and it shows there, sized and captioned as you like.
 - **Search and Ask.** Hybrid search across pages and files, and answers with citations that open the source.
 - **Collections and views.** Give pages fields, then see them as a table, board, calendar or timeline.
 
@@ -156,8 +159,8 @@ where each fact belongs, explains why, skips what is already known, and every ch
   want the file itself in Kinote, the agent calls `kinote_upload` with a sentence on what the file is, and a Kinote
   panel opens in the conversation: drop the file there (up to the upload limit, 50 MB by default) and press **Upload**.
   The panel uploads it as your own upload and Kinote files it: under the page, or at the top of the space, the agent
-  named, or else where its description fits; when nothing fits clearly it stays in your Inbox and the receipt says
-  why. No page is made, so a photo or a scan is filed like any other file; to put what a file says on a page, the
+  named, or else where its description fits; when nothing fits clearly it waits on your Home, under "Needs a place", and the receipt
+  says why. No page is made, so a photo or a scan is filed like any other file; to put what a file says on a page, the
   agent writes it with `kinote_capture`. The panel needs a client that shows MCP Apps; in others, attach the file on
   the Capture page. Capture tokens also list four
   `kinote_upload_*` tools that only the panel uses.
@@ -172,7 +175,8 @@ where each fact belongs, explains why, skips what is already known, and every ch
 Notes typed into a capture, by a person or an agent, can say how to file it: "make a new page for this", "only update
 the pages", "put it under Clients/George", "keep the file as a copy" or "don't keep the file". Text inside an attached
 file never counts as an instruction. Without one, Capture decides by meaning whether an attached file is a record worth
-keeping (a contract, a report, a deck) or only carried facts, which leaves it in the Inbox.
+keeping (a contract, a report, a deck) or only carried facts, which leaves it
+on your Home, under "Needs a place".
 
 ## How it works
 

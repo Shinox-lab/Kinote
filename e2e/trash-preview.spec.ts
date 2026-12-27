@@ -25,7 +25,7 @@ test('a folder deleted with what is in it is one line in Trash, found by name, a
   await sidebar(page).getByRole('link', { name: 'Trash' }).click();
   await expect(rowsOf(page)).toHaveCount(1);
   const row = page.getByRole('row', { name: /^2025, and 1 item inside, was in Docs › Contracts/ });
-  await expect(row).toContainText('deleted today by Olive Owner');
+  await expect(row).toContainText('deleted just now by Olive Owner');
 
   const search = page.getByRole('searchbox', { name: 'Search in Trash' });
   await search.fill('nothing like it');
@@ -125,9 +125,10 @@ test('Details say where a file is and who added it, and bring back an earlier ve
   await page.goto(at(world));
   await page.getByRole('button', { name: 'Actions for Prices.txt' }).click();
   await page.getByRole('menuitem', { name: 'Details' }).click();
-  const details = page.getByRole('complementary', { name: 'Details of Prices.txt' });
+  const details = page.getByRole('complementary', { name: 'About Prices.txt' });
   await expect(details).toContainText('Docs');
-  await expect(details).toContainText(/Today by (You|Olive Owner)/);
+  await expect(details).toContainText(/Just now by (You|Olive Owner)/);
+  await details.getByRole('tab', { name: 'History' }).click();
   await details.getByRole('button', { name: 'Bring back version 1' }).click();
   await expect(messages(page)).toContainText('Version 1 is back, as version 3.');
   await page.keyboard.press('Escape');

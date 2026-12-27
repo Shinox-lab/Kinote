@@ -76,6 +76,7 @@ export const AuditEventTypeSchema = z.enum([
   'space.settings_changed',
   'space.grant_changed',
   'space.archived',
+  'space.restored',
   'page.created',
   'page.moved',
   'page.renamed',
@@ -205,6 +206,9 @@ export const ChangePasswordRequestSchema = z.object({
   current_password: z.string().min(1).max(1024),
   new_password: z.string().min(10).max(1024),
 });
+/** PATCH /api/v1/me: a person's own name. */
+export const UpdateMeRequestSchema = z.object({ name: z.string().trim().min(1).max(200) });
+export type UpdateMeRequest = z.input<typeof UpdateMeRequestSchema>;
 export type PasswordResetRequest = z.input<typeof PasswordResetRequestSchema>;
 export type PasswordResetConfirm = z.input<typeof PasswordResetConfirmSchema>;
 export type ChangePasswordRequest = z.input<typeof ChangePasswordRequestSchema>;
@@ -260,6 +264,8 @@ export const MeResponseSchema = z.object({
   maxUploadBytes: z.number().int(),
 });
 export type MeResponse = z.infer<typeof MeResponseSchema>;
+/** Reply of PATCH /api/v1/me. */
+export const UpdateMeResponseSchema = z.object({ user: AuthUserSchema });
 
 /** Reply of sign-up and sign-in. */
 export const SessionResponseSchema = AuthResponseSchema;
@@ -407,6 +413,8 @@ export const SpaceResponseSchema = SpaceSchema.extend({
 });
 export type SpaceResponse = z.infer<typeof SpaceResponseSchema>;
 
+/** GET /api/v1/spaces: `archived=true` gives workspace admins the archived ones instead. */
+export const SpaceListQuerySchema = z.object({ archived: z.enum(['true', 'false']).optional() });
 /** Reply of GET /api/v1/spaces. */
 export const SpaceListSchema = z.array(SpaceResponseSchema);
 
@@ -607,6 +615,8 @@ export const PageDetailsSchema = z.object({
   width: PageWidthSchema,
   archivedAt: z.string().datetime().nullable(),
   latestVersion: VersionSummarySchema.nullable(),
+  /** Who approved or turned down the latest version; null for readers, and while nobody has. */
+  reviewedByName: z.string().nullable(),
   indexedVersion: VersionSummarySchema.nullable(),
   versions: z.array(VersionSummarySchema),
   blockActivity: z.array(BlockActivitySchema),
@@ -1268,6 +1278,8 @@ export const FileDetailsSchema = z.object({
   sourceDeletedAt: z.string().datetime().nullable(),
   badge: z.string(),
   latestVersion: FileVersionSchema.nullable(),
+  /** Who approved or turned down the latest version; null for readers, and while nobody has. */
+  reviewedByName: z.string().nullable(),
   indexedVersion: FileVersionSchema.nullable(),
   /** What readers below editor open: the indexed version, or a version with no text once settled. */
   publishedVersion: FileVersionSchema.nullable(),

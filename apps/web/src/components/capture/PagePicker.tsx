@@ -51,7 +51,7 @@ export function PagePicker({
         className="rounded-md border border-line bg-page px-2 py-1.5 text-sm text-fg"
       />
       <ErrorNote error={results.error} />
-      {query && results.data && pages.length === 0 && <p className="text-xs text-muted">No indexed page matches.</p>}
+      {query && results.data && pages.length === 0 && <p className="text-xs text-muted">No page matches.</p>}
       <ul className="flex flex-col">
         {pages.map((p) => (
           <li key={p.id}>

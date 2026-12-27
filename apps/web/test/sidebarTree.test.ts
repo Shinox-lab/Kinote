@@ -17,7 +17,7 @@ const nodes = [
 
 describe('attentionLabel', () => {
   test('names each dot in words', () => {
-    expect(attentionLabel('failed')).toBe('Indexing failed');
+    expect(attentionLabel('failed')).toBe('Not in search');
     expect(attentionLabel('review')).toBe('Waiting for review');
     expect(attentionLabel('editing')).toBe('Edited just now');
   });

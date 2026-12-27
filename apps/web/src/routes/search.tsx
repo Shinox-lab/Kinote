@@ -5,9 +5,10 @@ import type { AskCitation, AskResponse, SearchPassage } from '@kinote/contracts'
 import { api } from '../lib/api.js';
 import { realSpaces } from '../lib/places.js';
 import { useSpaces, useWorkspace } from '../lib/queries.js';
-import { answerMarkdown, headingLine, queryAllows } from '../lib/search.js';
+import { answerMarkdown, queryAllows, resultsLine, resultTitle } from '../lib/search.js';
 import { useRecentSearches, type RecentSearch } from '../lib/recentSearches.js';
-import { relativeTime } from '../lib/pageStatus.js';
+import { READING } from '../lib/pageUi.js';
+import { When } from '../components/When.js';
 import { loadSession } from '../lib/session.js';
 import { isKnownIcon } from '../lib/emoji.js';
 import { AppTopBar } from '../components/AppTopBar.js';
@@ -69,7 +70,7 @@ function Answer({
   return (
     <section aria-label="Answer" className="flex flex-col gap-3 rounded-lg border border-review-line bg-review-bg p-4">
       <h2 className="text-xs font-semibold uppercase tracking-wide text-review-text">
-        Answer · from {answer.citations.length} {answer.citations.length === 1 ? 'passage' : 'passages'}
+        Answer · from {answer.citations.length} {answer.citations.length === 1 ? 'place' : 'places'}
       </h2>
       {answer.foundRelevant ? (
         <>
@@ -105,14 +106,6 @@ function Answer({
 
 function ResultRow({ passage, spaceName }: { passage: SearchPassage; spaceName: string }) {
   const { tenant } = useWorkspace();
-  const where =
-    passage.documentKind === 'file'
-      ? passage.pageFrom !== null
-        ? `Page ${passage.pageFrom}`
-        : 'File'
-      : passage.headingPath.length > 0
-        ? headingLine(passage.headingPath)
-        : 'Start of the page';
   return (
     <li>
       <DocumentLink
@@ -133,14 +126,11 @@ function ResultRow({ passage, spaceName }: { passage: SearchPassage; spaceName: 
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-baseline gap-x-2">
-            <span className="text-[13px] font-semibold text-fg">{passage.versionTitle}</span>
-            <span className="text-[10.5px] text-muted">{spaceName}</span>
+            <span className="text-sm font-semibold text-fg">{resultTitle({ ...passage, title: passage.versionTitle })}</span>
+            <span className="text-xs text-muted">{spaceName}</span>
           </span>
-          <span className="mt-0.5 line-clamp-2 block whitespace-pre-wrap break-words text-[12.5px] leading-snug text-fg">
+          <span className="mt-0.5 line-clamp-2 block whitespace-pre-wrap break-words text-[13px] leading-snug text-muted">
             {passage.text}
-          </span>
-          <span className="mt-1 block text-[10.5px] text-muted">
-            {where} · v{passage.versionNumber}
           </span>
         </span>
       </DocumentLink>
@@ -171,7 +161,7 @@ function RecentList({
               <span className="min-w-0 truncate text-sm text-fg">{r.q}</span>
               {r.space !== '' && <span className="shrink-0 text-xs text-muted">{spaces.find((s) => s.id === r.space)?.name ?? ''}</span>}
               {r.answer && <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent-text">Answered</span>}
-              <span className="ml-auto shrink-0 text-xs text-muted">{relativeTime(r.at)}</span>
+              <When iso={r.at} className="ml-auto shrink-0 text-xs text-muted" />
             </button>
             <button type="button" aria-label={`Remove ${r.q} from recent searches`} onClick={() => onRemove(r)} className="rounded px-2 py-1 text-muted hover:bg-hover hover:text-fg max-md:min-h-11">
               ×
@@ -260,12 +250,11 @@ export function SearchPage() {
 
   const passages = search.data?.passages ?? [];
   const visible = showAll ? passages : passages.slice(0, RESULT_FIRST);
-  const documentCount = new Set(passages.map((p) => p.documentId)).size;
 
   return (
     <>
-      <AppTopBar crumbs={<span className="text-sm font-medium text-fg">Search</span>} />
-      <div className="mx-auto flex w-full max-w-[820px] flex-col gap-4">
+      <AppTopBar title={q.trim() === '' ? 'Search' : `${q.trim()} - Search`} crumbs={<span className="text-sm font-medium text-fg">Search</span>} />
+      <div className={`flex flex-col gap-4 pt-3 ${READING}`}>
         <form
           role="search"
           className="relative w-full"
@@ -274,7 +263,7 @@ export function SearchPage() {
             go(draft, spaceId);
           }}
         >
-          <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted">
+          <span aria-hidden="true" className="pointer-events-none absolute left-3 top-[23px] -translate-y-1/2 text-muted">
             <SearchIcon />
           </span>
           <input
@@ -312,7 +301,7 @@ export function SearchPage() {
             <Answer answer={ask.data} spaces={spaces} />
             {!ask.isFetching && (
               <p className="-mt-2 flex items-center gap-2 text-xs text-muted">
-                Answered {relativeTime(new Date(ask.dataUpdatedAt).toISOString())}
+                Answered <When iso={new Date(ask.dataUpdatedAt).toISOString()} inText />
                 <button type="button" onClick={() => void ask.refetch()} className="font-medium text-accent-text hover:underline">
                   Ask again
                 </button>
@@ -326,10 +315,7 @@ export function SearchPage() {
         {search.data && q.trim() !== '' && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-muted">
-                {passages.length} {passages.length === 1 ? 'passage' : 'passages'} · {documentCount}{' '}
-                {documentCount === 1 ? 'page' : 'pages'}
-              </p>
+              <p className="text-xs text-muted">{passages.length > 0 && resultsLine(passages)}</p>
               <button
                 type="button"
                 onClick={askNow}
@@ -341,7 +327,7 @@ export function SearchPage() {
               </button>
             </div>
             {passages.length === 0 ? (
-              <p className="text-sm text-muted">No passages matched.</p>
+              <p className="text-sm text-muted">Nothing was found for “{q.trim()}”.</p>
             ) : (
               <section aria-label="Search results" className="flex flex-col gap-1">
                 <ul aria-label="Search results" className="flex flex-col divide-y divide-line">

@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import type { Group } from '@kinote/contracts';
 import { api } from '../../lib/api.js';
 import { useGroups, useRefresh } from '../../lib/queries.js';
+import { useUnsaved } from '../../lib/useUnsaved.js';
 import { GroupMembers } from '../../components/GroupMembers.js';
 import { ChevronDownIcon, ChevronRightIcon } from '../../components/icons.js';
 import { Avatar, Button, EmptyState, ErrorNote, Loading, TextField } from '../../components/ui.js';
@@ -34,6 +35,7 @@ export function GroupsPage() {
   const refresh = useRefresh();
   const { data: groups, error, isPending } = useGroups();
   const [name, setName] = useState('');
+  const { question } = useUnsaved(name.trim() !== '', 'The group you were naming is not made.');
 
   const create = useMutation({
     mutationFn: () => api.createGroup({ name }),
@@ -50,6 +52,7 @@ export function GroupsPage() {
 
   return (
     <div className="flex flex-col gap-5">
+      {question}
       <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
         <div className="min-w-56 flex-1">
           <TextField label="New group name" value={name} onChange={setName} required />

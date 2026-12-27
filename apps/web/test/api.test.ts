@@ -184,6 +184,11 @@ describe('web api client', () => {
     expect(headers.has('x-tenant-id')).toBe(false);
   });
 
+  test('no error uses a word people do not know: only a space is ever archived', () => {
+    const said = Object.keys(ERROR_SENTENCES).filter((code) => code !== 'space_archived');
+    expect(said.filter((code) => /archiv|index|slug|withdr|document|inbox|passage|chunk|embedding|ingest|snapshot/i.test(errorSentence(code)))).toEqual([]);
+  });
+
   test('errorMessage and isUnauthenticated classify thrown values', () => {
     expect(errorMessage(new ApiError('forbidden', 403))).toBe(ERROR_SENTENCES.forbidden);
     expect(errorMessage(new ApiError('managed_by_source', 409))).toBe('A source keeps this file up to date, so change it there.');

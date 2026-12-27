@@ -41,7 +41,7 @@ function Entry({ entry, selfId }: { entry: Change; selfId: string | null }) {
 }
 
 /**
- * What changed since the indexed version, each block washed in its author's
+ * What changed since the text that search has, each block washed in its author's
  * colour and labelled with their name (the server sends the name for every
  * role). The same colours mark the blocks in the page itself.
  */
@@ -52,7 +52,7 @@ export function ChangesList({ pageId }: { pageId: string }) {
 
   if (isPending) return <p className="text-xs text-muted">Loading changes…</p>;
   if (error) return <ErrorNote error={error} />;
-  if (changed.length === 0) return <p className="text-xs text-muted">No changes since the indexed version.</p>;
+  if (changed.length === 0) return <p className="text-xs text-muted">Nothing has changed since search last read this page.</p>;
   return (
     <ul aria-label="Changed blocks" className="flex flex-col gap-1.5">
       {changed.map((e) => (

@@ -319,7 +319,7 @@ test.describe('review bundles', () => {
     await page.goto(`/w/${reviewWorld.slug}/reviews`);
     await expect(page.getByText('Routing engine on behalf of Ed Editor · from Capture').first()).toBeVisible();
     await page.getByRole('button', { name: 'Approve all from this capture' }).first().click();
-    await expect(page.getByRole('status').filter({ hasText: 'Approved 2.' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Messages' })).toContainText('Approved 2.');
     await expect(page.getByText('Nothing is waiting for your review.')).toBeVisible();
   });
 });
@@ -376,7 +376,7 @@ test.describe('Documents', () => {
 
     // The meeting page lists the client page it updated.
     await expect(peek.getByText('Updated from this page')).toBeVisible();
-    await expect(peek.getByRole('link', { name: /Client - Brindle/ })).toBeVisible();
+    await expect(peek.locator('a[href*="capture="]', { hasText: 'Client - Brindle' })).toBeVisible();
   });
 
   test('a file attached alone becomes its own page, with the file under it', async ({ browser, request }) => {
@@ -384,7 +384,7 @@ test.describe('Documents', () => {
     const page = await openCapture(browser);
     await page.reload();
     await page.getByLabel('Limit to').selectOption({ label: 'Tavros space' });
-    await page.getByLabel('Attach a file').setInputFiles({
+    await page.getByLabel('Attach files').setInputFiles({
       name: 'Oct 14 meeting with Tavros.md',
       mimeType: 'text/markdown',
       buffer: Buffer.from(note('Tavros')),
@@ -404,7 +404,7 @@ test.describe('Documents', () => {
 
   test('audio is refused before it is sent', async ({ browser }) => {
     const page = await openCapture(browser);
-    await page.getByLabel('Attach a file').setInputFiles({ name: 'voice.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('ID3') });
+    await page.getByLabel('Attach files').setInputFiles({ name: 'voice.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('ID3') });
     await expect(page.getByRole('alert').filter({ hasText: "Audio and video can't be read yet." })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   });

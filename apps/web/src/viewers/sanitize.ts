@@ -56,7 +56,7 @@ export const HTML_LIMIT_CHARS = 2_000_000;
  * tags. `made`: for each name a picture goes by in the markup, the object address the viewer made; every other picture goes.
  */
 export function sanitizeHtml(dirty: string, made: ReadonlyMap<string, string> = NONE): string {
-  if (dirty.length > HTML_LIMIT_CHARS) throw new RangeError('The document is too large to preview.');
+  if (dirty.length > HTML_LIMIT_CHARS) throw new RangeError('This is too large to preview.');
   pictures = made;
   placed = new WeakMap();
   return purify().sanitize(dirty, {

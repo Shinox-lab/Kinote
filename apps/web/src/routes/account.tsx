@@ -2,11 +2,12 @@ import { useState, type FormEvent } from 'react';
 import { Link, useRouteContext, useRouter } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../lib/api.js';
-import { endSession } from '../lib/queryClient.js';
-import { loadSession } from '../lib/session.js';
+import { endSession, queryClient } from '../lib/queryClient.js';
+import { loadSession, saveSession } from '../lib/session.js';
+import { useUnsaved } from '../lib/useUnsaved.js';
 import { AuthShell, Button, ErrorNote, TextField } from '../components/ui.js';
 
-/** /account: the signed-in person's password and sessions, or for someone a partner let in, a login of their own. */
+/** /account: the signed-in person's name, password and sessions, or for someone a partner let in, a login of their own. */
 export function AccountPage() {
   const { page } = useRouteContext({ from: '/account' });
   return page === 'set-up' ? <SetUpLogin /> : <PasswordAndSessions />;
@@ -65,6 +66,46 @@ function SetUpLogin() {
   );
 }
 
+/** The name others see beside what this person writes. */
+function OwnName() {
+  const session = loadSession();
+  const saved = session?.user.name ?? '';
+  const [name, setName] = useState(saved);
+  const save = useMutation({
+    mutationFn: () => api.updateMe({ name: name.trim() }),
+    onSuccess: ({ user }) => {
+      const now = loadSession();
+      if (now) saveSession({ ...now, user });
+      setName(user.name);
+      // Lists of members, pages and versions say it too.
+      void queryClient.invalidateQueries();
+    },
+  });
+  const dirty = name.trim() !== saved;
+  const { question } = useUnsaved(dirty, 'Your new name is not saved.');
+  return (
+    <form
+      className="mb-6 flex flex-col gap-4 border-b border-line pb-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      {question}
+      <TextField label="Your name" value={name} onChange={setName} autoComplete="name" hint="Shown to others beside what you write." required />
+      <ErrorNote error={save.error} />
+      {save.isSuccess && !dirty && (
+        <p role="status" className="text-sm text-fg">
+          Saved
+        </p>
+      )}
+      <Button type="submit" disabled={save.isPending || !dirty || name.trim() === ''}>
+        Save name
+      </Button>
+    </form>
+  );
+}
+
 function PasswordAndSessions() {
   const router = useRouter();
   const user = loadSession()?.user;
@@ -95,6 +136,8 @@ function PasswordAndSessions() {
       <p className="mb-4 text-sm text-muted">
         Signed in as <strong className="text-fg">{user?.email}</strong>.
       </p>
+
+      <OwnName />
 
       <section aria-labelledby="password-heading" className="flex flex-col gap-4">
         <h2 id="password-heading" className="text-sm font-semibold text-fg">

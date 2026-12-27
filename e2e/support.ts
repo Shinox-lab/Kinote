@@ -128,7 +128,7 @@ export async function expectConnected(page: Page): Promise<void> {
   await expect(page.getByRole('status', { name: 'Presence: connected' })).toBeVisible();
 }
 
-/** The page's badge, exactly as the server wrote it. */
+/** What the page says of how it stands. */
 export function badgeOf(page: Page): Locator {
   return page.getByRole('status', { name: /^Page status:/ });
 }
@@ -166,10 +166,23 @@ export function rowOf(page: Page, title: string): Locator {
   return page.getByRole('grid').getByRole('row', { name: new RegExp(`^${escaped},`) });
 }
 
-/** Opens the page's status chip and runs one of its actions (Index now, Submit for review). */
-export async function runPageAction(page: Page, name: 'Index now' | 'Submit for review'): Promise<void> {
-  await page.getByRole('button', { name: 'Page status and actions' }).click();
-  await page.getByRole('dialog', { name: 'Page status and actions' }).getByRole('button', { name, exact: true }).click();
+/** Waits until search has version `n` of the page that is open. */
+export async function searchHas(page: Page, n = 1): Promise<void> {
+  const id = page.url().match(/\/p\/([0-9a-f-]{36})/)![1]!;
+  const badge = () =>
+    page.evaluate(async (pageId) => {
+      const { token, tenantId } = JSON.parse(localStorage.getItem('kinote.session')!) as { token: string; tenantId: string };
+      const res = await fetch(`/api/v1/pages/${pageId}?meta=1`, { headers: { authorization: `Bearer ${token}`, 'x-tenant-id': tenantId } });
+      return ((await res.json()) as { badge: string }).badge;
+    }, id);
+  await expect.poll(badge, { timeout: 30_000 }).toBe(`Indexed · v${n}`);
+}
+
+/** Sends the open page for review with the button beside its state, or runs something from its ⋯ menu. */
+export async function runPageAction(page: Page, name: 'Update search now' | 'Send for review' | 'Details' | 'Comments' | 'History'): Promise<void> {
+  if (name === 'Send for review') return page.getByRole('button', { name }).click();
+  await page.getByRole('button', { name: 'Page actions' }).click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
 }
 
 /** Types at the end of the document (the cursor goes to the last block first). */
@@ -213,7 +226,7 @@ export async function uploadThroughMenu(page: Page, spaceName: string, files: Te
   await side.getByRole('button', { name: `Add to ${spaceName}` }).click();
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),
-    side.getByRole('menuitem', { name: 'Upload files' }).click(),
+    page.getByRole('menuitem', { name: 'Upload files' }).click(),
   ]);
   await chooser.setFiles(files);
 }

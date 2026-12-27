@@ -260,6 +260,17 @@
  * Sidebar slides. The pane stays rendered while it closes, then leaves the
  * accessibility tree; opening makes it visible before the width/transform runs.
  */
+:root {
+  --panel-room: 0px;
+}
+
+/* From here up the screen makes room for the panel on the right; below, it lies over the screen. */
+@media (min-width: 1200px) {
+  :root[data-side-panel] {
+    --panel-room: 360px;
+  }
+}
+
 .sidebar-column {
   transition: width 200ms ease-out;
 }

@@ -45,7 +45,7 @@ export function CreateWorkspacePage({ additional = false }: { additional?: boole
       <form onSubmit={submit} className="flex flex-col gap-4">
         <TextField label="Workspace name" value={name} onChange={changeName} required />
         <TextField
-          label="URL slug"
+          label="Address"
           value={slug}
           onChange={(value) => {
             setSlug(value);

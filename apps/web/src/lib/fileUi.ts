@@ -1,9 +1,7 @@
 import type { FileDetails, SpaceRole } from '@kinote/contracts';
-import type { BadgeTone } from './wiki.js';
 
-// What the file screen offers each role, and what it says about a file's state.
-// The server enforces every rule again; this only keeps people from being offered
-// what would be refused, and words the state in plain sentences.
+// What the file screen offers each role. The server enforces every rule again;
+// this only keeps people from being offered what would be refused.
 
 const RANK: Record<SpaceRole, number> = { viewer: 0, editor: 1, reviewer: 2, admin: 3 };
 const rankOf = (role: SpaceRole | null): number => (role === null ? -1 : RANK[role]);
@@ -38,7 +36,6 @@ export interface FileControls {
 
 const READ_FAILED = /^Extraction failed$| could not be read$/;
 const INDEX_FAILED = /^Index failed$| failed to index$/;
-const STORED = /^Stored · no searchable text$| has no searchable text$/;
 
 export function fileControls({ role, spaceArchived, archived, placement, sourceDeleted, badge }: FileControlsInput): FileControls {
   const rank = rankOf(role);
@@ -57,43 +54,6 @@ export function fileControls({ role, spaceArchived, archived, placement, sourceD
     chunks: rank >= RANK.editor,
     managedBy: placement === 'synced',
   };
-}
-
-export interface FileBannerInput {
-  badge: string;
-  sourceDeleted: boolean;
-  placement: FileDetails['placement'];
-  /** A version is published (indexed) for everyone to read. */
-  hasPublished: boolean;
-  role: SpaceRole | null;
-  /** The latest version's stored failure ("Extraction failed after 1 attempt: …"), when it has one. */
-  error?: string | null;
-}
-
-/** The one sentence above a file's preview when something needs saying; null for a healthy file. */
-export function fileBanner({ badge, sourceDeleted, placement, hasPublished, role, error }: FileBannerInput): { tone: BadgeTone; text: string } | null {
-  const rank = rankOf(role);
-  if (sourceDeleted) {
-    return placement === 'synced'
-      ? { tone: 'muted', text: 'This file was removed at its source.' }
-      : { tone: 'muted', text: 'The source that sent this file has removed it. It stays here, withdrawn.' };
-  }
-  if (rank < RANK.editor) {
-    return hasPublished ? null : { tone: 'muted', text: 'Nothing has been published yet.' };
-  }
-  if (READ_FAILED.test(badge)) {
-    const why = error?.match(/^Extraction failed after \d+ attempts?: (.+)$/s)?.[1];
-    return { tone: 'danger', text: why ?? 'This file could not be read. Try again, or upload a corrected copy.' };
-  }
-  if (INDEX_FAILED.test(badge)) return { tone: 'danger', text: 'This file could not be indexed. Try again.' };
-  if (badge === 'Withdrawn') return { tone: 'muted', text: 'This file is withdrawn: it is not in search or answers.' };
-  if (STORED.test(badge)) {
-    return { tone: 'muted', text: 'No searchable text was found in this file. It is kept for download.' };
-  }
-  if (rank >= RANK.reviewer && /awaiting approval\)?$/.test(badge)) {
-    return { tone: 'pending', text: 'This version is waiting for review.' };
-  }
-  return null;
 }
 
 /** The version the screen opens on: editors the latest, everyone else only the published one. */

@@ -1,5 +1,5 @@
 import type { Agent, AgentScope, StopPreview } from '@kinote/contracts';
-import { relativeTime } from './updates.js';
+import { day, whenInText } from './when.js';
 
 /** Scopes the token form offers. */
 export const OFFERED_SCOPES: readonly AgentScope[] = ['read', 'capture', 'edit'];
@@ -73,8 +73,6 @@ export function newestActiveKey(agent: Agent, now: Date): Agent['tokens'][number
   return agent.tokens.filter((t) => isActive(t, now)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
 }
 
-const dayMonthYear = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-
 /** The panel's summary: one sentence per granted space (what it can do there and what holds its changes), then the key line. */
 export function summaryLines(agent: Agent, now: Date = new Date()): string[] {
   const lines = agent.grants.map((g) => {
@@ -86,7 +84,7 @@ export function summaryLines(agent: Agent, now: Date = new Date()): string[] {
   });
   if (lines.length === 0) lines.push('No spaces yet: give it access to a space below.');
   const key = newestActiveKey(agent, now);
-  lines.push(key ? `Key ‘${key.name}’ ${key.expiresAt ? `expires ${dayMonthYear(key.expiresAt)}` : 'never expires'}.` : 'No active key.');
+  lines.push(key ? `Key ‘${key.name}’ ${key.expiresAt ? `expires ${day(key.expiresAt)}` : 'never expires'}.` : 'No active key.');
   return lines;
 }
 
@@ -112,9 +110,7 @@ export function rowStatus(
   const n = agent.waiting.total;
   const waiting = n > 0 ? `${n} ${n === 1 ? 'change' : 'changes'} waiting for review` : null;
   const used = lastUsedOf(agent);
-  const ago = used ? relativeTime(used, now) : null;
-  // relativeTime gives "2m", "3h", "5d", "just now" or a date: only the short forms take "ago".
-  const lastUsed = ago === null ? 'Never used' : `Last used ${/^\d+[mhd]$/.test(ago) ? `${ago} ago` : ago}`;
+  const lastUsed = used ? `Last used ${whenInText(used, now.getTime())}` : 'Never used';
   const latest = agent.refusals.recent[0];
   const refused = agent.refusals.last24h > 0 ? `Refused ${agent.refusals.last24h}× today${latest ? `: ${latest.reason}` : ''}` : null;
   let expiry: string | null = null;

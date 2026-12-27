@@ -1,88 +1,53 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useBlocker, useParams, useSearch } from '@tanstack/react-router';
+import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
 import type { FileVersion } from '@kinote/contracts';
-import { ApiError, api } from '../lib/api.js';
+import { api, errorMessage } from '../lib/api.js';
 import { saveVersion } from '../lib/download.js';
-import { fileBanner, fileControls, formatBytes } from '../lib/fileUi.js';
+import { formatBytes } from '../lib/fileUi.js';
 import { fileType } from '../lib/fileType.js';
+import { fileState } from '../lib/states.js';
 import { MIME } from '../lib/mime.js';
-import { relativeTime } from '../lib/pageStatus.js';
-import {
-  useFile,
-  useFileVersions,
-  useRefresh,
-  useSpaces,
-  useVersionChunks,
-  useWorkspace,
-} from '../lib/queries.js';
-import { useFocusTrap } from '../lib/useFocusTrap.js';
+import { When } from '../components/When.js';
+import { closePanel, openPanel, togglePanel, usePanel } from '../lib/panel.js';
+import { useFileVersions, useRefresh, useWorkspace } from '../lib/queries.js';
+import { mayReview } from '../lib/wiki.js';
+import { useFileView } from '../lib/useFileView.js';
 import { useShownVersion } from '../lib/useShownVersion.js';
-import { useMediaQuery } from '../lib/useMediaQuery.js';
-import type { BadgeTone } from '../lib/wiki.js';
+import { TITLE } from '../lib/pageUi.js';
+import { useUnsaved } from '../lib/useUnsaved.js';
 import { AppTopBar } from '../components/AppTopBar.js';
-import { Badge } from '../components/Badge.js';
-import { Crumbs } from '../components/drive/Crumbs.js';
+import { Crumbs, WayUp } from '../components/drive/Crumbs.js';
 import { FileMenu } from '../components/FileMenu.js';
-import { FileRail } from '../components/FileRail.js';
 import { FileTypeTile } from '../components/FileTypeTile.js';
+import { ItemPanel } from '../components/ItemPanel.js';
+import { NextStep, StateLine } from '../components/State.js';
 import { FileViewer } from '../viewers/FileViewer.js';
 import { TitleInput } from '../components/sidebar/TitleInput.js';
-import { Button, ErrorNote, Loading } from '../components/ui.js';
+import { DidNotOpen } from '../components/NotHere.js';
+import { Button, Loading } from '../components/ui.js';
+import { useToast } from '../components/ui/toast.js';
 
-const BANNER_TONE: Record<BadgeTone, string> = {
-  ok: 'border-line bg-success-bg text-success',
-  danger: 'border-danger bg-danger-bg text-danger',
-  muted: 'border-line bg-hover text-fg',
-  pending: 'border-line bg-hover text-fg',
-};
-
-/** `/w/$tenantSlug/f/$fileId`: a file as identity, preview, and a rail of what it is and was. */
+/** `/w/$tenantSlug/f/$fileId`: a file: what it is, and the file itself. */
 export function FilePage() {
-  const { tenant } = useWorkspace();
   const { fileId } = useParams({ from: '/w/$tenantSlug/f/$fileId' });
   const search = useSearch({ from: '/w/$tenantSlug/f/$fileId' });
+  const { tenant } = useWorkspace();
   const refresh = useRefresh();
-  const wide = useMediaQuery('(min-width: 1200px)');
-  const [railOpen, setRailOpen] = useState(wide);
+  const toast = useToast();
   const [renaming, setRenaming] = useState(false);
   const [editorDirty, setEditorDirty] = useState(false);
   // The version GridCraft opened: kept on screen while it is open, so saving a new version doesn't close it.
   const [editingVersion, setEditingVersion] = useState<FileVersion | null>(null);
-  const { data: spaces = [] } = useSpaces();
-  const { data: file, error, isPending } = useFile(fileId);
-  const { role, shown } = useShownVersion(file, search.v);
+  const { file, error, isPending, spaces, space, controls } = useFileView(fileId);
+  const { shown } = useShownVersion(file, search.v);
   const picker = useRef<HTMLInputElement>(null);
-  const sheet = useRef<HTMLDivElement>(null);
-  const leavePrompted = useRef(false);
+  const panel = usePanel(fileId);
+  useEffect(() => closePanel, [fileId]);
 
-  const space = file ? spaces.find((s) => s.id === file.spaceId) : undefined;
   const archived = file ? file.archivedAt !== null : false;
-  const spaceArchived = (space?.archivedAt ?? null) !== null;
-  const canChunks =
-    file !== undefined && !archived && !spaceArchived && (role === 'editor' || role === 'reviewer' || role === 'admin');
   const { data: versions } = useFileVersions(file?.id ?? '', file !== undefined);
-  // Chunks are heavy: only read them once the rail's Chunks tab asks for them.
-  const [chunksFor, setChunksFor] = useState<string | null>(null);
-  useEffect(() => setChunksFor(null), [shown?.id]);
-  const chunks = useVersionChunks(chunksFor ?? '', canChunks && chunksFor !== null);
   const latest = versions?.[0];
-  const pages = chunks.data?.pageCount ?? null;
-
-  useEffect(() => {
-    setRailOpen(wide);
-  }, [wide]);
-
-  // Below 1200 the rail is a sheet: the focus stays inside, Escape closes it, the page behind does not scroll.
-  useFocusTrap(sheet, !wide && railOpen, () => setRailOpen(false));
-  useEffect(() => {
-    if (wide || !railOpen) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, [wide, railOpen]);
 
   const changed = () => {
     void refresh('file');
@@ -91,8 +56,12 @@ export function FilePage() {
     void refresh('updates');
     void refresh('reviews');
   };
+  const failed = (err: unknown) => toast.show({ text: errorMessage(err), bad: true });
   const replace = useMutation({
     mutationFn: (form: FormData) => api.replaceFile(fileId, form),
+    onSuccess: ({ unchanged, version }) =>
+      toast.show({ text: unchanged ? 'That is the same file that is already here.' : `Saved as version ${version.number}. Its text is being read.` }),
+    onError: failed,
     onSettled: changed,
   });
   const saveEditedFile = async (file: File) => {
@@ -102,17 +71,21 @@ export function FilePage() {
   };
   const retry = useMutation({
     mutationFn: (versionId: string) => api.retryVersion(versionId),
+    onError: failed,
     onSettled: changed,
   });
-  const save = useMutation({ mutationFn: () => saveVersion(shown!.id, shown!.fileName) });
+  const save = useMutation({ mutationFn: () => saveVersion(shown!.id, shown!.fileName), onError: failed });
   const rename = useMutation({
     mutationFn: (title: string) => api.renameFile(fileId, title),
     onSuccess: () => {
       setRenaming(false);
       changed();
     },
-    // Keep the old title and let the page's error note say why; click again to retry.
-    onError: () => setRenaming(false),
+    // The old title stays, and the message says why; click again to retry.
+    onError: (err) => {
+      setRenaming(false);
+      failed(err);
+    },
   });
   useEffect(() => {
     setRenaming(false);
@@ -121,21 +94,7 @@ export function FilePage() {
     // A different file starts with its own title, not the one being edited.
   }, [fileId]);
 
-  const { status, proceed, reset } = useBlocker({
-    shouldBlockFn: () => editorDirty,
-    enableBeforeUnload: () => editorDirty,
-    withResolver: true,
-  });
-  useEffect(() => {
-    if (status !== 'blocked') {
-      leavePrompted.current = false;
-      return;
-    }
-    if (leavePrompted.current) return;
-    leavePrompted.current = true;
-    if (window.confirm('Discard unsaved spreadsheet changes?')) proceed();
-    else reset();
-  }, [status, proceed, reset]);
+  const { question: leaving } = useUnsaved(editorDirty, 'What you changed in the spreadsheet is lost.');
 
   useEffect(() => {
     setEditingVersion(null);
@@ -147,38 +106,13 @@ export function FilePage() {
   }, [fileId, viewed?.id]);
 
   if (isPending) return <Loading what="file" />;
-  if (error || !file) {
-    if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
-      return (
-        <div className="flex flex-col gap-2">
-          <h1 className="text-xl font-semibold">File not found</h1>
-          <p className="text-sm text-muted">This file does not exist, or you cannot open it.</p>
-          <Link to="/w/$tenantSlug" params={{ tenantSlug: tenant.slug }} className="text-sm font-medium text-accent-text underline">
-            Back to the workspace
-          </Link>
-        </div>
-      );
-    }
-    return <ErrorNote error={error} />;
+  if (error || !file || !controls) {
+    return <DidNotOpen what="file" error={error} />;
   }
 
-  const controls = fileControls({
-    role,
-    spaceArchived,
-    archived,
-    inbox: space?.kind === 'inbox',
-    placement: file.placement,
-    sourceDeleted: file.sourceDeletedAt !== null,
-    badge: file.badge,
-  });
-  const banner = fileBanner({
-    badge: file.badge,
-    sourceDeleted: file.sourceDeletedAt !== null,
-    placement: file.placement,
-    hasPublished: file.publishedVersion !== null,
-    role,
-    error: file.latestVersion?.error,
-  });
+  const canReview = mayReview(space, file.latestVersion);
+  const state = fileState(file, { reviewRequired: space?.reviewRequired ?? false, canEdit: controls.chunks });
+  const again = (state?.next === 'tryAgain' && controls.retry) || (state?.next === 'putBack' && controls.indexAgain);
   const canEditSpreadsheet =
     controls.replace &&
     viewed !== null &&
@@ -191,28 +125,12 @@ export function FilePage() {
     file.latestVersion !== null &&
     file.latestVersion.mimeType === MIME.xlsx &&
     shown.id !== file.latestVersion.id;
-  const latestId = file.latestVersion?.id;
   const type = fileType(file.title, shown?.mimeType ?? latest?.mimeType);
-  const info = (
-    <FileRail
-      file={file}
-      shownId={shown?.id ?? null}
-      role={role}
-      space={space}
-      controls={controls}
-      chunks={chunks.data}
-      chunksError={chunks.error}
-      chunksPending={chunks.isPending}
-      onLoadChunks={() => {
-        if (shown && canChunks) setChunksFor(shown.id);
-      }}
-      onClose={() => setRailOpen(false)}
-    />
-  );
 
   return (
     <div className="flex flex-col gap-4">
       <AppTopBar
+        title={file.title}
         crumbs={<Crumbs spaceId={file.spaceId} id={file.id} title={file.title} />}
         right={
           <>
@@ -226,32 +144,27 @@ export function FilePage() {
                 Download
               </Button>
             )}
-            {role && space && (
+            <Button variant="secondary" className="h-8 px-2.5 py-1 text-xs max-md:hidden" aria-expanded={panel !== null} onClick={() => togglePanel(fileId, panel?.tab ?? 'details')}>
+              Details
+            </Button>
+            {space?.myRole && (
               <FileMenu
                 file={file}
                 spaces={spaces}
                 controls={controls}
+                acts={{ details: () => openPanel(fileId, 'details'), history: () => openPanel(fileId, 'history') }}
                 onReplace={() => picker.current?.click()}
-                onDownload={() => save.mutate()}
+                onDownload={shown ? () => save.mutate() : undefined}
                 onChanged={changed}
               />
-            )}
-            {!railOpen && (
-              <Button
-                variant="secondary"
-                className="h-8 px-2.5 py-1 text-xs"
-                aria-controls="file-information"
-                aria-expanded={railOpen}
-                onClick={() => setRailOpen(true)}
-              >
-                Info
-              </Button>
             )}
           </>
         }
       />
 
-      <header className="flex flex-col gap-2">
+      {leaving}
+      <header className="flex flex-col gap-2 pt-3 max-md:pt-0">
+        <WayUp spaceId={file.spaceId} parentId={file.parentId} />
         <FileTypeTile name={file.title} mimeType={shown?.mimeType ?? latest?.mimeType} />
         {renaming ? (
           <TitleInput
@@ -259,10 +172,10 @@ export function FilePage() {
             file
             onCancel={() => setRenaming(false)}
             onSave={(title) => rename.mutate(title)}
-            className="text-[24px] font-semibold leading-tight tracking-[-0.02em] md:text-[1.875rem]"
+            className={TITLE}
           />
         ) : (
-          <h1 className="min-w-0 break-words text-[24px] font-semibold leading-tight tracking-[-0.02em] text-fg md:text-[1.875rem]">
+          <h1 className={`min-w-0 break-words ${TITLE}`}>
             {controls.replace ? (
               <button
                 type="button"
@@ -281,42 +194,27 @@ export function FilePage() {
           </h1>
         )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-          <Badge badge={file.badge} label="File status" />
+          <StateLine state={state} label="File status">
+            {again && file.latestVersion && (
+              <NextStep label={state?.next === 'putBack' ? 'Put back in search' : 'Try again'} busy={retry.isPending} onClick={() => retry.mutate(file.latestVersion!.id)} />
+            )}
+            {file.latestVersion?.status === 'pending_review' && canReview && (
+              <Link to="/w/$tenantSlug/reviews" params={{ tenantSlug: tenant.slug }} className="inline-flex items-center font-medium text-accent-text hover:underline max-md:min-h-11">
+                Review
+              </Link>
+            )}
+          </StateLine>
           {archived && <span className="rounded-full bg-hover px-2 py-0.5 text-fg">In Trash</span>}
           {shown && (
             <span>
               {type.label} · {formatBytes(shown.sizeBytes)}
-              {pages !== null && ` · ${pages} ${pages === 1 ? 'page' : 'pages'}`}
-              {latest && ` · uploaded ${relativeTime(latest.createdAt)}`}
+              {latest && <> · uploaded <When iso={latest.createdAt} inText /></>}
             </span>
           )}
         </div>
       </header>
 
       {controls.managedBy && <p className="text-sm text-muted">Kept in sync by a source: replace it there.</p>}
-      {banner && (
-        <div className={`flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2 ${BANNER_TONE[banner.tone]}`}>
-          <p role="note" className="text-sm">
-            {banner.text}
-          </p>
-          {(controls.retry || controls.indexAgain) && latestId && (
-            <Button variant="secondary" onClick={() => retry.mutate(latestId)} disabled={retry.isPending}>
-              {controls.indexAgain ? (retry.isPending ? 'Putting it back…' : 'Put back in search') : retry.isPending ? 'Trying again…' : 'Try again'}
-            </Button>
-          )}
-        </div>
-      )}
-      <ErrorNote error={save.error ?? replace.error ?? retry.error ?? rename.error} />
-      {replace.data?.unchanged && (
-        <p role="status" className="text-sm text-muted">
-          That is the same file that is already here.
-        </p>
-      )}
-      {replace.data && !replace.data.unchanged && (
-        <p role="status" className="text-sm text-muted">
-          Saved as version {replace.data.version.number}. The new version is being read.
-        </p>
-      )}
       {controls.replace && (
         <input
           ref={picker}
@@ -334,8 +232,7 @@ export function FilePage() {
         />
       )}
 
-      <div className={wide && railOpen ? 'grid grid-cols-[minmax(0,1fr)_300px] items-start gap-4' : ''}>
-        <div className="min-w-0">
+      <div className="min-w-0">
           {olderSpreadsheet && (
             <p className="mb-2 text-sm text-muted">Viewing an older version. Open the latest version to edit it.</p>
           )}
@@ -354,29 +251,7 @@ export function FilePage() {
             <p className="rounded-lg bg-hover px-4 py-8 text-center text-sm text-muted">Nothing has been published yet.</p>
           )}
         </div>
-        {wide && railOpen && (
-          <div id="file-information" className="min-w-0">
-            {info}
-          </div>
-        )}
-      </div>
-
-      {!wide && railOpen && (
-        <div className="fixed inset-0 z-30">
-          <div aria-hidden="true" className="absolute inset-0 bg-overlay" onClick={() => setRailOpen(false)} />
-          <div
-            ref={sheet}
-            id="file-information"
-            role="dialog"
-            aria-modal="true"
-            aria-label="File information"
-            tabIndex={-1}
-            className="absolute inset-y-0 right-0 w-full overflow-y-auto border-l border-line bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-pop outline-none md:w-[330px] md:max-w-[90vw]"
-          >
-            {info}
-          </div>
-        </div>
-      )}
+      <ItemPanel id={file.id} kind="file" title={file.title} shownId={shown?.id ?? null} />
     </div>
   );
 }

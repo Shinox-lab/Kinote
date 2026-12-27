@@ -3,14 +3,14 @@ import type { ReviewRequestItem } from '@kinote/contracts';
 import { api } from '../lib/api.js';
 import { useRefresh, useSpaceName } from '../lib/queries.js';
 import { requestHeading } from '../lib/review.js';
-import { relativeTime } from '../lib/updates.js';
+import { When } from './When.js';
 import { Button, ErrorNote } from './ui.js';
 
 /**
  * A change someone without the right to make it asked for, on a page with nothing else waiting: a delete request
  * (Delete accepts it, Keep declines it) or a proposed change (Accept, Decline). Only a person who may decide gets buttons.
  */
-export function ReviewRequest({ item, now }: { item: ReviewRequestItem; now: Date }) {
+export function ReviewRequest({ item }: { item: ReviewRequestItem }) {
   const refresh = useRefresh();
   const spaceName = useSpaceName();
   const { suggestion: s, document: doc } = item;
@@ -29,7 +29,7 @@ export function ReviewRequest({ item, now }: { item: ReviewRequestItem; now: Dat
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <span className="text-sm font-medium text-fg">{requestHeading(item)}</span>
         <span className="text-xs text-muted">
-          {spaceName(doc)} · {relativeTime(s.createdAt, now)}
+          {spaceName(doc)} · <When iso={s.createdAt} />
         </span>
       </div>
       <p className="text-sm text-muted">
