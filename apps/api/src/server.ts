@@ -260,6 +260,8 @@ import { parseReply } from './reply.js';
 import { startExport, listExports, downloadExport, createExportLink, downloadExportByToken } from './routes/exports.js';
 import { ExportSchema, ExportListSchema } from '@kinote/contracts';
 import { invalidateTreeCache } from './treeCache.js';
+import { createFolder, getContents, moveContents } from './routes/contents.js';
+import { ContentsResponseSchema, MoveContentsResponseSchema } from '@kinote/contracts';
 
 import { answerPassages } from './search/ask.js';
 import { getCollabTokenSecret, type CollabClient } from '@kinote/shared';
@@ -616,6 +618,25 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   app.get('/api/v1/spaces/:id/tree', async (req, reply) => {
     const res = await getSpaceTree(actorOf(req), (req.params as any).id);
     return reply.send(parseReply(TreeResponseSchema, res));
+  });
+
+  app.get('/api/v1/spaces/:id/contents', async (req, reply) => {
+    const res = await getContents(actorOf(req), (req.params as any).id, req.query);
+    return reply.send(parseReply(ContentsResponseSchema, res));
+  });
+
+  app.post('/api/v1/contents/move', async (req, reply) => {
+    const actor = actorOf(req);
+    const res = await moveContents(actor, req.body, (err) => req.log.error({ err }, 'moving an item failed'));
+    invalidateTreeCache(actor.tenantId);
+    return reply.send(parseReply(MoveContentsResponseSchema, res));
+  });
+
+  app.post('/api/v1/contents/folders', async (req, reply) => {
+    const actor = actorOf(req);
+    const res = await createFolder(actor, req.body);
+    invalidateTreeCache(actor.tenantId, res.spaceId);
+    return reply.status(201).send(parseReply(DocumentSummarySchema, res));
   });
 
   app.get('/api/v1/spaces/:id/archived', async (req, reply) => {

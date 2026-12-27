@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { pageSlug } from '../src/index.js';
+import { pageSlug, slugWords } from '../src/index.js';
 
 describe('pageSlug', () => {
   test('lowercases, joins words with dashes and ends with the suffix', () => {
@@ -13,5 +13,11 @@ describe('pageSlug', () => {
 
   test('keeps at most 60 characters of the title', () => {
     expect(pageSlug('a'.repeat(100), 'abcd1234')).toBe(`${'a'.repeat(60)}-abcd1234`);
+  });
+
+  test('gives the words alone, never ending in a dash where a long title was cut', () => {
+    expect(slugWords('Photos & Films')).toBe('photos-films');
+    expect(slugWords('照片')).toBe('page');
+    expect(slugWords(`${'a'.repeat(59)} b`)).toBe('a'.repeat(59));
   });
 });

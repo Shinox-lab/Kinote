@@ -923,15 +923,21 @@ async function recordChanges(
   });
 }
 
-/** A page's slug: its title in lowercase words joined by dashes (at most 60 characters, else "page"), then the suffix. */
-export function pageSlug(title: string, suffix: string): string {
-  const base = title
+/** The words of a title in lowercase joined by dashes (at most 60 characters, else "page"): the start of a page's address. */
+export function slugWords(title: string): string {
+  const words = title
     .toLowerCase()
     .normalize('NFKD')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 60);
-  return `${base || 'page'}-${suffix}`;
+    .slice(0, 60)
+    .replace(/-+$/, '');
+  return words || 'page';
+}
+
+/** A page's slug: its title's words, then the suffix. */
+export function pageSlug(title: string, suffix: string): string {
+  return `${slugWords(title)}-${suffix}`;
 }
 
 /** A new page the engine created for a fact nothing else fits (R9: needs the higher threshold). */

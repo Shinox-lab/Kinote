@@ -8,6 +8,12 @@ export async function isFixedFolder(tx: DbTransaction, tenantId: string, pageId:
   return hasFixedFolder(tx, tenantId, [pageId]);
 }
 
+/** The ids of every folder a partner account was opened with; none for a workspace that is not a partner's. */
+export async function fixedFolderIds(tx: DbTransaction, tenantId: string): Promise<Set<string>> {
+  const [row] = await tx.select({ folders: partnerAccounts.folders }).from(partnerAccounts).where(eq(partnerAccounts.workspaceId, tenantId));
+  return new Set(Object.values(row?.folders ?? {}).map((id) => id.toLowerCase()));
+}
+
 async function hasFixedFolder(tx: DbTransaction, tenantId: string, pageIds: string[]): Promise<boolean> {
   const [row] = await tx
     .select({ id: partnerAccounts.id })

@@ -11,7 +11,7 @@ export {
   type SpaceRoleOptions,
   type DocumentRoleOptions,
 } from './permissions.js';
-export { assertNotFixedFolder, isFixedFolder } from './fixedFolders.js';
+export { assertNotFixedFolder, fixedFolderIds, isFixedFolder } from './fixedFolders.js';
 export { takePageSnapshot, type TakePageSnapshotHooks } from './snapshot.js';
 export { embeddedFileIds, openYDoc, pageHasText, settleHasText } from './pageContent.js';
 export { withdrawLiveVersions } from './withdraw.js';
@@ -165,6 +165,7 @@ export {
   QUESTION_TTL_DAYS,
   pageSlug,
   type RouteDeps,
+  slugWords,
 } from './routing/apply.js';
 export { placeFact, recordRoutingExample } from './routing/place.js';
 export { previewOf, buildCapturePreview, type CapturePreview } from './routing/preview.js';
