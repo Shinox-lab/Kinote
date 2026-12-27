@@ -75,7 +75,7 @@ export async function resolveSignUpMode(setting: SignUpModeSetting): Promise<Sig
 /** Sign-up, sign-in, sign-out and /me. Must be registered after @fastify/rate-limit. */
 export async function authRoutes(
   app: FastifyInstance,
-  opts: { authRateLimit: AuthRateLimit; signUpMode: SignUpModeSetting; mailer?: Mailer }
+  opts: { authRateLimit: AuthRateLimit; signUpMode: SignUpModeSetting; maxUploadBytes: number; mailer?: Mailer }
 ): Promise<void> {
   const { mailer } = opts;
   const rateLimit = { max: opts.authRateLimit.max, timeWindow: opts.authRateLimit.timeWindow };
@@ -373,6 +373,7 @@ export async function authRoutes(
       })),
       partnerSignIn: person !== null,
       ...(ownLogin ? { ownLogin } : {}),
+      maxUploadBytes: opts.maxUploadBytes,
     };
     return reply.send(parseReply(MeResponseSchema, body));
   });

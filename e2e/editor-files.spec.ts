@@ -105,6 +105,7 @@ test('a file pasted with focus on a tree row goes under that row’s folder', as
     .toEqual(expect.arrayContaining([null, pageId]));
 
   // Focus on the file row: the file has no children, so the paste goes to its folder.
+  await page.getByRole('button', { name: 'Expand Paste in tree' }).click();
   const fileRow = pageRow
     .locator('xpath=ancestor::li[1]')
     .getByRole('link', { name: /^Tree notes\.txt(?:\s|$)/ })

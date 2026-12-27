@@ -59,7 +59,7 @@ test('Settings on a phone: the tabs scroll and the space pane is a full-screen s
   const tabs = page.getByRole('navigation', { name: 'Settings' });
   await expect(tabs.getByRole('link', { name: 'Sources' })).toBeVisible();
   await page.getByRole('main').getByRole('button', { name: 'New space' }).click();
-  const close = page.getByRole('button', { name: 'Close' });
+  const close = page.getByRole('button', { name: 'Close', exact: true });
   await expect(close).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Create a space' })).toBeVisible();
   await close.click();

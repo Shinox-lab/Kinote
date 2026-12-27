@@ -8,7 +8,8 @@ import { useArchivedTree, useRefresh, useSpaceTree, useSpaces, useWorkspace } fr
 import { buildTree } from '../lib/wiki.js';
 import { Button, Card, ErrorNote, Loading, SelectField, TextField } from '../components/ui.js';
 import { Tree } from '../components/Tree.js';
-import { DropZone } from '../components/DropZone.js';
+import { useDropSpot } from '../components/drive/DropLayer.js';
+import { UploadButton } from '../components/drive/UploadButton.js';
 import { useUploads } from '../lib/useUploads.js';
 
 const TOP_LEVEL = '';
@@ -110,7 +111,9 @@ export function SpacePage() {
   const { data: spaces, error, isPending } = useSpaces();
   const space = spaces?.find((s) => s.slug === spaceSlug);
   const { data: tree, error: treeError } = useSpaceTree(space?.id);
-  const { enqueue } = useUploads();
+  const { add } = useUploads();
+  const target = space && space.archivedAt === null && space.myRole !== 'viewer' ? { spaceId: space.id, parentId: null, name: space.name } : null;
+  const spot = useDropSpot(target, target ? `Add to ${target.name}` : `You can't add files to ${space?.name ?? 'this space'}`);
 
   if (isPending) return <Loading what="space" />;
   if (error) return <ErrorNote error={error} />;
@@ -163,11 +166,16 @@ export function SpacePage() {
     </>
   );
 
-  return canCreate ? (
-    <DropZone target={space.name} onFiles={(files) => enqueue(files, { spaceId: space.id, parentId: null })}>
-      <div className="flex flex-col gap-4">{body}</div>
-    </DropZone>
-  ) : (
-    <div className="flex flex-col gap-4">{body}</div>
+  return (
+    <div {...spot} className="flex flex-col gap-4">
+      {target && (
+        <div>
+          <UploadButton variant="secondary" label={`Choose files to upload to ${space.name}`} onFiles={(files) => void add(files, target)}>
+            Upload files
+          </UploadButton>
+        </div>
+      )}
+      {body}
+    </div>
   );
 }

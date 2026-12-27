@@ -118,5 +118,5 @@ export function formatBytes(bytes: number): string {
     value /= 1024;
     unit += 1;
   }
-  return `${value.toFixed(1)} ${units[unit]}`;
+  return `${value.toFixed(1).replace(/\.0$/, '')} ${units[unit]}`;
 }

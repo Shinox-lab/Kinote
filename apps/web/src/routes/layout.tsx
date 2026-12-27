@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Outlet, useRouterState } from '@tanstack/react-router';
-import { UploadPanel } from '../components/sidebar/UploadPanel.js';
+import { DropLayer } from '../components/drive/DropLayer.js';
+import { UploadTray } from '../components/drive/UploadTray.js';
 import { Sidebar } from '../components/sidebar/Sidebar.js';
 import { OpenSidebarButton } from '../components/sidebar/OpenSidebarButton.js';
 import {
@@ -39,7 +40,9 @@ export function WorkspaceLayout() {
   return (
     // Keyed by workspace: a switch drops the queue instead of sending its files to the other one.
     <UploadsProvider key={tenant.id}>
-      <Shell />
+      <DropLayer>
+        <Shell />
+      </DropLayer>
     </UploadsProvider>
   );
 }
@@ -228,8 +231,7 @@ function Shell() {
             </Suspense>
           )}
 
-          {/* The sidebar holds the upload panel; with it hidden, the panel floats so progress and refusals stay visible. */}
-          {!column && !slideOver && <UploadPanel floating />}
+          <UploadTray />
         </div>
       </TopBarPresenceContext.Provider>
     </ShellChromeContext.Provider>

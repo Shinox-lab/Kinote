@@ -7,12 +7,13 @@ import { FileTypeTile } from '../FileTypeTile.js';
 import { useUploads } from '../../lib/useUploads.js';
 import { loadExpanded, saveExpanded } from '../../lib/sidebar.js';
 import { useFile, usePage, useRefresh, useSpaceTree, useSpaces, useWorkspace } from '../../lib/queries.js';
-import { buildTree, canCreatePages, expandedFor, pasteParent, type TreeItem } from '../../lib/wiki.js';
+import { buildTree, canCreatePages, expandedFor, type TreeItem } from '../../lib/wiki.js';
 import { api, errorMessage } from '../../lib/api.js';
 import { canAdminister } from '../../lib/console.js';
 import { createNamedPage } from '../../lib/newPage.js';
 import { startWithTitleEdit } from '../../lib/pageUi.js';
 import { BookIcon, ChevronDownIcon, ChevronRightIcon, InboxIcon, PageIcon, PlusIcon } from '../icons.js';
+import { useDropSpot } from '../drive/DropLayer.js';
 import { AddMenu } from '../AddMenu.js';
 import { DocumentLink } from '../DocumentLink.js';
 import { Confirm } from '../lifecycle.js';
@@ -140,26 +141,23 @@ function PageNode({
   const selected = node.kind === 'file' && actions.selected.has(node.id);
   // Only a page can hold children, so only a page row takes a drop.
   const takesDrop = node.kind === 'page';
-  // Where files pasted on this row go: the page itself, or a file's folder.
-  const pasteTo = pasteParent(node);
+  // Files let go on a page go into it; on a file, into the branch around it.
+  const spot = useDropSpot(canAdd ? { spaceId, parentId: node.id, name: node.title } : null, canAdd ? `Add to ${node.title}` : `You can't add files to ${node.title}`);
   return (
-    <li>
+    <li {...(node.kind === 'page' ? spot : {})}>
       <div
         className="group flex items-center gap-0.5"
         style={{ paddingLeft: `${depth * INDENT_PX}px` }}
         data-file-id={node.kind === 'file' ? node.id : undefined}
         data-selected={selected ? 'true' : undefined}
-        // Firefox dispatches a paste on the body, so the focused row carries its target for the
-        // document listener in SpacesSection (Chrome targets the row itself).
-        data-paste-space={canAdd ? spaceId : undefined}
-        data-paste-parent={canAdd ? (pasteTo ?? '') : undefined}
-        data-paste-open={canAdd ? (pasteTo ?? '') : undefined}
         onDragOver={(e) => {
           if (!takesDrop || !carriesNode(e)) return;
           e.preventDefault();
           e.dataTransfer.dropEffect = 'move';
         }}
         onDrop={(e) => {
+          // Files from the computer are for the drop layer.
+          if (!carriesNode(e)) return;
           // A file row takes no drop: the page stays where it is.
           e.stopPropagation();
           if (!takesDrop) return;
@@ -279,12 +277,14 @@ function SpaceNode({
   // The tree is fetched only once the space is opened; the space being read also polls.
   const { data, error, isPending } = useSpaceTree(space.id, { enabled: open, refetchOnFocus: true, poll: isCurrent });
   const nodes = data?.nodes;
-  const { enqueue } = useUploads();
+  const { add } = useUploads();
   const items = nodes ? buildTree(nodes) : [];
   const canAdd = canCreatePages(space.myRole);
   const canArchiveDocuments = space.myRole === 'admin';
   const canArchiveSpace = canArchiveDocuments && space.kind !== 'inbox';
   const canSeeArchived = space.myRole === 'admin' || space.kind === 'inbox';
+
+  const spot = useDropSpot(canAdd ? { spaceId: space.id, parentId: null, name: space.name } : null, canAdd ? `Add to ${space.name}` : `You can't add files to ${space.name}`);
 
   // Opening a page reveals it: its parents open once per page, and the person can close them again.
   const revealedFor = useRef<string | undefined>(undefined);
@@ -297,11 +297,9 @@ function SpaceNode({
   }, [nodes, currentPageId, expanded, reveal]);
 
   return (
-    <li>
+    <li {...spot}>
       <div
         className="group flex items-center gap-0.5"
-        data-paste-space={canAdd ? space.id : undefined}
-        data-paste-open={canAdd ? space.id : undefined}
         onDragOver={(e) => {
           if (!carriesNode(e)) return;
           e.preventDefault();
@@ -345,7 +343,7 @@ function SpaceNode({
             onNewPage={() => actions.createPage({ spaceId: space.id, parentId: null })}
             onFiles={(picked) => {
               if (!open) toggle(space.id);
-              enqueue(picked, { spaceId: space.id, parentId: null });
+              void add(picked, { spaceId: space.id, parentId: null, name: space.name });
             }}
           />
         )}
@@ -390,7 +388,6 @@ export function SpacesSection() {
   const { data: page } = usePage(pageId);
   const { data: file } = useFile(fileId);
   const refresh = useRefresh();
-  const { enqueue } = useUploads();
   // The document being read, a page or a file: its space opens and its row is revealed.
   const currentDocId = pageId ?? fileId;
   const [expanded, setExpanded] = useState<Set<string>>(() => loadExpanded(tenant.id));
@@ -454,26 +451,6 @@ export function SpacesSection() {
       return next;
     });
   }
-
-  // Files pasted while a tree row has focus go under that row's folder. The listener is on the
-  // document because Firefox reports a paste on the body, not on the focused link.
-  useEffect(() => {
-    function onPaste(e: ClipboardEvent) {
-      const files = Array.from(e.clipboardData?.files ?? []);
-      if (files.length === 0) return;
-      const active = document.activeElement as HTMLElement | null;
-      if (active?.closest?.('input, textarea, [contenteditable="true"]')) return;
-      const row = active?.closest('[data-paste-space]') as HTMLElement | null;
-      const spaceId = row?.dataset.pasteSpace;
-      if (!row || !spaceId) return;
-      e.preventDefault();
-      enqueue(files, { spaceId, parentId: row.dataset.pasteParent || null, copy: true });
-      const openId = row.dataset.pasteOpen;
-      if (openId) setExpanded((prev) => (prev.has(openId) ? prev : new Set(prev).add(openId)));
-    }
-    document.addEventListener('paste', onPaste);
-    return () => document.removeEventListener('paste', onPaste);
-  }, [enqueue]);
 
   const move = useMutation({
     mutationFn: async (target: Dragged & { spaceId: string; parentId: string | null }) => {

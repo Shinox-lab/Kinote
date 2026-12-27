@@ -17,6 +17,9 @@ import { Button, ErrorNote, Loading } from './ui.js';
 import { blockSourcesExtension, setBlockSources, type BlockSource } from './editor/blockSources.js';
 import { linkTriggerExtension } from './editor/linkTrigger.js';
 import { editorLinkOf, openEditorLink } from './editor/externalLinks.js';
+import { useDropSpot } from './drive/DropLayer.js';
+import { namePasted, readDrop } from '../lib/pickFolder.js';
+import { useUploads } from '../lib/useUploads.js';
 import { dropTarget, filesOf, insertFiles } from './editor/filePaste.js';
 import { WikiMenus, type EditorPlace } from './editor/menus.js';
 import { EditorPlaceContext } from './editor/place.js';
@@ -98,7 +101,8 @@ function BoundEditor({
     // `sources` is a new array on every render; its content is the trigger.
   }, [editor, sourceKey]);
   const theme = useResolvedTheme();
-  const refresh = useRefresh();
+  const { add } = useUploads();
+  const textSpot = useDropSpot('own', 'Show in text');
   const liveDoc = useMemo(() => ({ ydoc: live.ydoc, awareness: live.provider.awareness }), [live]);
 
   // A duplicated or pasted drawing block gets its own drawing (D12): two blocks never share a scene.
@@ -125,19 +129,26 @@ function BoundEditor({
     if (files.length === 0 || (e.target as HTMLElement).closest?.('input, textarea, .drawing-block')) return;
     e.preventDefault();
     e.stopPropagation();
-    insertFiles(editor, files, { reference: editor.getTextCursorPosition().block.id, placement: 'after' }, place, refresh);
+    insertFiles(editor, namePasted(files, new Date()), { reference: editor.getTextCursorPosition().block.id, placement: 'after' }, place, add, true);
   };
   const onDropCapture = (e: DragEvent) => {
     if (!editable) return;
     const files = filesOf(e.dataTransfer);
     if (files.length === 0 || (e.target as HTMLElement).closest?.('input, textarea, .drawing-block')) return;
+    // A folder cannot show in text: the page takes it in, as anywhere else on the screen.
+    if (Array.from(e.dataTransfer.items).some((i) => i.webkitGetAsEntry?.()?.isDirectory)) {
+      e.preventDefault();
+      e.stopPropagation();
+      void readDrop(e.dataTransfer).then((picked) => add(picked, { spaceId: place.spaceId, parentId: place.pageId, name: 'This page' }));
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     const at = dropTarget(editor, { left: e.clientX, top: e.clientY }) ?? {
       reference: editor.getTextCursorPosition().block.id,
       placement: 'after' as const,
     };
-    insertFiles(editor, files, at, place, refresh);
+    insertFiles(editor, files, at, place, add);
   };
 
   // A read-only editor leaves link clicks to the browser, which would follow the
@@ -153,6 +164,7 @@ function BoundEditor({
 
   return (
     <div
+      {...(editable ? textSpot : {})}
       onClickCapture={onClickCapture}
       onPasteCapture={onPasteCapture}
       onDropCapture={onDropCapture}

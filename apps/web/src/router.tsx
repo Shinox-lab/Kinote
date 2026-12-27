@@ -191,7 +191,7 @@ const workspaceRoute = createRoute({
     if (!membership) throw redirect({ to: '/' });
     const ownLogin = me.partnerSignIn && !session.partnerSignIn ? { ownLogin: true as const } : {};
     saveSession({ ...session, ...ownLogin, tenantId: membership.tenant.id, tenantSlug: membership.tenant.slug });
-    return { tenant: membership.tenant, role: membership.role, partnerSignIn: me.partnerSignIn, account: accountPage(me) };
+    return { tenant: membership.tenant, role: membership.role, partnerSignIn: me.partnerSignIn, account: accountPage(me), maxUploadBytes: me.maxUploadBytes };
   },
   component: WorkspaceLayout,
 });

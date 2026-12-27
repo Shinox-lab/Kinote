@@ -74,6 +74,20 @@ export function useSpaceTree(
   });
 }
 
+/** One folder's contents (`parentId` null: the top of the space). The last known list shows while a new one loads. */
+export function useContents(spaceId: string | undefined, parentId: string | null, opts: { enabled?: boolean; poll?: boolean } = {}) {
+  const pollMs = useMemo(() => treePollInterval(), []);
+  return useQuery({
+    queryKey: useTenantKey('contents', spaceId, parentId),
+    queryFn: () => api.contents(spaceId!, parentId),
+    enabled: spaceId !== undefined && (opts.enabled ?? true),
+    staleTime: 0,
+    refetchOnWindowFocus: opts.poll ?? false,
+    // Something still being read settles soon; otherwise as often as the sidebar.
+    refetchInterval: (query) => (!opts.poll ? false : query.state.data?.items.some((i) => i.state === 'reading') ? 3_000 : pollMs),
+  });
+}
+
 /** A space's archived documents; the API answers editors and above only, so `enabled` follows the role. */
 export function useArchivedTree(spaceId: string | undefined, enabled: boolean) {
   return useQuery({

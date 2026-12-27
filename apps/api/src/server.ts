@@ -537,6 +537,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   app.register(authRoutes, {
     authRateLimit: opts.authRateLimit ?? DEFAULT_AUTH_RATE_LIMIT,
     signUpMode: opts.signUpMode ?? 'open',
+    maxUploadBytes: opts.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES,
     ...(opts.mailer ? { mailer: opts.mailer } : {}),
   });
   if (opts.devEmails) {

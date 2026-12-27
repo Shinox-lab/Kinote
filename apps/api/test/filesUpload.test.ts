@@ -78,6 +78,12 @@ describe('uploading and replacing files', () => {
   const documentRows = (tenantId: string) =>
     withTenantTx(tenantId, (tx) => tx.select().from(documents).where(and(eq(documents.tenantId, tenantId), eq(documents.kind, 'file'))));
 
+  test('tells the console the largest file it takes', async () => {
+    const { ownerHeaders } = await setup();
+    const me = await app.inject({ url: '/api/v1/me', headers: ownerHeaders });
+    assert.equal(me.json().maxUploadBytes, 1000);
+  });
+
   test('a member uploads a text file into a space: version extracting, bytes stored, job queued, audited', async () => {
     const { tenant, space, editor } = await setup();
     const res = await upload(editor.headers, { name: 'notes.txt', data: 'hello' }, { space_id: space.id });

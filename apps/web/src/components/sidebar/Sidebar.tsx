@@ -3,7 +3,6 @@ import { useNotifications, useReviewRequests, useReviews, useWorkspace } from '.
 import { BellIcon, CaptureIcon, HomeIcon, SearchIcon, SidebarIcon, ReviewsIcon } from '../icons.js';
 import { AccountRow } from './AccountRow.js';
 import { ROW, ROW_ACTIVE, RowContent } from './NavRow.js';
-import { UploadPanel } from './UploadPanel.js';
 import { SpacesSection } from './SpacesSection.js';
 import { WorkspaceMenu } from './WorkspaceMenu.js';
 
@@ -86,7 +85,6 @@ export function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
         <SpacesSection key={tenant.id} />
       </nav>
 
-      <UploadPanel />
       <AccountRow />
     </div>
   );

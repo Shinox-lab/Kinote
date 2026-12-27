@@ -104,9 +104,13 @@ test('an owner opens the link, writes and uploads, and sees no plan, members or 
   await expect(page.getByRole('heading', { level: 1, name: 'Website' })).toBeVisible();
   await expect(page.locator('[contenteditable="true"]')).toHaveCount(0);
 
-  // A file dropped on Home goes in their own space.
+  // A file added on Home asks where it goes, and offers only the space they may write in.
   await page.goto(home);
-  await page.getByLabel('Choose files to upload to Rose Spa').setInputFiles(docx('price-list.docx', uniqueSuffix(), 'Price list', 'A facial is 120.'));
+  await page.getByLabel('Choose files to upload', { exact: true }).setInputFiles(docx('price-list.docx', uniqueSuffix(), 'Price list', 'A facial is 120.'));
+  const where = page.getByRole('dialog', { name: 'Where should this file go?' });
+  await expect(where.getByRole('list', { name: 'Spaces' }).getByRole('listitem')).toHaveText([/Rose Spa/, /Internal/]);
+  await where.getByRole('button', { name: /Rose Spa/ }).click();
+  await where.getByRole('button', { name: 'Upload here' }).click();
   await expect(sidebar.getByRole('link', { name: /price-list/i }).first()).toBeVisible();
 
   // Addresses they could type.

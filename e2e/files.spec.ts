@@ -30,8 +30,7 @@ test('a file uploaded from the add menu is read, indexed and listed in the sideb
   await uploadThroughMenu(page, 'Docs', [file]);
 
   const panel = uploadPanel(page);
-  await expect(panel).toContainText('Leave report.pdf');
-  await expect(panel).toContainText('Indexed · v1');
+  await expect(panel).toContainText('Leave report.pdf uploaded');
   const row = treeLink(page, 'Leave report.pdf');
   await expect(row).toBeVisible();
   await row.click();
@@ -488,7 +487,7 @@ test('a search result for a file opens it on the page the text is on', async ({ 
   await expect(page.getByRole('region', { name: 'Preview' }).getByRole('textbox', { name: 'Page number' })).toHaveValue('2');
 });
 
-test('several files at once: a refused one, a copy and a good one do not stop each other; a network error can be retried', async ({
+test('several files at once: an empty one, a copy and a good one do not stop each other; a lost connection is tried again', async ({
   browser,
   request,
 }) => {
@@ -500,34 +499,35 @@ test('several files at once: a refused one, a copy and a good one do not stop ea
   const good = textFile('Good.txt', 'text/plain', `A good file ${world.suffix}.`);
   await uploadThroughMenu(page, 'Docs', [
     good,
-    textFile('Image.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"/>'),
-    textFile('Good copy.txt', 'text/plain', `A good file ${world.suffix}.`),
+    textFile('Empty.txt', 'text/plain', ''),
   ]);
   const panel = uploadPanel(page);
   const rowOf = (name: string) => panel.getByRole('listitem').filter({ hasText: name });
-  await expect(rowOf('Good.txt')).toContainText('Indexed · v1');
-  await expect(rowOf('Image.svg')).toContainText('This file type is not supported for security reasons.');
-  await expect(rowOf('Good copy.txt')).toContainText('Already here');
+  await expect(rowOf('Empty.txt')).toContainText('The file is empty.');
+  await expect(rowOf('Good.txt')).toContainText('Docs');
   await expect(treeLink(page, 'Good.txt')).toBeVisible();
+  await uploadThroughMenu(page, 'Docs', [good]);
+  await expect(rowOf('Good.txt').filter({ hasText: 'Already here' })).toBeVisible();
 
-  // The network drops once: the file says so, and "Try again" sends it.
-  let dropped = false;
+  // The connection stays lost: it is tried twice more by itself, then says so, and "Try again" sends it.
+  let lost = 0;
   await page.route('**/api/v1/files', async (route) => {
-    if (route.request().method() === 'POST' && !dropped) {
-      dropped = true;
+    if (route.request().method() === 'POST' && lost < 3) {
+      lost += 1;
       await route.abort();
     } else await route.continue();
   });
   await uploadThroughMenu(page, 'Docs', [textFile('Later.txt', 'text/plain', `Sent later ${world.suffix}.`)]);
   await expect(rowOf('Later.txt')).toContainText('Could not reach the server');
   await rowOf('Later.txt').getByRole('button', { name: 'Try Later.txt again' }).click();
-  await expect(rowOf('Later.txt')).toContainText('Indexed · v1');
+  await expect(rowOf('Later.txt')).toContainText('Docs');
+  await expect(treeLink(page, 'Later.txt')).toBeVisible();
 
-  // Moving around the console does not cancel what is queued.
-  await rowOf('Later.txt').getByRole('button', { name: 'Dismiss Later.txt' }).click();
+  // What went well leaves by itself; what did not stays until it is dismissed.
+  await page.mouse.move(400, 300);
   await expect(rowOf('Later.txt')).toHaveCount(0);
-  await rowOf('Image.svg').getByRole('button', { name: 'Dismiss Image.svg' }).click();
-  await expect(rowOf('Image.svg')).toHaveCount(0);
+  await rowOf('Empty.txt').getByRole('button', { name: 'Dismiss Empty.txt' }).click();
+  await expect(panel).toHaveCount(0);
 });
 
 test('an upload keeps going while the person moves to another screen', async ({ browser, request }) => {
@@ -544,7 +544,8 @@ test('an upload keeps going while the person moves to another screen', async ({ 
   await expect(uploadPanel(page)).toContainText('Uploading');
   await sidebar(page).getByRole('link', { name: 'Search', exact: true }).click();
   await page.waitForURL(/\/search$/);
-  await expect(uploadPanel(page).getByRole('listitem').filter({ hasText: 'Slow.txt' })).toContainText('Indexed · v1');
+  await expect(uploadPanel(page)).toContainText('Slow.txt uploaded');
+  await expect(treeLink(page, 'Slow.txt')).toBeVisible();
 });
 
 test('a file that cannot be drawn offers its download, and the rest of the screen works', async ({ browser, request }) => {
@@ -601,7 +602,7 @@ test('the add menu works from the keyboard: Enter opens it, Escape closes it and
   await expect(menu).toHaveCount(0);
   await expect(add).toBeFocused();
 
-  // Tab reaches "Upload file", and Enter opens the file chooser.
+  // Tab reaches "Upload files", and Enter opens the file chooser.
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
@@ -622,12 +623,12 @@ test('on a phone, where the sidebar is closed, uploads still show their progress
   await page.goto(`/w/${world.slug}/s/${world.spaceSlug}`);
   await page.getByLabel('Choose files to upload to Docs').setInputFiles([
     textFile('Phone.txt', 'text/plain', `From a phone ${world.suffix}.`),
-    textFile('Image.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"/>'),
+    textFile('Empty.txt', 'text/plain', ''),
   ]);
   const panel = uploadPanel(page);
   await expect(panel).toHaveCount(1);
-  await expect(panel.getByRole('listitem').filter({ hasText: 'Phone.txt' })).toContainText('Indexed · v1');
-  await expect(panel.getByRole('listitem').filter({ hasText: 'Image.svg' })).toContainText('not supported');
+  await expect(panel.getByRole('listitem').filter({ hasText: 'Phone.txt' })).toContainText('Docs');
+  await expect(panel.getByRole('listitem').filter({ hasText: 'Empty.txt' })).toContainText('The file is empty.');
   await context.close();
 });
 

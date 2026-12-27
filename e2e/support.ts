@@ -175,7 +175,7 @@ export function textFile(name: string, mimeType: string, text: string): TestFile
   return { name, mimeType, buffer: Buffer.from(text, 'utf8') };
 }
 
-/** The upload panel of the sidebar. */
+/** The tray of uploads, in the corner of every screen. */
 export function uploadPanel(page: Page): Locator {
   return page.getByRole('region', { name: 'Uploads' });
 }
@@ -187,9 +187,20 @@ export async function uploadThroughMenu(page: Page, spaceName: string, files: Te
   await side.getByRole('button', { name: `Add to ${spaceName}` }).click();
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),
-    side.getByRole('menuitem', { name: 'Upload file' }).click(),
+    side.getByRole('menuitem', { name: 'Upload files' }).click(),
   ]);
   await chooser.setFiles(files);
+}
+
+/** Lets files go over an element. Playwright cannot drag from the desktop, so the drop is made in the page. */
+export async function dropFiles(page: Page, on: Locator, files: { name: string; type: string; text: string }[], o: { release?: boolean } = {}): Promise<void> {
+  const data = await page.evaluateHandle((list) => {
+    const d = new DataTransfer();
+    for (const f of list) d.items.add(new File([f.text], f.name, { type: f.type }));
+    return d;
+  }, files);
+  await on.dispatchEvent('dragover', { dataTransfer: data });
+  if (o.release !== false) await on.dispatchEvent('drop', { dataTransfer: data });
 }
 
 /** A file through the api, for specs that are not about uploading. Returns its document id. */

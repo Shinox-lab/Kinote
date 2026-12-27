@@ -1,4 +1,4 @@
-import { homeUploadSpace } from '../lib/partnerSignIn.js';
+import { writableSpaces } from '../lib/places.js';
 import { useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import type { AttentionItem, AttentionReason, RecentItem, UpdateItem } from '@kinote/contracts';
@@ -6,7 +6,7 @@ import { useAttention, useRecent, useSpaces, useUpdates, useWorkspace } from '..
 import { loadSession } from '../lib/session.js';
 import { relativeTime, updateSentence } from '../lib/updates.js';
 import { authorColor } from '../lib/wiki.js';
-import { DropZone } from '../components/DropZone.js';
+import { UploadButton } from '../components/drive/UploadButton.js';
 import { useUploads } from '../lib/useUploads.js';
 import { DocumentLink } from '../components/DocumentLink.js';
 import { FileTypeTile } from '../components/FileTypeTile.js';
@@ -160,7 +160,7 @@ export function WorkspaceHomePage() {
   const { tenant } = useWorkspace();
   const { data: spaces, error, isPending } = useSpaces();
   const user = loadSession()?.user;
-  const { enqueue } = useUploads();
+  const { add } = useUploads();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [all, setAll] = useState(false);
@@ -173,7 +173,7 @@ export function WorkspaceHomePage() {
   if (error) return <ErrorNote error={error} />;
 
   const open = (spaces ?? []).filter((space) => space.archivedAt === null);
-  const dropTo = homeUploadSpace(open);
+  const canAdd = writableSpaces(open).length > 0;
   const first = user?.name.trim().split(/\s+/)[0];
   const date = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   const items = updates.data ?? [];
@@ -275,18 +275,14 @@ export function WorkspaceHomePage() {
     <>
       <AppTopBar crumbs={<span className="text-sm font-medium text-fg">Home</span>} />
       <div className="mx-auto w-full max-w-[820px]">
-        {dropTo ? (
-          <DropZone
-            target={dropTo.kind === 'inbox' ? 'your Inbox' : dropTo.name}
-            onFiles={(files) => enqueue(files, { spaceId: dropTo.id, parentId: null })}
-            buttonVariant="primary"
-            align="end"
-          >
-            {content}
-          </DropZone>
-        ) : (
-          content
+        {canAdd && (
+          <div className="mb-3 flex justify-end">
+            <UploadButton label="Choose files to upload" onFiles={(files) => void add(files, null)}>
+              Upload files
+            </UploadButton>
+          </div>
         )}
+        {content}
       </div>
     </>
   );

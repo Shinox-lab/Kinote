@@ -306,3 +306,10 @@
   --bn-colors-side-menu: var(--muted);
   --bn-font-family: var(--font-sans);
 }
+
+/* Where files held over the screen would land. */
+[data-drop-over] {
+  border-radius: 8px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

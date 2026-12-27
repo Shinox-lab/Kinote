@@ -255,6 +255,8 @@ export const MeResponseSchema = z.object({
   partnerSignIn: z.boolean(),
   /** For someone a partner let in who may have a login of their own: `offered` to set one up, or `set`. */
   ownLogin: z.enum(['offered', 'set']).optional(),
+  /** The largest file this Kinote takes, so the console can say so before sending one. */
+  maxUploadBytes: z.number().int(),
 });
 export type MeResponse = z.infer<typeof MeResponseSchema>;
 
