@@ -220,4 +220,6 @@ export {
 export { delegating, modelFactoriesFrom, ModelProviders, type ModelFactories } from './models/providers.js';
 export { EDITABLE_BLOCK_TYPES, replaceInBlock } from './edit/replaceInBlock.js';
 export { buildExport, type BuildExportOptions } from './export/buildExport.js';
-export { collectWorkspace, inboxItemIncluded, INBOX_FOLDER, type ExportDoc, type ExportPlan } from './export/collect.js';
+export { collectWorkspace, inboxItemIncluded, splitExt, INBOX_FOLDER, type ExportDoc, type ExportPlan } from './export/collect.js';
+export { contentsZip, type ContentsZipPlan } from './export/contentsZip.js';
+export { PathAllocator, safeName } from './export/paths.js';

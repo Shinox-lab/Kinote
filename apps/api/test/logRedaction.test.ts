@@ -9,6 +9,7 @@ describe('secrets in request URLs never reach the log', () => {
     expect(loggableUrl('/api/v1/files/123')).toBe('/api/v1/files/123');
     expect(loggableUrl('/api/v1/agent-files/eyJ0.c2ln')).toBe('/api/v1/agent-files/[redacted]');
     expect(loggableUrl('/api/v1/agent-uploads/eyJ0.c2ln?x=1')).toBe('/api/v1/agent-uploads/[redacted]?x=1');
+    expect(loggableUrl('/api/v1/zip/AbC_d-')).toBe('/api/v1/zip/[redacted]');
   });
 
   test('the request log line of a media request has no token', async () => {

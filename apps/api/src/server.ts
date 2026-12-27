@@ -262,8 +262,9 @@ import { startExport, listExports, downloadExport, createExportLink, downloadExp
 import { ExportSchema, ExportListSchema } from '@kinote/contracts';
 import { invalidateTreeCache } from './treeCache.js';
 import { createFolder, getContents, moveContents } from './routes/contents.js';
+import { createZipLink, downloadZip } from './routes/contentsZip.js';
 import { listTrash, restoreContents, trashContents } from './routes/trash.js';
-import { ContentsResponseSchema, MoveContentsResponseSchema, RestoreContentsResponseSchema, TrashContentsResponseSchema, TrashResponseSchema } from '@kinote/contracts';
+import { ZipLinkSchema, ContentsResponseSchema, MoveContentsResponseSchema, RestoreContentsResponseSchema, TrashContentsResponseSchema, TrashResponseSchema } from '@kinote/contracts';
 
 import { answerPassages } from './search/ask.js';
 import { getCollabTokenSecret, type CollabClient } from '@kinote/shared';
@@ -428,7 +429,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     logger: fastifyLogger(opts.logger),
     trustProxy: trustProxyOption(opts.trustProxy),
     // An external id is up to 256 characters, each up to four bytes, each byte `%XX`: the default (100) would refuse legal ids.
-    routerOptions: { maxParamLength: 4096 },
+    routerOptions: { maxParamLength: 6144 },
   });
   registerErrorHandler(app);
   listSignedInRoutes(app);
@@ -639,6 +640,15 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     const res = await trashContents(actor, req.body, (err) => req.log.error({ err }, 'deleting an item failed'));
     invalidateTreeCache(actor.tenantId);
     return reply.send(parseReply(TrashContentsResponseSchema, res));
+  });
+
+  // Reading, like the workspace export, so it still works while the workspace is suspended.
+  app.post('/api/v1/contents/zip', { config: { whenSuspended: 'allow' }, onRequest: requestLimit('zip', 20) }, async (req, reply) =>
+    reply.send(parseReply(ZipLinkSchema, await createZipLink(actorOf(req), req.body, getCollabTokenSecret())))
+  );
+  app.get('/api/v1/zip/:token', { config: { auth: 'public', whenSuspended: 'allow' } }, async (req, reply) => {
+    const { stream, headers } = await downloadZip(String((req.params as any).token), getCollabTokenSecret(), fileDeps().storage, (err) => req.log.error({ err }, 'writing a zip failed'));
+    return reply.headers(headers).send(stream);
   });
 
   app.get('/api/v1/trash', async (req, reply) => reply.send(parseReply(TrashResponseSchema, await listTrash(actorOf(req), req.query))));

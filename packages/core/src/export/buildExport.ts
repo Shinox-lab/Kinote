@@ -49,7 +49,7 @@ export async function buildExport(o: BuildExportOptions): Promise<{ objectKey: s
   // Surface an upload failure at once instead of after the whole build.
   let uploadError: unknown = null;
   uploading.catch((err: unknown) => (uploadError = err));
-  const put = (p: string, data: string | Buffer) => {
+  const put: Put = (p, data) => {
     if (uploadError) throw uploadError;
     zip.addBuffer(Buffer.isBuffer(data) ? data : Buffer.from(data, 'utf8'), `${root}/${p}`, { mtime: o.now });
   };
@@ -79,15 +79,7 @@ export async function buildExport(o: BuildExportOptions): Promise<{ objectKey: s
     await step();
   }
 
-  for (const doc of exported) {
-    if (!doc.isCollection) continue;
-    const fields = plan.collections.get(doc.id) ?? [];
-    const rows = exported
-      .filter((d) => d.parentId === doc.id && d.kind === 'page')
-      .map((d) => ({ title: d.title, path: d.path, values: rowValues.get(d.id) ?? {} }));
-    const csvPath = plan.paths.claim(path.posix.dirname(doc.path), safeName(doc.title), 'csv');
-    put(csvPath, collectionCsv(fields, rows));
-  }
+  putCollections(exported, plan, rowValues, put);
 
   for (const space of plan.spaces) {
     const threads = await spaceThreads(o.tenantId, exported.filter((d) => d.spaceId === space.id && d.kind === 'page'), plan);
@@ -130,37 +122,91 @@ export async function buildExport(o: BuildExportOptions): Promise<{ objectKey: s
   return { objectKey, sizeBytes, manifest };
 }
 
+type Put = (p: string, data: string | Buffer) => void;
+/** What writing a page needs of the plan it belongs to. */
+export type PagePlan = Pick<ExportPlan, 'paths' | 'userNames' | 'groupNames' | 'collections'>;
+/** A page's content: the live document's, or a version's. */
+export interface PageContent {
+  blocks: BlockLike[];
+  scenes: Record<string, DrawingElement[]>;
+  /** Raw field values by field id. */
+  values: Map<string, unknown>;
+}
+
+/** Each exported collection as a CSV beside its page. */
+export function putCollections(exported: ExportDoc[], plan: PagePlan, rowValues: Map<string, Record<string, unknown>>, put: Put): void {
+  for (const doc of exported) {
+    if (!doc.isCollection) continue;
+    const fields = plan.collections.get(doc.id) ?? [];
+    const rows = exported
+      .filter((d) => d.parentId === doc.id && d.kind === 'page')
+      .map((d) => ({ title: d.title, path: d.path, values: rowValues.get(d.id) ?? {} }));
+    const csvPath = plan.paths.claim(path.posix.dirname(doc.path), safeName(doc.title), 'csv');
+    put(csvPath, collectionCsv(fields, rows));
+  }
+}
+
+/** A page as it is now. */
+export async function livePageContent(tenantId: string, pageId: string): Promise<PageContent> {
+  const { state, values } = await withTenantTx(tenantId, async (tx) => {
+    const [row] = await tx.select({ state: pages.ydocState }).from(pages).where(and(eq(pages.tenantId, tenantId), eq(pages.documentId, pageId)));
+    const vals = await tx
+      .select({ fieldId: pageFieldValues.fieldId, value: pageFieldValues.value })
+      .from(pageFieldValues)
+      .where(and(eq(pageFieldValues.tenantId, tenantId), eq(pageFieldValues.pageId, pageId)));
+    return { state: row?.state ?? null, values: vals };
+  });
+  const ydoc = new Y.Doc();
+  if (state) Y.applyUpdate(ydoc, state);
+  const blocks = editor.yDocToBlocks(ydoc, 'document-store') as BlockLike[];
+  return { blocks, scenes: versionDrawings(blocks, ydoc) ?? {}, values: new Map(values.map((v) => [v.fieldId, v.value])) };
+}
+
 /** One page's `.md` file (front matter and body); writes its drawings beside it. */
 async function pageFile(
   doc: ExportDoc,
   plan: ExportPlan,
   byId: Map<string, ExportDoc>,
   o: BuildExportOptions,
-  put: (p: string, data: string | Buffer) => void,
+  put: Put,
   unresolved: ExportManifest['unresolved_links'],
   rowValues: Map<string, Record<string, unknown>>
 ): Promise<string> {
-  const { state, values } = await withTenantTx(o.tenantId, async (tx) => {
-    const [row] = await tx.select({ state: pages.ydocState }).from(pages).where(and(eq(pages.tenantId, o.tenantId), eq(pages.documentId, doc.id)));
-    const vals = await tx
-      .select({ fieldId: pageFieldValues.fieldId, value: pageFieldValues.value })
-      .from(pageFieldValues)
-      .where(and(eq(pageFieldValues.tenantId, o.tenantId), eq(pageFieldValues.pageId, doc.id)));
-    return { state: row?.state ?? null, values: vals };
-  });
-  const ydoc = new Y.Doc();
-  if (state) Y.applyUpdate(ydoc, state);
-  const blocks = editor.yDocToBlocks(ydoc, 'document-store') as BlockLike[];
+  const { fields, body } = await writePage(doc, await livePageContent(o.tenantId, doc.id), { plan, byId, put, unresolved, rowValues, renderDrawingSvg: o.renderDrawingSvg });
+  const meta: Record<string, unknown> = {
+    title: doc.title,
+    kinote_id: doc.id,
+    kinote_status: doc.status,
+    created: doc.createdAt.toISOString(),
+    updated: doc.updatedAt.toISOString(),
+    author: doc.authorName,
+  };
+  for (const [name, value] of Object.entries(fields)) meta[OWN_KEYS.has(name) ? `${name} (field)` : name] = value;
+  return `${frontMatter(meta)}\n${body}`;
+}
 
+/** A page's Markdown body and, for a row of an exported collection, its field values; writes its drawings beside it. */
+export async function writePage(
+  doc: ExportDoc,
+  { blocks, scenes, values }: PageContent,
+  w: {
+    plan: PagePlan;
+    byId: Map<string, ExportDoc>;
+    put: Put;
+    unresolved: ExportManifest['unresolved_links'];
+    rowValues: Map<string, Record<string, unknown>>;
+    renderDrawingSvg: BuildExportOptions['renderDrawingSvg'];
+  }
+): Promise<{ fields: Record<string, unknown>; body: string }> {
+  const { plan, byId, put } = w;
   // Drawings first: the body links their SVG only when one could be drawn.
   const drawingPaths = new Map<string, { excalidraw: string; svg: string | null }>();
-  const scenes = versionDrawings(blocks, ydoc) ?? {};
   const titles = drawingTitles(blocks);
   for (const [drawingId, elements] of Object.entries(scenes)) {
     const base = safeName(titles.get(drawingId) || 'Drawing');
     const excalidraw = plan.paths.claim(doc.folder, base, 'excalidraw');
     put(excalidraw, `${JSON.stringify({ type: 'excalidraw', version: 2, source: 'kinote', elements, appState: {}, files: {} }, null, 2)}\n`);
-    const markup = await o.renderDrawingSvg(elements);
+    const markup = await w.renderDrawingSvg(elements);
     let svg: string | null = null;
     if (markup) {
       svg = plan.paths.claim(doc.folder, path.posix.basename(excalidraw, '.excalidraw'), 'svg');
@@ -183,38 +229,29 @@ async function pageFile(
     hasSvg: (id) => !!drawingPaths.get(id)?.svg,
   };
   const { body, unresolved: missing } = await pageToMarkdown(blocks, ctx);
-  for (const m of missing) unresolved.push({ from_id: doc.id, target_id: m.targetId, text: m.text });
+  for (const m of missing) w.unresolved.push({ from_id: doc.id, target_id: m.targetId, text: m.text });
 
-  const meta: Record<string, unknown> = {
-    title: doc.title,
-    kinote_id: doc.id,
-    kinote_status: doc.status,
-    created: doc.createdAt.toISOString(),
-    updated: doc.updatedAt.toISOString(),
-    author: doc.authorName,
-  };
+  const fields: Record<string, unknown> = {};
   const parent = doc.parentId ? byId.get(doc.parentId) : undefined;
   if (parent?.isCollection) {
-    const raw = new Map(values.map((v) => [v.fieldId, v.value]));
     // The CSV's form: page fields as titles (the front matter's relative links are relative to the row page).
     const exportedValues: Record<string, unknown> = {};
     for (const field of plan.collections.get(parent.id) ?? []) {
+      const raw = values.get(field.id);
       const value = fieldValueForExport(
         field,
-        raw.get(field.id),
+        raw,
         { user: (id) => plan.userNames.get(id), pagePath: (id) => byId.get(id)?.path, pageTitle: (id) => byId.get(id)?.title },
         doc.path
       );
       if (value === undefined || (Array.isArray(value) && value.length === 0)) continue;
       exportedValues[field.name] =
-        field.type === 'page' && Array.isArray(raw.get(field.id))
-          ? (raw.get(field.id) as unknown[]).map((id) => byId.get(String(id))?.title).filter((t): t is string => !!t)
-          : value;
-      meta[OWN_KEYS.has(field.name) ? `${field.name} (field)` : field.name] = value;
+        field.type === 'page' && Array.isArray(raw) ? raw.map((id) => byId.get(String(id))?.title).filter((t): t is string => !!t) : value;
+      fields[field.name] = value;
     }
-    rowValues.set(doc.id, exportedValues);
+    w.rowValues.set(doc.id, exportedValues);
   }
-  return `${frontMatter(meta)}\n${body}`;
+  return { fields, body };
 }
 
 /** Each drawing block's title by drawing id (children included). */

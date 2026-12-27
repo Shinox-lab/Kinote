@@ -55,7 +55,7 @@ export function serializeError(err: unknown, depth = 0): SerializedError {
 }
 
 /** Media and agent links carry their credential in the path: logged, it would work for anyone reading the log. */
-const SECRET_PATHS = /^(\/api\/v1\/(?:media|agent-files|agent-uploads)\/)[^/?#]+/;
+const SECRET_PATHS = /^(\/api\/v1\/(?:media|zip|agent-files|agent-uploads)\/)[^/?#]+/;
 
 /** A request URL as logged, with any secret path segment replaced. */
 export function loggableUrl(url: string): string {

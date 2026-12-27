@@ -116,3 +116,9 @@ export const RestoreContentsResponseSchema = z.object({
   failed: z.array(ContentsFailureSchema),
 });
 export type RestoreContentsResponse = z.infer<typeof RestoreContentsResponseSchema>;
+
+export const MAX_ZIP_FILES = 500;
+export const MAX_ZIP_BYTES = 1024 ** 3;
+/** Reply of POST /api/v1/contents/zip: a link that works for a minute, and what the zip will hold. */
+export const ZipLinkSchema = z.object({ url: z.string(), name: z.string(), files: z.number().int(), bytes: z.number().int() });
+export type ZipLink = z.infer<typeof ZipLinkSchema>;
