@@ -59,7 +59,7 @@ export function LifecycleMenu({
   const all: (MenuItem | false)[] = [
     controls.move && { label: 'Rename', onSelect: () => setAsking('rename') },
     controls.move && { label: 'Move to…', onSelect: () => void actions.askMoveOne(page) },
-    page.archivedAt === null && { label: 'Download', onSelect: () => void actions.download([{ id: page.id, kind: 'page', title: page.title, itemsInside: 0, inText: false, versionId: null }]) },
+    page.archivedAt === null && { label: 'Download', onSelect: () => void actions.download([{ id: page.id, kind: 'page', title: page.title, itemsInside: 0, versionId: null }]) },
     { label: 'Copy link', onSelect: () => void actions.copyLink({ id: page.id, kind: 'page' }) },
     // Pages in the Inbox are one person's: they can't be collections.
     controls.move && !page.collection && space?.kind !== 'inbox' && { label: 'Turn into a collection', onSelect: () => void collect() },

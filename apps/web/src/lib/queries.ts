@@ -100,6 +100,11 @@ export function useContents(spaceId: string | undefined, parentId: string | null
   });
 }
 
+/** The pages that show a file, or a file in this folder. */
+export function useUsedOn(id: string) {
+  return useQuery({ queryKey: useTenantKey('used-on', id), queryFn: () => api.usedOn([id]), staleTime: 0 });
+}
+
 /** What is in Trash that the person may restore, by name when `q` is not empty. The last known list shows while another loads. */
 export function useTrash(q: string) {
   return useQuery({ queryKey: useTenantKey('trash', q), queryFn: () => api.trash(q), staleTime: 0, placeholderData: keepPreviousData });

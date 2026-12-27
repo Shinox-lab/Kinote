@@ -4,7 +4,7 @@ import { guardTitle } from './titleGuard.js';
 import { Database } from '@hocuspocus/extension-database';
 import { and, eq, sql } from 'drizzle-orm';
 import * as Y from 'yjs';
-import { isFixedFolder, openYDoc, pageHasText } from '@kinote/core';
+import { embeddedFileIds, isFixedFolder, listPageFiles, openYDoc, pageHasText } from '@kinote/core';
 import { documents, withTenantTx, pages, pageFieldValues } from '@kinote/db';
 import { AppError, EDITOR_FORMAT, EDITOR_FORMAT_PARAM, FIELDS_MAP, mayWriteFormat, storableFields } from '@kinote/contracts';
 import { DEFAULT_COLLAB_MAX_MESSAGE_BYTES, parseDocumentName } from '@kinote/shared';
@@ -91,6 +91,7 @@ function pageStateStore(): Database {
     async store({ documentName, state }) {
       const { tenantId, pageId } = requireDocumentName(documentName);
       const bytes = Buffer.from(state);
+      const ydoc = openYDoc(bytes);
       await withTenantTx(tenantId, async (tx) => {
         // A store that changes the stored state also marks the page
         // live-changed (R20), so a snapshot that read the older state just
@@ -98,7 +99,7 @@ function pageStateStore(): Database {
         // it. Identical bytes change nothing and are not written again.
         const changed = await tx
           .update(pages)
-          .set({ ydocState: bytes, hasText: pageHasText(openYDoc(bytes)), liveUpdatedAt: sql`now()`, liveChangedSinceSnapshot: true })
+          .set({ ydocState: bytes, hasText: pageHasText(ydoc), filesListedAt: sql`now()`, liveUpdatedAt: sql`now()`, liveChangedSinceSnapshot: true })
           .where(
             and(
               eq(pages.tenantId, tenantId),
@@ -107,9 +108,12 @@ function pageStateStore(): Database {
             )
           )
           .returning({ id: pages.documentId });
-        // Collection views read field values from this mirror, kept in the
-        // same transaction as the state it mirrors.
-        if (changed.length > 0) await mirrorFieldValues(tx, tenantId, pageId, state);
+        // Collection views read field values from this mirror, and "where is this file used" the list of files,
+        // both kept in the same transaction as the state they come from.
+        if (changed.length > 0) {
+          await mirrorFieldValues(tx, tenantId, pageId, state);
+          await listPageFiles(tx, tenantId, pageId, embeddedFileIds(ydoc));
+        }
       });
     },
   });

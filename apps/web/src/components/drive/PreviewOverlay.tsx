@@ -89,7 +89,7 @@ export function PreviewOverlay({ fileId }: { fileId: string }) {
     else if (action === 'newVersion') picker.current?.click();
     else if (action === 'delete') {
       const next = files[at + 1] ?? files[at - 1];
-      actions.remove([item], here, () => (next ? show(next.id) : close()));
+      actions.remove([item], () => (next ? show(next.id) : close()));
     }
   };
   const LABEL: Partial<Record<ItemAction, string>> = { rename: 'Rename', move: 'Move to…', copyLink: 'Copy link', newVersion: 'Upload new version', delete: 'Delete' };
@@ -144,7 +144,7 @@ export function PreviewOverlay({ fileId }: { fileId: string }) {
           </div>
         )}
         {shown && file && (
-          <button type="button" className={`${BUTTON} max-md:hidden`} onClick={() => void actions.download([{ id: file.id, kind: 'file', title: file.title, itemsInside: 0, inText: false, versionId: shown.id }])}>
+          <button type="button" className={`${BUTTON} max-md:hidden`} onClick={() => void actions.download([{ id: file.id, kind: 'file', title: file.title, itemsInside: 0, versionId: shown.id }])}>
             Download
           </button>
         )}

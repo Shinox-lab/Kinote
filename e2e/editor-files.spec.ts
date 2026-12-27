@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { call, createPageInSpace, editorOf, openAs, seedWorld, treeLink, uploadViaApi } from './support.js';
+import { addMember, call, createPageInSpace, editorOf, expectConnected, openAs, rowOf, seedWorld, treeLink, uploadViaApi } from './support.js';
 
 /** A paste of real File objects from the desktop, as the browser sees it. */
 async function pasteFiles(
@@ -136,4 +136,46 @@ test('a dropped file lands at the drop point and is previewed in place', async (
   await expect(editorOf(page).getByRole('link', { name: /Dropped notes\.txt/ })).toBeVisible();
   await expect(page.getByText(`dropped preview ${world.suffix}`)).toBeVisible();
   await expect(page.getByText('Drop here')).toBeVisible();
+});
+
+test('a file a page shows: deleting it names the page, the page says it is in Trash, and it comes back from there', async ({ browser, request }) => {
+  const world = await seedWorld(request, { reviewRequired: false });
+  const viewer = await addMember(request, world, 'Vera Viewer', 'viewer');
+  const page = await openAs(browser, world, world.owner);
+  const pageId = await createPageInSpace(page, world, 'Opening hours');
+  await expectConnected(page);
+  await editorOf(page).click();
+  await pasteFiles(page, [{ name: 'Hours.txt', mimeType: 'text/plain', text: `Open from nine ${world.suffix}` }]);
+  await expect(editorOf(page).getByText('Hours.txt')).toBeVisible();
+  await expect(page.getByText(`Open from nine ${world.suffix}`)).toBeVisible();
+  // Long enough for the page to have been stored.
+  await page.waitForTimeout(1500);
+
+  await page.goto(`/w/${world.slug}/s/${world.spaceSlug}`);
+  await rowOf(page, 'Opening hours').getByRole('link').first().click();
+  await expect(page).toHaveURL(new RegExp(pageId));
+  const row = rowOf(page, 'Hours.txt');
+  await expect(row).toContainText('In text');
+  await row.getByRole('button', { name: 'Actions for Hours.txt' }).click();
+  await page.getByRole('menuitem', { name: 'Details' }).click();
+  const details = page.getByRole('complementary', { name: 'Details of Hours.txt' });
+  await expect(details.getByRole('list', { name: 'Shown on' }).getByRole('link', { name: 'Opening hours' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await row.getByRole('button', { name: 'Actions for Hours.txt' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  const ask = page.getByRole('dialog');
+  await expect(ask).toContainText('It is shown on “Opening hours”.');
+  await ask.getByRole('button', { name: 'Delete' }).click();
+  await expect(row).toHaveCount(0);
+  await expect(editorOf(page)).toContainText('This file is in Trash');
+
+  const reader = await openAs(browser, world, viewer);
+  await reader.goto(`/w/${world.slug}/p/${pageId}`);
+  await expect(reader.locator('.bn-editor')).toContainText('This file is in Trash');
+  await expect(reader.getByRole('button', { name: 'Restore' })).toHaveCount(0);
+
+  await editorOf(page).getByRole('button', { name: 'Restore' }).click();
+  await expect(page.getByText(`Open from nine ${world.suffix}`)).toBeVisible();
+  await expect(rowOf(page, 'Hours.txt')).toBeVisible();
 });

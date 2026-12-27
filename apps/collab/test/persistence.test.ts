@@ -1,4 +1,6 @@
 import { describe, test, afterEach, expect } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
+import { pageFiles, pages, withTenantTx } from '@kinote/db';
 import { getCollabTokenSecret } from '@kinote/shared';
 import { createCollabServer, type CollabServer } from '../src/server.js';
 import { connectClient, type ConnectedClient } from './support/wsClient.js';
@@ -69,5 +71,23 @@ describe('collab persistence', () => {
     clients.push(reader);
     expect(fragmentText(reader.doc)).toContain(TEXT);
     expect(readBlocks(reader.doc).map((b) => b.id)).toContain('persisted-paragraph');
+  });
+
+  test('storing a page lists the files it shows', async () => {
+    const w = await buildCollabWorld(app);
+    const { port } = await start();
+    const client = await connectClient({ port, documentName: w.docName(w.pageA.id), token: w.token(w.pageA.id, 'user', w.editor.userId) });
+    clients.push(client);
+    const FILE = 'aaaaaaaa-2222-4333-8444-555555555555';
+    const listed = () =>
+      withTenantTx(w.tenant.id, async (tx) => ({
+        files: (await tx.select().from(pageFiles).where(eq(pageFiles.pageId, w.pageA.id))).map((r) => r.fileId),
+        current: (await tx.select({ now: sql<boolean>`${pages.filesListedAt} >= ${pages.liveUpdatedAt}` }).from(pages).where(eq(pages.documentId, w.pageA.id)))[0]!.now,
+      }));
+    writeBlocks(client.doc, [{ id: 'e', type: 'fileEmbed', props: { documentId: FILE, name: 'x' }, content: [], children: [] }, { id: 'p', type: 'paragraph', text: 'x' }]);
+    await waitFor(async () => (await listed()).files.length === 1, 8000);
+    expect(await listed()).toEqual({ files: [FILE], current: true });
+    writeBlocks(client.doc, [{ id: 'p', type: 'paragraph', text: 'x' }]);
+    await waitFor(async () => (await listed()).files.length === 0, 8000);
   });
 });

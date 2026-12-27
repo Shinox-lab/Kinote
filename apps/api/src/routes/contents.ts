@@ -5,6 +5,7 @@ import {
   captures,
   collections,
   documents,
+  pageFiles,
   pages,
   rowsOf,
   spaces,
@@ -28,14 +29,13 @@ import {
 } from '@kinote/contracts';
 import {
   assertValidUuid,
-  embeddedFileIds,
   fixedFolderIds,
   isTenantAdmin,
-  openYDoc,
   pageSlugScope,
   requireDocumentRole,
   requireSpaceRole,
   settleHasText,
+  settlePageFiles,
   slugWords,
   type Actor,
   type SpaceAccess,
@@ -155,11 +155,8 @@ async function itemsIn(tx: DbTransaction, actor: Actor, { space, effectiveRole }
   const paused = await indexingPausedIn(tx, actor.tenantId);
   let shown = new Set<string>();
   if (parentId !== null && rows.some((r) => r.doc.kind === 'file')) {
-    const [parent] = await tx
-      .select({ ydocState: pages.ydocState })
-      .from(pages)
-      .where(and(eq(pages.tenantId, actor.tenantId), eq(pages.documentId, parentId)));
-    if (parent) shown = new Set(embeddedFileIds(openYDoc(parent.ydocState)));
+    await settlePageFiles(tx, actor.tenantId, { pageIds: [parentId] });
+    shown = new Set((await tx.select({ id: pageFiles.fileId }).from(pageFiles).where(and(eq(pageFiles.tenantId, actor.tenantId), eq(pageFiles.pageId, parentId)))).map((r) => r.id));
   }
 
   const items = rows.map((r) => {

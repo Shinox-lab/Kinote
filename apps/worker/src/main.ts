@@ -6,6 +6,7 @@ import { runWorkerLoop } from './runner.js';
 import { LIMIT_SWEEP_INTERVAL_MS, runLimitNotices } from './limitNotices.js';
 import { PARTNER_PURGE_INTERVAL_MS, runPartnerPurge } from './partnerPurge.js';
 import { CHANGES_PRUNE_INTERVAL_MS, pruneDocumentChanges } from './changesPrune.js';
+import { PAGE_FILES_INTERVAL_MS, runPageFilesSweep } from './pageFilesSweep.js';
 import { scheduleSweep } from './schedule.js';
 
 const POLL_INTERVAL_MS = 1000;
@@ -74,6 +75,15 @@ async function main(): Promise<void> {
     failed: 'clearing old changes failed',
   });
 
+  // Which files pages show, for pages saved by a server that did not keep it.
+  const pageFilesSweep = scheduleSweep({
+    intervalMs: PAGE_FILES_INTERVAL_MS,
+    signal: controller.signal,
+    run: () => runPageFilesSweep({ log: sweepLog }),
+    log: sweepLog,
+    failed: "listing pages' files failed",
+  });
+
   console.log(`[worker] started (router: ${config.ROUTER_PROVIDER} ${modelCache.current().routerModel ?? ''})`.trimEnd());
   try {
     await runWorkerLoop({
@@ -93,7 +103,7 @@ async function main(): Promise<void> {
     });
   } finally {
     controller.abort();
-    await Promise.all([limitSweep, purgeSweep, changesSweep]);
+    await Promise.all([limitSweep, purgeSweep, changesSweep, pageFilesSweep]);
     stopModelRefresh();
     await closeDb();
   }

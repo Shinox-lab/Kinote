@@ -26,7 +26,7 @@ export function NeedsPlace() {
   // What has gone since it was picked is not picked any more.
   const chosen = data.items.filter((i) => picked.has(i.id));
   const place = (items: Item[]) => actions.askMove(items, { spaceId: items[0]!.spaceId, parentId: null, folder: null }, () => setPicked(new Set()));
-  const remove = (items: Item[]) => actions.remove(items, { spaceId: items[0]!.spaceId, parentId: null, folder: null }, () => setPicked(new Set()));
+  const remove = (items: Item[]) => actions.remove(items, () => setPicked(new Set()));
   const toggle = (id: string) =>
     setPicked((now) => {
       const next = new Set(now);

@@ -3,8 +3,10 @@ import type { FileDetails, FileVersion } from '@kinote/contracts';
 import { documentHref } from '../../lib/documentLink.js';
 import { formatBytes, publishedVersionId } from '../../lib/fileUi.js';
 import { useFile, useSpaces, useWorkspace } from '../../lib/queries.js';
+import { useContentsActions } from '../../lib/useContentsActions.js';
 import { inlineViewerFor } from '../../lib/viewers.js';
 import { FileTypeTile } from '../FileTypeTile.js';
+import { Button } from '../ui.js';
 import { FileViewer } from '../../viewers/FileViewer.js';
 
 /**
@@ -57,6 +59,7 @@ function EmbedHeader({
  */
 export function FileEmbedView({ documentId, name, error }: { documentId: string; name: string; error: string }) {
   const { data: spaces = [] } = useSpaces();
+  const actions = useContentsActions();
   const { data: file, error: loadError, isPending } = useFile(documentId || undefined);
 
   if (!documentId) {
@@ -96,6 +99,23 @@ export function FileEmbedView({ documentId, name, error }: { documentId: string;
   }
 
   const role = spaces.find((s) => s.id === file.spaceId)?.myRole ?? null;
+  if (file.archivedAt !== null) {
+    return (
+      <div className="my-2 flex items-center gap-3 rounded-lg border border-line bg-surface p-3" data-file-embed>
+        <FileTypeTile name={file.title} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium text-fg">{file.title}</p>
+          <p className="text-xs text-muted">This file is in Trash</p>
+        </div>
+        {role !== null && role !== 'viewer' && (
+          <Button variant="secondary" onClick={() => void actions.restore([file.id])}>
+            Restore
+          </Button>
+        )}
+      </div>
+    );
+  }
+
   const shown = publishedVersionId(file, role);
   const version = [file.latestVersion, file.publishedVersion, file.indexedVersion].find((v) => v?.id === shown) ?? null;
   const preview = version ? inlineViewerFor(version.mimeType, version.sizeBytes) : null;

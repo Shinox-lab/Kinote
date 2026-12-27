@@ -263,8 +263,9 @@ import { ExportSchema, ExportListSchema } from '@kinote/contracts';
 import { invalidateTreeCache } from './treeCache.js';
 import { createFolder, getContents, moveContents, needsPlace } from './routes/contents.js';
 import { createZipLink, downloadZip } from './routes/contentsZip.js';
+import { getUsedOn } from './routes/usedOn.js';
 import { listTrash, restoreContents, trashContents } from './routes/trash.js';
-import { ZipLinkSchema, ContentsResponseSchema, MoveContentsResponseSchema, NeedsPlaceResponseSchema, RestoreContentsResponseSchema, TrashContentsResponseSchema, TrashResponseSchema } from '@kinote/contracts';
+import { ZipLinkSchema, ContentsResponseSchema, MoveContentsResponseSchema, NeedsPlaceResponseSchema, RestoreContentsResponseSchema, TrashContentsResponseSchema, TrashResponseSchema, UsedOnResponseSchema } from '@kinote/contracts';
 
 import { answerPassages } from './search/ask.js';
 import { getCollabTokenSecret, type CollabClient } from '@kinote/shared';
@@ -648,6 +649,8 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   });
 
   // Reading, like the workspace export, so it still works while the workspace is suspended.
+  app.post('/api/v1/contents/used-on', { config: { whenSuspended: 'allow' } }, async (req, reply) => reply.send(parseReply(UsedOnResponseSchema, await getUsedOn(actorOf(req), req.body))));
+
   app.post('/api/v1/contents/zip', { config: { whenSuspended: 'allow' }, onRequest: requestLimit('zip', 20) }, async (req, reply) =>
     reply.send(parseReply(ZipLinkSchema, await createZipLink(actorOf(req), req.body, getCollabTokenSecret())))
   );

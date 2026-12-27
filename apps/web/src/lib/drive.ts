@@ -1,4 +1,4 @@
-import type { ContentsItem, ContentsState, SpaceResponse } from '@kinote/contracts';
+import type { ContentsItem, ContentsState, SpaceResponse, UsedOnResponse } from '@kinote/contracts';
 
 // What the folder screen works out by itself: order, selection, focus, and the words it says. No React here.
 
@@ -124,19 +124,24 @@ export function restoredMessage(restored: readonly (Named & { place: string; wai
   return both(`Restored ${some(restored)}${places.size === 1 ? ` to ${[...places][0]}` : ''}.`, restored.length, 'restored', failed) + waits;
 }
 
-/** What to ask before these go to Trash; null when they can go at once. `folder` is the page whose text may show them. */
-export function deleteQuestion(items: readonly Pick<ContentsItem, 'title' | 'itemsInside' | 'inText'>[], folder: string | null): { title: string; notes: string[] } | null {
+/** The pages that show something, for the middle of a sentence; null when there are none. */
+export function shownOn(used: UsedOnResponse): string | null {
+  const first = used.pages[0];
+  if (!first) return used.hidden ? "shown on pages you can't see" : null;
+  const more = used.count - 1;
+  return `shown on ${quoted(first.title)}${more === 0 ? '' : more === 1 ? ' and 1 more page' : ` and ${more} more pages`}${used.hidden ? ", and pages you can't see" : ''}`;
+}
+
+/** What to ask before deleting, when more goes than what is seen: things inside, or pages that show it. Null: just do it. */
+export function deleteQuestion(items: readonly Pick<ContentsItem, 'kind' | 'title' | 'itemsInside'>[], used?: UsedOnResponse | null): { title: string; notes: string[] } | null {
   const full = items.filter((i) => i.itemsInside > 0);
-  const shown = items.filter((i) => i.inText);
-  if (full.length === 0 && shown.length === 0) return null;
+  const shown = used ? shownOn(used) : null;
+  if (full.length === 0 && shown === null) return null;
   const one = items.length === 1 ? items[0]! : null;
   const inside = one && one.itemsInside > 0 ? (one.itemsInside === 1 ? ' and the item inside' : ` and the ${one.itemsInside} items inside`) : !one && full.length > 0 ? ' and everything inside them' : '';
   return {
     title: `Delete ${some(items)}${inside}?`,
-    notes:
-      shown.length === 0 || folder === null
-        ? []
-        : [`${one ? 'It is' : shown.length === 1 ? 'One of them is' : `${shown.length} of them are`} shown in the text of ${quoted(folder)}.`],
+    notes: shown === null ? [] : [`${one?.kind === 'file' ? 'It' : 'Some of this'} is ${shown}.`],
   };
 }
 

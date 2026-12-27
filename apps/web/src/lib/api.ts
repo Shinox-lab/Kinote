@@ -20,6 +20,7 @@ import {
   DrawingSceneSchema,
   CollabTokenResponseSchema,
   EDITOR_FORMAT,
+  UsedOnResponseSchema,
   CreateTenantResponseSchema,
   DocumentSummarySchema,
   FileDetailsSchema,
@@ -475,6 +476,7 @@ export const api = {
   moveContents: (ids: string[], to: { spaceId: string; parentId: string | null }) =>
     request('/api/v1/contents/move', MoveContentsResponseSchema, send('POST', { ids, target_space_id: to.spaceId, target_parent_id: to.parentId })),
   trashContents: (ids: string[]) => request('/api/v1/contents/trash', TrashContentsResponseSchema, send('POST', { ids })),
+  usedOn: (ids: string[]) => request('/api/v1/contents/used-on', UsedOnResponseSchema, send('POST', { ids })),
   trash: (q: string) => request(`/api/v1/trash${q ? `?q=${e(q)}` : ''}`, TrashResponseSchema),
   restoreContents: (ids: string[]) => request('/api/v1/trash/restore', RestoreContentsResponseSchema, send('POST', { ids })),
   zipLink: (ids: string[]) => request('/api/v1/contents/zip', ZipLinkSchema, send('POST', { ids })),

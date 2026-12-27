@@ -154,7 +154,7 @@ export function FolderContents({
         break;
       case 'delete':
         focusNext.current = next;
-        actions.remove(on, here, gone);
+        actions.remove(on, gone);
         break;
       case 'download':
         void actions.download(on);

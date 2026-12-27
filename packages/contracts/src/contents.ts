@@ -20,7 +20,7 @@ export const ContentsItemSchema = z.object({
   hasText: z.boolean(),
   /** Pages and files directly inside a page. */
   itemsInside: z.number().int(),
-  /** A file the folder's own text shows. */
+  /** A file the folder's own text shows (`page_files`). */
   inText: z.boolean(),
   state: ContentsStateSchema,
   changedAt: z.string().datetime(),
@@ -83,8 +83,17 @@ export const CreateFolderRequestSchema = z.object({
   client_ref: z.string().min(1).max(200).optional(),
 });
 
-/** Body of POST /api/v1/contents/trash and POST /api/v1/trash/restore. */
+/** Body of POST /api/v1/contents/trash, /contents/used-on and POST /api/v1/trash/restore. */
 export const ContentsIdsRequestSchema = z.object({ ids: idsSchema });
+
+/** Reply of POST /api/v1/contents/used-on: `count` pages the caller can open, the first 20 by name. */
+export const UsedOnResponseSchema = z.object({
+  pages: z.array(z.object({ id: z.string().uuid(), title: z.string(), icon: z.string().nullable(), spaceId: z.string().uuid(), spaceName: z.string() })),
+  count: z.number().int(),
+  /** Whether there are also pages the caller can't open: neither which nor how many. */
+  hidden: z.boolean(),
+});
+export type UsedOnResponse = z.infer<typeof UsedOnResponseSchema>;
 
 export const TrashContentsResponseSchema = z.object({
   /** `itemsInside`: everything that went along, at any depth. */

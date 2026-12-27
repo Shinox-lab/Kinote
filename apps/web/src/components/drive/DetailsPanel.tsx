@@ -4,8 +4,9 @@ import { changedWhen, stateWord } from '../../lib/drive.js';
 import { fileType } from '../../lib/fileType.js';
 import { formatBytes } from '../../lib/fileUi.js';
 import { versionWho, whenLabel } from '../../lib/history.js';
-import { useFileVersions } from '../../lib/queries.js';
+import { useFileVersions, useUsedOn, useWorkspace } from '../../lib/queries.js';
 import { loadSession } from '../../lib/session.js';
+import { DocumentLink } from '../DocumentLink.js';
 import { FileVersions } from '../FileVersions.js';
 import { CloseIcon } from '../icons.js';
 import { ItemIcon } from './ItemIcon.js';
@@ -23,6 +24,30 @@ function When({ iso }: { iso: string }) {
     <time dateTime={iso} title={whenLabel(iso)}>
       {changedWhen(iso)}
     </time>
+  );
+}
+
+/** The pages that show it in their text. Nothing at all when there are none. */
+function ShownOn({ id }: { id: string }) {
+  const { tenant } = useWorkspace();
+  const { data } = useUsedOn(id);
+  if (!data || (data.count === 0 && !data.hidden)) return null;
+  const more = data.count - data.pages.length;
+  return (
+    <Fact label="Shown on">
+      <ul aria-label="Shown on" className="flex flex-col gap-1">
+        {data.pages.map((p) => (
+          <li key={p.id}>
+            <DocumentLink tenantSlug={tenant.slug} kind="page" id={p.id} className="text-accent-text hover:underline">
+              {p.title}
+            </DocumentLink>
+            <span className="text-muted"> in {p.spaceName}</span>
+          </li>
+        ))}
+        {more > 0 && <li className="text-muted">and {more === 1 ? '1 more page' : `${more} more pages`}</li>}
+        {data.hidden && <li className="text-muted">{data.count > 0 ? "and pages you can't see" : "Pages you can't see"}</li>}
+      </ul>
+    </Fact>
   );
 }
 
@@ -88,6 +113,7 @@ export function DetailsPanel({ item, where, role, onClose }: { item: ContentsIte
           <When iso={item.changedAt} />
           {item.changedBy && ` by ${item.changedBy}`}
         </Fact>
+        <ShownOn id={item.id} />
       </dl>
       {isFile && (
         <section aria-label="Versions" className="border-t border-line pt-3">

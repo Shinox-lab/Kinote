@@ -10,6 +10,7 @@ import {
   customType,
   uniqueIndex,
   index,
+  primaryKey,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { tenants, spaces } from './foundations.js';
@@ -123,10 +124,27 @@ export const pages = pgTable(
     agentChangedAt: timestamp('agent_changed_at', { withTimezone: true }),
     /** Whether anything is written or shown on it (`pageHasText`): a page without is a plain folder. Null: not looked at yet. */
     hasText: boolean('has_text'),
+    /** When `page_files` was last made for this page; one older than `liveUpdatedAt` is made again. */
+    filesListedAt: timestamp('files_listed_at', { withTimezone: true }),
     /** How wide the page reads: a layout choice of the page, the same for everyone who opens it. */
     width: text('width', { enum: ['default', 'wide', 'full'] }).notNull().default('default'),
   },
   (t) => [uniqueIndex('pages_space_slug_idx').on(t.tenantId, t.spaceId, t.slugScope, t.slug)]
+);
+
+/** Which files each page shows in its text (`listPageFiles`). A file may be one that is no longer there. */
+export const pageFiles = pgTable(
+  'page_files',
+  {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    pageId: uuid('page_id')
+      .notNull()
+      .references(() => documents.id, { onDelete: 'cascade' }),
+    fileId: uuid('file_id').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.pageId, t.fileId] }), index('page_files_file_idx').on(t.tenantId, t.fileId)]
 );
 
 export const versions = pgTable(

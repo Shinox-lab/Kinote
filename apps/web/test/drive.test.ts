@@ -17,6 +17,7 @@ import {
   restoredMessage,
   saveView,
   selectRange,
+  shownOn,
   sortContents,
   stateWord,
   toggleSelected,
@@ -43,6 +44,7 @@ const item = (title: string, o: Partial<ContentsItem> = {}): ContentsItem => ({
   ...o,
 });
 const page = (title: string, o: Partial<ContentsItem> = {}) => item(title, { kind: 'page', versionId: null, sizeBytes: null, ...o });
+const used = (titles: string[], hidden = false) => ({ pages: titles.map((title) => ({ id: title, title, icon: null, spaceId: 's', spaceName: 'S' })), count: titles.length, hidden });
 const names = (items: readonly { title: string }[]) => items.map((i) => i.title);
 
 describe('the order of a folder', () => {
@@ -172,19 +174,26 @@ describe('words', () => {
 
 describe('asking before a delete', () => {
   test('nothing to ask for a file or an empty folder', () => {
-    expect(deleteQuestion([item('a'), page('b')], 'Contracts')).toBeNull();
+    expect(deleteQuestion([item('a'), page('b')])).toBeNull();
   });
   test('a folder with contents', () => {
-    expect(deleteQuestion([page('Contracts', { itemsInside: 12 })], null)).toEqual({ title: 'Delete “Contracts” and the 12 items inside?', notes: [] });
-    expect(deleteQuestion([page('Contracts', { itemsInside: 1 })], null)?.title).toBe('Delete “Contracts” and the item inside?');
-    expect(deleteQuestion([page('A', { itemsInside: 2 }), item('b')], null)?.title).toBe('Delete 2 items and everything inside them?');
+    expect(deleteQuestion([page('Contracts', { itemsInside: 12 })])).toEqual({ title: 'Delete “Contracts” and the 12 items inside?', notes: [] });
+    expect(deleteQuestion([page('Contracts', { itemsInside: 1 })])?.title).toBe('Delete “Contracts” and the item inside?');
+    expect(deleteQuestion([page('A', { itemsInside: 2 }), item('b')])?.title).toBe('Delete 2 items and everything inside them?');
   });
-  test('a file the page shows in its text', () => {
-    expect(deleteQuestion([item('Lease.pdf', { inText: true })], 'Contracts')).toEqual({
-      title: 'Delete “Lease.pdf”?',
-      notes: ['It is shown in the text of “Contracts”.'],
-    });
-    expect(deleteQuestion([item('a', { inText: true }), item('b', { inText: true })], 'Contracts')?.notes).toEqual(['2 of them are shown in the text of “Contracts”.']);
+  test('a file that pages show', () => {
+    expect(deleteQuestion([item('Lease.pdf')], used(['Contracts']))).toEqual({ title: 'Delete “Lease.pdf”?', notes: ['It is shown on “Contracts”.'] });
+    expect(deleteQuestion([item('a'), item('b')], used(['Contracts', 'Rent']))?.notes).toEqual(['Some of this is shown on “Contracts” and 1 more page.']);
+    expect(deleteQuestion([page('A', { itemsInside: 2 })], used(['Contracts']))?.notes).toEqual(['Some of this is shown on “Contracts”.']);
+    expect(deleteQuestion([item('a')], used([]))).toBeNull();
+  });
+  test('where something is shown, in words', () => {
+    expect(shownOn(used([]))).toBeNull();
+    expect(shownOn(used(['A']))).toBe('shown on “A”');
+    expect(shownOn(used(['A', 'B', 'C']))).toBe('shown on “A” and 2 more pages');
+    expect(shownOn({ ...used(['A']), count: 41 })).toBe('shown on “A” and 40 more pages');
+    expect(shownOn(used(['A', 'B'], true))).toBe("shown on “A” and 1 more page, and pages you can't see");
+    expect(shownOn(used([], true))).toBe("shown on pages you can't see");
   });
 });
 

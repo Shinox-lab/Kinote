@@ -11,7 +11,7 @@ import { deleteQuestion, movedMessage, moveNote, restoredMessage, trashedMessage
 import { useRefresh, useSpaces, useWorkspace } from './queries.js';
 
 /** What of a page or file the actions go by. */
-export type ActionItem = Pick<ContentsItem, 'id' | 'kind' | 'title' | 'itemsInside' | 'inText' | 'versionId'>;
+export type ActionItem = Pick<ContentsItem, 'id' | 'kind' | 'title' | 'itemsInside' | 'versionId'>;
 /** A folder or the top of a space. `folder` is the page's name, null at the top. */
 export interface Here {
   spaceId: string;
@@ -30,8 +30,8 @@ interface ContentsActions {
   /** Asks where to, then moves. `done` runs once something has moved. */
   askMove: (items: readonly ActionItem[], from: Here, done?: () => void) => void;
   move: (items: readonly { id: string; title: string }[], to: Target, done?: () => void) => Promise<void>;
-  /** Puts them in Trash, asking first when more would go than what is seen. `done` runs once something has gone. */
-  remove: (items: readonly ActionItem[], from: Here, done?: () => void) => void;
+  /** Puts them in Trash, asking first when more would go than what is seen, or pages show it. `done` runs once something has gone. */
+  remove: (items: readonly ActionItem[], done?: () => void) => void;
   /** The same for one page or file of which only its place is known, from its own screen or the sidebar. */
   askMoveOne: (doc: Doc, done?: () => void) => Promise<void>;
   removeOne: (doc: Doc, done?: () => void) => Promise<void>;
@@ -66,7 +66,7 @@ async function inBatches<R extends { failed: ContentsFailure[] }, K extends stri
   return all;
 }
 
-const CHANGED = ['contents', 'tree', 'page', 'file', 'archived', 'trash', 'updates', 'reviews', 'recent', 'needs-place'];
+const CHANGED = ['contents', 'tree', 'page', 'file', 'archived', 'trash', 'updates', 'reviews', 'recent', 'needs-place', 'used-on'];
 
 /**
  * Moving, deleting, renaming and downloading pages and files, from wherever they are shown, with the questions and the
@@ -149,7 +149,7 @@ export function ContentsActionsProvider({ children }: { children: ReactNode }) {
         if (trashed.length > 0) done?.();
       });
 
-    /** What is known of `doc` in the folder it is in: how much is inside it, and whether that folder's text shows it. */
+    /** What is known of `doc` in the folder it is in, above all how much is inside it. */
     const find = async (doc: Doc): Promise<{ item: ContentsItem; from: Here } | null> => {
       try {
         const all = await queryClient.fetchQuery({ queryKey: [...key, doc.spaceId, doc.parentId], queryFn: () => api.contents(doc.spaceId, doc.parentId), staleTime: 5_000 });
@@ -161,10 +161,16 @@ export function ContentsActionsProvider({ children }: { children: ReactNode }) {
       }
       return null;
     };
-    const remove: ContentsActions['remove'] = (items, from, done) => {
-      const ask = deleteQuestion(items, from.folder);
-      if (ask) setDeleting({ count: items.length, ask, go: () => void trash(items, done) });
-      else void trash(items, done);
+    const remove: ContentsActions['remove'] = (items, done) => {
+      last = (async () => {
+        // Only a file, or a folder with files in it, can be shown on a page.
+        const ids = items.filter((i) => i.kind === 'file' || i.itemsInside > 0).map((i) => i.id);
+        // It can be undone, so not knowing where it is shown is no reason not to delete it.
+        const used = ids.length > 0 && ids.length <= AT_ONCE ? await api.usedOn(ids).catch(() => null) : null;
+        const ask = deleteQuestion(items, used);
+        if (ask) setDeleting({ count: items.length, ask, go: () => void trash(items, done) });
+        else await trash(items, done);
+      })();
     };
 
     return {
@@ -182,7 +188,7 @@ export function ContentsActionsProvider({ children }: { children: ReactNode }) {
       },
       removeOne: async (doc, done) => {
         const found = await find(doc);
-        if (found) remove([found.item], found.from, done);
+        if (found) remove([found.item], done);
       },
       rename: (item, title) =>
         attempt(async () => {
