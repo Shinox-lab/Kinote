@@ -31,10 +31,10 @@ export function CaptureBox({ preset }: { preset: { space?: string; page?: string
   const [shape, setShape] = useState<(typeof SHAPE_OPTIONS)[number]['value']>('auto');
   const [files, setFiles] = useState<File[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
-  const take = (more: readonly File[]) => {
+  const take = (more: readonly File[], unread: readonly string[] = []) => {
     const next = takeCaptureFiles(files, more);
     setFiles(next.files);
-    setProblems(next.problems);
+    setProblems([...next.problems, ...unread.map((name) => `${name}: the browser could not read it.`)]);
   };
   const dropSpot = useDropSpot('own', 'Capture');
   // Uploaded, but not yet captured: sent again after an error, it is not uploaded twice.
@@ -83,7 +83,7 @@ export function CaptureBox({ preset }: { preset: { space?: string; page?: string
       onDrop={(event) => {
         if (event.dataTransfer.files.length === 0) return;
         event.preventDefault();
-        void readDrop(event.dataTransfer).then((picked) => take(picked.files.map((f) => f.file)));
+        void readDrop(event.dataTransfer).then((picked) => take(picked.files.map((f) => f.file), picked.unread));
       }}
       onPaste={(event) => {
         if (pastedText(event.clipboardData) !== 'files') return;

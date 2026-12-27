@@ -6,7 +6,9 @@ import { openPanel } from '../lib/panel.js';
 import { useLivePage } from '../lib/useLivePage.js';
 import { usePageView } from '../lib/usePageView.js';
 import { usePeek } from '../lib/usePeek.js';
+import { NOT_SENT, liveState, wouldLose } from '../lib/states.js';
 import { usePageThreadStore } from '../lib/useThreadStore.js';
+import { useUnsaved } from '../lib/useUnsaved.js';
 import { Editor } from './Editor.js';
 import { ItemPanel } from './ItemPanel.js';
 import { ConnectionsList } from './PageConnections.js';
@@ -14,6 +16,8 @@ import { Crumbs } from './drive/Crumbs.js';
 import { CloseIcon } from './icons.js';
 import { LifecycleMenu } from './LifecycleMenu.js';
 import { NotOpened } from './NotHere.js';
+import { OutdatedNote } from './OutdatedNote.js';
+import { StateLine } from './State.js';
 import { Loading } from './ui.js';
 
 /**
@@ -31,6 +35,8 @@ export function PagePeek({ pageId }: { pageId: string }) {
     canEdit: livePage.access === 'write' && !archived,
     moderates: space?.myRole === 'admin' || tenantRole === 'owner' || tenantRole === 'admin',
   });
+  const here = { access: livePage.access, connection: livePage.state, unsaved: livePage.unsaved };
+  const { question: leaving } = useUnsaved(wouldLose(here), NOT_SENT, (from, to) => from.pathname === to.pathname && (to.search as { peek?: string }).peek === pageId);
   const panelRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -86,6 +92,9 @@ export function PagePeek({ pageId }: { pageId: string }) {
               {page.icon && <span aria-hidden="true">{page.icon} </span>}
               {page.title}
             </h1>
+            {!archived && <StateLine state={liveState(null, here)} label="Page status" />}
+            {!archived && <OutdatedNote ydoc={livePage.live?.ydoc ?? null} outdated={livePage.outdated} unsaved={livePage.access === 'read' && livePage.unsaved} />}
+            {leaving}
             <Editor
               key={pageId}
               live={livePage.live}

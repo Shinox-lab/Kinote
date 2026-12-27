@@ -17,7 +17,7 @@ import {
   type DbTransaction,
   type DocumentRow,
 } from '@kinote/db';
-import { AppError, FIELDS_MAP, canonicalFieldJson, storableFields, validFields } from '@kinote/contracts';
+import { AppError, FIELDS_MAP, canonicalFieldJson, fileEmbedConfig, storableFields, validFields } from '@kinote/contracts';
 import { rowCollectionOf } from './collections/fields.js';
 import { versionDrawings, withDrawingText } from './drawings.js';
 import { notify, recordPageMentions, usersWithSpaceRole } from './talk/notify.js';
@@ -79,6 +79,17 @@ async function settleEmptied(tx: DbTransaction, doc: DocumentRow, latest: { stat
     .update(pages)
     .set({ hasText: false, liveChangedSinceSnapshot: false })
     .where(and(eq(pages.tenantId, tenantId), eq(pages.documentId, id), sql`${pages.liveUpdatedAt} = ${liveUpdatedAt}::timestamptz`));
+}
+
+/** How the files on a page are shown, where that is not as they come: Markdown says nothing of it, and a version keeps it. */
+function fileLooks(blocks: BlockLike[]): unknown[] {
+  return blocks.flatMap((b) => {
+    const { width, align, open } = fileEmbedConfig.propSchema;
+    const p = (b.type === fileEmbedConfig.type ? (b.props ?? {}) : {}) as Record<string, unknown>;
+    const look = [p.width ?? width.default, p.align ?? align.default, p.open ?? open.default];
+    const plain = look[0] === width.default && look[1] === align.default && look[2] === open.default;
+    return [...(plain ? [] : [[p.documentId, ...look]]), ...fileLooks(b.children ?? [])];
+  });
 }
 
 /** Returned from the snapshot transaction so no_changes is thrown after it commits. */
@@ -191,6 +202,8 @@ export async function takePageSnapshot(
     // Pages without fields or drawings hash exactly as before they existed (no new versions on upgrade).
     let hashed = fields ? `${indexedPayload}\n\n${canonicalFieldJson(fields)}` : indexedPayload;
     if (drawings) hashed = `${hashed}\n\n${canonicalFieldJson(drawings)}`;
+    const looks = fileLooks(blocks);
+    if (looks.length > 0) hashed = `${hashed}\n\n${JSON.stringify(looks)}`;
     const contentHash = createHash('sha256').update(hashed, 'utf8').digest('hex');
 
     // Same content as the latest version: nothing to snapshot. Except that a

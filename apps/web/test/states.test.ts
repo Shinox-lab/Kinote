@@ -1,6 +1,6 @@
 import type { FileDetails, PageDetails, VersionStatus } from '@kinote/contracts';
 import { describe, expect, test } from 'vitest';
-import { fileState, liveState, pageState, stateText } from '../src/lib/states.js';
+import { fileState, liveState, pageState, stateText, wouldLose } from '../src/lib/states.js';
 
 const version = (status: VersionStatus, over = {}) => ({ id: `v-${status}`, number: 2, status, reviewNote: null, error: null, mimeType: 'application/pdf', ...over }) as never;
 type P = Parameters<typeof pageState>[0];
@@ -68,6 +68,18 @@ describe('while someone types', () => {
   });
   test('a reader has no changes to keep', () => {
     expect(liveState(null, { ...live, access: 'read', connection: 'offline' })).toBeNull();
+  });
+  test('what was typed and may no longer be saved is never called Saved', () => {
+    const refused = { word: 'Not saved', tone: 'bad' };
+    expect(liveState(saved, { ...live, access: 'read', unsaved: true })).toEqual(refused);
+    expect(liveState(null, { ...live, access: 'read', connection: 'connecting', unsaved: true })).toEqual(refused);
+  });
+  test('leaving would lose it only while it is not on its way', () => {
+    expect(wouldLose({ ...live, unsaved: true })).toBe(false);
+    expect(wouldLose({ ...live, connection: 'offline', unsaved: true })).toBe(true);
+    expect(wouldLose({ ...live, connection: 'connecting', unsaved: true })).toBe(true);
+    expect(wouldLose({ ...live, access: 'read', unsaved: true })).toBe(true);
+    expect(wouldLose({ ...live, connection: 'offline' })).toBe(false);
   });
 });
 

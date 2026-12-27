@@ -62,10 +62,17 @@ export function pageState(
 
 /** What the page says while it is open: the text is only "Saved" once the server has every letter of it. */
 export function liveState(standing: State | null, live: { access: 'read' | 'write'; connection: ConnectionState; unsaved: boolean }): State | null {
-  if (live.access === 'read') return standing;
+  if (live.access === 'read') return live.unsaved ? { word: 'Not saved', tone: 'bad' } : standing;
   if (live.connection === 'offline') return { word: 'Offline: your changes are kept here', tone: 'bad' };
   return live.unsaved ? { word: 'Saving…', tone: 'quiet' } : standing;
 }
+
+/** What a page asks with before someone leaves it. */
+export const NOT_SENT = 'What you typed here has not reached Kinote yet. It is lost when you leave this page.';
+
+/** Whether what was typed would be gone with the page: it is not on its way to the server, or the server took it no more. */
+export const wouldLose = (live: { access: 'read' | 'write'; connection: ConnectionState; unsaved: boolean }): boolean =>
+  live.unsaved && (live.access === 'read' || live.connection !== 'connected');
 
 const UNREAD = /^Extraction failed$| could not be read$/;
 const reasonOf = (error: string | null) => error?.match(/^Extraction failed after \d+ attempts?: (.+)$/s)?.[1];

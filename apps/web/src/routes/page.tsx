@@ -16,7 +16,8 @@ import { closePanel, openPanel, togglePanel, usePanel } from '../lib/panel.js';
 import { pageWidthClass, usePageWidth, useRefetchWhenChanged } from '../lib/pageUi.js';
 import { usePageView } from '../lib/usePageView.js';
 import { useLivePage } from '../lib/useLivePage.js';
-import { liveState, pageState, stateText } from '../lib/states.js';
+import { NOT_SENT, liveState, pageState, stateText, wouldLose } from '../lib/states.js';
+import { useUnsaved } from '../lib/useUnsaved.js';
 import { useSaving } from '../lib/useSaving.js';
 import { blockHighlightCss, canCreatePages, mayReview, visibleChanges } from '../lib/wiki.js';
 import { AppTopBar } from '../components/AppTopBar.js';
@@ -102,6 +103,8 @@ export function PagePage() {
     // `refresh` is a new function every render; the badge is the trigger.
   }, [badge, pageId]);
 
+  const { question: leaving } = useUnsaved(wouldLose({ access: livePage.access, connection: livePage.state, unsaved: livePage.unsaved }), NOT_SENT, (from, to) => from.pathname === to.pathname);
+
   const [naming, setNaming] = useState(false);
   useEffect(() => setNaming(false), [pageId]);
   const written = useHasText(livePage.live?.ydoc ?? null, livePage.state === 'connected');
@@ -147,7 +150,8 @@ export function PagePage() {
           </>
         }
       />
-      {livePage.outdated && !archived && <OutdatedNote ydoc={livePage.live?.ydoc ?? null} unsaved={livePage.unsaved} />}
+      {!archived && <OutdatedNote ydoc={livePage.live?.ydoc ?? null} outdated={livePage.outdated} unsaved={livePage.access === 'read' && livePage.unsaved} />}
+      {leaving}
       <article className={`flex flex-col gap-4 pt-4 max-md:pt-1 ${pageWidthClass(folder ? 'full' : width)}`}>
         {/* While the list of changes is open the changed blocks wear their author's colour here too; in
             "changes from this capture" mode the capture's blocks wear the Routing engine's instead. */}

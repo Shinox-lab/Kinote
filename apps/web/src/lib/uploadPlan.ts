@@ -13,6 +13,8 @@ export interface Picked {
   files: PickedFile[];
   /** Folders as paths of names: at least the empty ones, which no file names. */
   folders: string[][];
+  /** What the browser could not read, by name; left out when it could read everything. */
+  unread?: string[];
 }
 export interface PlannedFolder {
   /** Its path as dropped, joined by `/`. */
