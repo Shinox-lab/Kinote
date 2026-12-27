@@ -2,7 +2,7 @@ import { describe, test, afterEach, expect } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { pageFiles, pages, withTenantTx } from '@kinote/db';
 import { getCollabTokenSecret } from '@kinote/shared';
-import { createCollabServer, type CollabServer } from '../src/server.js';
+import { createCollabServer, openDirectSession, type CollabServer } from '../src/server.js';
 import { connectClient, type ConnectedClient } from './support/wsClient.js';
 import { readBlocks, writeBlocks, fragmentText } from './support/blocks.js';
 import {
@@ -89,5 +89,27 @@ describe('collab persistence', () => {
     expect(await listed()).toEqual({ files: [FILE], current: true });
     writeBlocks(client.doc, [{ id: 'p', type: 'paragraph', text: 'x' }]);
     await waitFor(async () => (await listed()).files.length === 0, 8000);
+  });
+
+  test('a second unload of an old copy leaves the copy people are on: what they type is seen by others and stored', async () => {
+    const w = await buildCollabWorld(app);
+    const name = w.docName(w.pageA.id);
+    const token = () => w.token(w.pageA.id, 'user', w.editor.userId);
+    const { server, port } = await start();
+    // The server edits the page by itself; the library unloads such a copy twice.
+    const session = await openDirectSession(server, { documentName: name, token: token() });
+    const old = server.documents.get(name)!;
+    await session.close();
+    await waitFor(async () => !server.documents.has(name), 8000);
+
+    const writer = await connectClient({ port, documentName: name, token: token() });
+    clients.push(writer);
+    await server.unloadDocument(old);
+
+    const reader = await connectClient({ port, documentName: name, token: token() });
+    clients.push(reader);
+    writeBlocks(writer.doc, [{ id: 'seen', type: 'paragraph', text: 'Seen by both' }]);
+    await waitFor(async () => fragmentText(reader.doc).includes('Seen by both'), 8000);
+    await waitFor(async () => fragmentText(await storedDoc(w.tenant.id, w.pageA.id)).includes('Seen by both'), 8000);
   });
 });
