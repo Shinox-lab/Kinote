@@ -5,7 +5,7 @@
  *
  * Raise it only in a release after the one in which every service checks it.
  */
-export const EDITOR_FORMAT = 1;
+export const EDITOR_FORMAT = 2;
 /** Where a tab says so in the address of its live-editing socket. */
 export const EDITOR_FORMAT_PARAM = 'format';
 
@@ -75,6 +75,14 @@ export const fileEmbedConfig = {
     name: { default: '' },
     /** A failed upload's sentence; empty once the file is stored. */
     error: { default: '' },
+    /** A picture's width in percent of the text's, 10 to 100; 0 is its own size, as far as it fits. */
+    width: { default: 0 },
+    /** Where a picture narrower than the text stands. */
+    align: { default: 'left', values: ['left', 'center', 'right'] },
+    /** The line under a picture; in Markdown it is the picture's (or the link's) text. */
+    caption: { default: '' },
+    /** Whether a file that is no picture shows its contents on the page. */
+    open: { default: false },
   },
   content: 'none',
 } as const;

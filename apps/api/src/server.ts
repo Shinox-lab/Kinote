@@ -25,6 +25,7 @@ import {
   AcceptInvitationResponseSchema,
   SpaceSchema,
   SpaceResponseSchema,
+  SpaceListQuerySchema,
   SpaceListSchema,
   TreeResponseSchema,
   UpsertGrantResponseSchema,
@@ -106,11 +107,13 @@ import {
   createTenantWithInbox,
   createSpace,
   getSpaceForActor,
+  listArchivedSpaces,
   listSpacesForActor,
   updateSpaceSettings,
   getSpaceTree,
   getSpaceArchived,
   archiveSpace,
+  restoreSpace,
   upsertSpaceGrant,
   inviteMember,
   acceptInvitation,
@@ -192,6 +195,7 @@ import {
   dismissRemoval,
   getVersionText,
   downloadVersionFile,
+  versionThumbnail,
   createMediaUrl,
   streamMedia,
   getFileDetails,
@@ -209,7 +213,7 @@ import {
 import { listUpdates } from './routes/updates.js';
 import { listAttention } from './routes/attention.js';
 import { listRecent } from './routes/recent.js';
-import { getPageConnections, listDocumentTitles, listLinkTargets } from './routes/connections.js';
+import { findByName, getPageConnections, listDocumentTitles, listLinkTargets } from './routes/connections.js';
 import {
   addComment,
   createThread,
@@ -265,7 +269,7 @@ import { createFolder, getContents, moveContents, needsPlace } from './routes/co
 import { createZipLink, downloadZip } from './routes/contentsZip.js';
 import { getUsedOn } from './routes/usedOn.js';
 import { listTrash, restoreContents, trashContents } from './routes/trash.js';
-import { ZipLinkSchema, ContentsResponseSchema, MoveContentsResponseSchema, NeedsPlaceResponseSchema, RestoreContentsResponseSchema, TrashContentsResponseSchema, TrashResponseSchema, UsedOnResponseSchema } from '@kinote/contracts';
+import { FindResponseSchema, ZipLinkSchema, ContentsResponseSchema, MoveContentsResponseSchema, NeedsPlaceResponseSchema, RestoreContentsResponseSchema, TrashContentsResponseSchema, TrashResponseSchema, UsedOnResponseSchema } from '@kinote/contracts';
 
 import { answerPassages } from './search/ask.js';
 import { getCollabTokenSecret, type CollabClient } from '@kinote/shared';
@@ -598,7 +602,8 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
 
   app.get('/api/v1/spaces', async (req, reply) => {
     const actor = actorOf(req);
-    const res = await listSpacesForActor(actor);
+    const { archived } = SpaceListQuerySchema.parse(req.query);
+    const res = archived === 'true' ? await listArchivedSpaces(actor) : await listSpacesForActor(actor);
     return reply.send(parseReply(SpaceListSchema, res));
   });
 
@@ -683,6 +688,13 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   app.post('/api/v1/spaces/:id/archive', async (req, reply) => {
     const actor = actorOf(req);
     const res = await archiveSpace(actor, (req.params as any).id);
+    invalidateTreeCache(actor.tenantId, res.id);
+    return reply.send(parseReply(SpaceResponseSchema, res));
+  });
+
+  app.post('/api/v1/spaces/:id/restore', async (req, reply) => {
+    const actor = actorOf(req);
+    const res = await restoreSpace(actor, (req.params as any).id);
     invalidateTreeCache(actor.tenantId, res.id);
     return reply.send(parseReply(SpaceResponseSchema, res));
   });
@@ -1118,6 +1130,11 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     return reply.headers(out.headers).send(out.stream);
   });
 
+  app.get('/api/v1/versions/:id/thumbnail', async (req, reply) => {
+    const out = await versionThumbnail(actorOf(req), (req.params as any).id, (req.query as any)?.size, fileDeps());
+    return reply.headers(out.headers).send(out.stream);
+  });
+
   app.post('/api/v1/versions/:id/media-url', { config: { whenSuspended: 'allow' } }, async (req, reply) => {
     const res = await createMediaUrl(actorOf(req), (req.params as any).id, getCollabTokenSecret());
     return reply.send(res);
@@ -1225,6 +1242,8 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   app.get('/api/v1/link-targets', async (req, reply) => {
     return reply.send(parseReply(LinkTargetListSchema, await listLinkTargets(actorOf(req), req.query)));
   });
+
+  app.get('/api/v1/find', async (req, reply) => reply.send(parseReply(FindResponseSchema, await findByName(actorOf(req), req.query))));
 
   app.get('/api/v1/documents/titles', async (req, reply) => {
     return reply.send(parseReply(DocumentTitleListSchema, await listDocumentTitles(actorOf(req), req.query)));

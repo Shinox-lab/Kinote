@@ -62,6 +62,7 @@ describe('what needs attention', () => {
     const draft = await w.page(w.open, 'Draft');
     const waiting = await w.page(w.held, 'Waiting');
     await w.snapshot(waiting);
+    const unsent = await w.page(w.held, 'Not sent yet');
     const broken = await w.page(w.open, 'Broken');
     await w.snapshot(broken);
     await withTenantTx(w.tenant.id, (tx) =>
@@ -77,13 +78,15 @@ describe('what needs attention', () => {
     expect(items.map((i) => [i.reason, i.document.title])).toEqual([
       ['failed', 'Broken'],
       ['review', 'Waiting'],
+      // A draft nobody sent waits for no reviewer.
+      ['unindexed', 'Not sent yet'],
       ['unindexed', 'Draft'],
     ]);
     expect(items[0]!.badge).toBe('Index failed');
     expect(items[1]!.badge).toBe('Saved · not indexed (awaiting approval)');
     expect(items[1]!.document.spaceName).toBe('clients');
-    expect(items[2]!.badge).toBe('Saved · indexing soon');
-    void draft;
+    expect(items[3]!.badge).toBe('Saved · indexing soon');
+    void [draft, unsent];
     void clean;
 
     // The owner reads every space, so the secret draft is there too.

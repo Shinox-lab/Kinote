@@ -145,7 +145,7 @@ describe('files pipeline', () => {
   test('extraction down for the whole retry window fails the file; a retry recovers it with no re-upload', async () => {
     const c = await setup();
     let down = true;
-    extractor = { extract: async (input) => { if (down) throw new AppError('extractor_unavailable'); return new FakeExtractor().extract(input); } };
+    extractor = { thumbnails: async () => null, extract: async (input) => { if (down) throw new AppError('extractor_unavailable'); return new FakeExtractor().extract(input); } };
     const up = await upload(c, c.open.id, 'scan.pdf', pdf('A scanned page about tangerines.'));
     let t = Date.now();
     for (let i = 0; i < 20; i++) {

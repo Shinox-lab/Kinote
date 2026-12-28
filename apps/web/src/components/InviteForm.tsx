@@ -1,8 +1,10 @@
+import { day } from '../lib/when.js';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api.js';
 import { INVITE_ROLES, inviteLink } from '../lib/console.js';
 import { TENANT_ROLE_INFO } from '../lib/roles.js';
+import { useUnsaved } from '../lib/useUnsaved.js';
 import { CloseIcon } from './icons.js';
 import { Button, Checkbox, ErrorNote, SelectField, TextField } from './ui.js';
 
@@ -48,7 +50,7 @@ export function AcceptLink({
           : emailed === false
             ? `We couldn't email ${email} just now. Send them this link yourself.`
             : `Send this link to ${email}.`}{' '}
-        It works once, for the account with that email, until {new Date(expiresAt).toLocaleDateString()}.
+        It works once, for the account with that email, until {day(expiresAt)}.
       </p>
       <div className="flex items-end gap-2">
         <div className="flex-1">
@@ -64,6 +66,7 @@ export function AcceptLink({
 
 export function InviteForm({ onInvited, onClose }: { onInvited: () => void; onClose?: () => void }) {
   const [email, setEmail] = useState('');
+  const { question } = useUnsaved(email.trim() !== '', 'The invitation you were writing is not made.');
   const [role, setRole] = useState<(typeof INVITE_ROLES)[number]>('member');
   const emailEnabled = useEmailEnabled();
   const [sendEmail, setSendEmail] = useState(true);
@@ -86,6 +89,7 @@ export function InviteForm({ onInvited, onClose }: { onInvited: () => void; onCl
 
   return (
     <section aria-labelledby="invite-title" className="rounded-lg border border-line bg-surface p-4">
+      {question}
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
           <h2 id="invite-title" className="text-base font-semibold text-fg">

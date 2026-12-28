@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api.js';
 import { safeRedirect } from '../lib/console.js';
 import { startSession } from '../lib/queryClient.js';
+import { invitationTokenOf } from './sign-up.js';
 import { AuthShell, Button, ErrorNote, TextField } from '../components/ui.js';
 
 export function SignInPage() {
@@ -12,6 +13,9 @@ export function SignInPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const config = useQuery({ queryKey: ['auth-config'], queryFn: () => api.authConfig() });
+  const mode = config.data?.signUpMode;
+  // Offered only where it works: to anyone, or to someone on their way to an invitation.
+  const mayJoin = mode === 'open' || (mode === 'invite' && invitationTokenOf(redirect) !== null);
 
   const signIn = useMutation({
     mutationFn: () => api.signIn({ email, password }),
@@ -50,12 +54,14 @@ export function SignInPage() {
           </Link>
         </p>
       )}
-      <p className="mt-4 text-sm text-muted">
-        New here?{' '}
-        <Link to="/sign-up" search={{ redirect }} className="font-medium text-accent-text underline">
-          Create an account
-        </Link>
-      </p>
+      {mayJoin && (
+        <p className="mt-4 text-sm text-muted">
+          New here?{' '}
+          <Link to="/sign-up" search={{ redirect }} className="font-medium text-accent-text underline">
+            Create an account
+          </Link>
+        </p>
+      )}
     </AuthShell>
   );
 }

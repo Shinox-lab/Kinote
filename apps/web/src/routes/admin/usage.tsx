@@ -20,7 +20,7 @@ export function UsagePage() {
               : ''
           }`,
     ],
-    ['Indexing credits', usedOf(u.indexUsedCredits, u.indexLimitCredits), u.indexHeld ? 'Indexing limit reached: new pages wait until credits renew.' : 'Search and page indexing'],
+    ['Indexing credits', usedOf(u.indexUsedCredits, u.indexLimitCredits), u.indexHeld ? 'Limit reached: search has new text again when credits renew.' : 'Making new text ready for search'],
     ['Storage', usedOf(u.storageBytes, u.storageLimitBytes, bytes), 'Stored files'],
     ['Seats', usedOf(u.seats, u.seatLimit), 'Members and pending invitations; viewers are free'],
   ];

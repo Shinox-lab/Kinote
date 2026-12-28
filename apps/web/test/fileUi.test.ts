@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { FileDetails, FileVersion } from '@kinote/contracts';
-import { downloadFileName, formatBytes, fileBanner, fileControls, publishedVersionId, type FileControlsInput } from '../src/lib/fileUi.js';
+import { downloadFileName, formatBytes, fileControls, publishedVersionId, type FileControlsInput } from '../src/lib/fileUi.js';
 
 const base: FileControlsInput = {
   role: 'editor',
@@ -82,78 +82,6 @@ describe('fileControls', () => {
 
   test('an unknown role gets nothing but the download', () => {
     expect(controls({ role: null })).toMatchObject({ replace: false, move: false, chunks: false, download: true });
-  });
-});
-
-describe('fileBanner', () => {
-  const b = (over: Partial<Parameters<typeof fileBanner>[0]> = {}) =>
-    fileBanner({ badge: 'Indexed · v1', sourceDeleted: false, placement: 'pinned', hasPublished: true, role: 'editor', ...over });
-
-  test('a healthy indexed file has no banner', () => {
-    expect(b()).toBeNull();
-  });
-
-  test('removed at source, synced or pinned', () => {
-    expect(b({ sourceDeleted: true, placement: 'synced', badge: 'Removed at source' })).toEqual({
-      tone: 'muted',
-      text: 'This file was removed at its source.',
-    });
-    expect(b({ sourceDeleted: true, placement: 'pinned', badge: 'Withdrawn' })).toEqual({
-      tone: 'muted',
-      text: 'The source that sent this file has removed it. It stays here, withdrawn.',
-    });
-  });
-
-  test('failures say what to do', () => {
-    expect(b({ badge: 'Extraction failed' })).toEqual({
-      tone: 'danger',
-      text: 'This file could not be read. Try again, or upload a corrected copy.',
-    });
-    expect(b({ badge: 'Indexed · v1, v2 could not be read' })?.text).toBe(
-      'This file could not be read. Try again, or upload a corrected copy.'
-    );
-    expect(b({ badge: 'Index failed' })).toEqual({ tone: 'danger', text: 'This file could not be indexed. Try again.' });
-  });
-
-  test('a file that could not be read says why, when the server says why', () => {
-    const text = (error: string | null, badge = 'Extraction failed') => b({ badge, error })?.text;
-    expect(text('Extraction failed after 1 attempt: Reading this file took too long. Try again later, or split it into smaller files.')).toBe(
-      'Reading this file took too long. Try again later, or split it into smaller files.'
-    );
-    expect(text('Extraction failed after 5 attempts: The service is down (cause: it did not answer in time)', 'Indexed · v1, v2 could not be read')).toBe(
-      'The service is down (cause: it did not answer in time)'
-    );
-    expect(text(null)).toBe('This file could not be read. Try again, or upload a corrected copy.');
-    expect(b({ role: 'viewer', hasPublished: false, badge: 'Extraction failed', error: 'Extraction failed after 1 attempt: x' })?.text).toBe(
-      'Nothing has been published yet.'
-    );
-  });
-
-  test('a withdrawn file says it is out of search', () => {
-    expect(b({ badge: 'Withdrawn', hasPublished: false })).toEqual({ tone: 'muted', text: 'This file is withdrawn: it is not in search or answers.' });
-  });
-
-  test('a stored file explains why it cannot be searched', () => {
-    expect(b({ badge: 'Stored · no searchable text' })).toEqual({
-      tone: 'muted',
-      text: 'No searchable text was found in this file. It is kept for download.',
-    });
-  });
-
-  test('a version waiting for review is said to reviewers only', () => {
-    expect(b({ badge: 'Not indexed (awaiting approval)', role: 'reviewer' })).toEqual({
-      tone: 'pending',
-      text: 'This version is waiting for review.',
-    });
-    expect(b({ badge: 'Not indexed (awaiting approval)', role: 'editor' })).toBeNull();
-  });
-
-  test('a viewer with nothing published is told so, and sees no failure details', () => {
-    expect(b({ role: 'viewer', hasPublished: false, badge: 'Extraction failed' })).toEqual({
-      tone: 'muted',
-      text: 'Nothing has been published yet.',
-    });
-    expect(b({ role: 'viewer', hasPublished: true, badge: 'Indexed · v1, v2 could not be read' })).toBeNull();
   });
 });
 

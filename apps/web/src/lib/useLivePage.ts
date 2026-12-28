@@ -82,6 +82,7 @@ export function useLivePage(pageId: string, onSynced: () => void): LivePage {
       authFailed: false,
     };
     let failures = 0;
+    let mayWrite = false;
     const publish = () =>
       setConn((c) => (c.pageId === pageId ? { ...c, state: connectionState(status) } : c));
 
@@ -103,6 +104,7 @@ export function useLivePage(pageId: string, onSynced: () => void): LivePage {
         const fresh = await (first ?? api.collabToken(pageId));
         // A token that arrives after the page closed must not authenticate it again.
         if (cancelled) throw new Error('page closed');
+        mayWrite = fresh.access === 'write';
         setConn((c) =>
           c.pageId === pageId ? { ...c, access: fresh.access, outdated: fresh.outdated, live: c.live ?? { ydoc, provider: p } } : c
         );
@@ -137,6 +139,7 @@ export function useLivePage(pageId: string, onSynced: () => void): LivePage {
       },
     });
     // The provider's own count also counts its questions to the server, so what was typed is kept apart from it.
+    // What the editor does by itself for someone who only reads is no change of theirs.
     let unsaved = false;
     const setUnsaved = (value: boolean) => {
       if (unsaved === value) return;
@@ -144,7 +147,7 @@ export function useLivePage(pageId: string, onSynced: () => void): LivePage {
       setConn((c) => (c.pageId === pageId ? { ...c, unsaved } : c));
     };
     ydoc.on('update', (_: Uint8Array, origin: unknown) => {
-      if (origin !== p) setUnsaved(true);
+      if (origin !== p && mayWrite) setUnsaved(true);
     });
     p.on('unsyncedChanges', ({ number }: { number: number }) => {
       if (number === 0) setUnsaved(false);

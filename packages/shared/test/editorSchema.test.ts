@@ -46,6 +46,30 @@ describe('the wiki editor schema', () => {
     expect(md.trim()).toBe(`[Report.pdf](/p/${ID})`);
   });
 
+  it('an embed from before pictures had a size is as it was, and a caption is its text', async () => {
+    const old = { id: 'f1', type: 'fileEmbed', props: { documentId: ID, name: 'plan.png', error: '' } };
+    const doc = editor.blocksToYDoc([old] as any, 'document-store');
+    const props = { ...old.props, width: 0, align: 'left', caption: '', open: false };
+    expect(editor.yDocToBlocks(doc, 'document-store')[0]!.props).toEqual(props);
+    // What the last version stored: none of the new properties are there.
+    const element = (function find(n: any): any {
+      if (n.nodeName === 'fileEmbed') return n;
+      for (const c of n.toArray?.() ?? []) {
+        const hit = find(c);
+        if (hit) return hit;
+      }
+    })(doc.getXmlFragment('document-store'));
+    for (const name of ['width', 'align', 'caption', 'open']) element.removeAttribute(name);
+    expect(editor.yDocToBlocks(doc, 'document-store')[0]!.props).toEqual(props);
+
+    const sized = { ...old, props: { ...props, width: 60, align: 'center', caption: 'The new [front] desk', open: true } };
+    const [back] = editor.yDocToBlocks(editor.blocksToYDoc([sized] as any, 'document-store'), 'document-store') as any[];
+    expect(back.props).toEqual(sized.props);
+    expect((await editor.blocksToMarkdownLossy([sized] as any)).trim()).toBe(`[The new \\[front\\] desk](/p/${ID})`);
+    expect(flattenBlocks([back])[0]!.text).toBe('The new [front] desk');
+    expect(flattenBlocks([old] as any)[0]!.text).toBe('');
+  });
+
   it.each(['a]b', '[x', 'x](evil)', '<b>hi</b>', '*star*', 'back\\slash'])('a title with Markdown punctuation (%s) survives the round trip', async (title) => {
     const md = await editor.blocksToMarkdownLossy([
       { type: 'paragraph', content: ['See ', { type: 'pageLink', props: { documentId: ID, title } }] },

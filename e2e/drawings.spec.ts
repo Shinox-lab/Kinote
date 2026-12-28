@@ -123,7 +123,7 @@ test('a drawing in a review space waits, then its words are searchable', async (
     timeout: 30_000,
   }).toBe(true);
 
-  await runPageAction(a, 'Submit for review');
+  await runPageAction(a, 'Send for review');
   expect(await searchPassages(request, world, world.owner, 'Payment flow')).toEqual([]);
   await expect.poll(() => approveAll(request, world, rae), { timeout: 30_000 }).toBeGreaterThan(0);
   await expect
@@ -164,13 +164,13 @@ test('restore brings an earlier drawing back', async ({ browser, request }) => {
   const drawingId = await insertDrawing(a);
   await drawRectangle(a, drawingId, 60, 60);
   await expect.poll(async () => rectangles(await liveShapes(a, world, world.owner, pageId, drawingId)), { timeout: 30_000 }).toBe(1);
-  await runPageAction(a, 'Index now');
+  await runPageAction(a, 'Update search now');
   await a.keyboard.press('Escape');
   await expect.poll(async () => (await call<unknown[]>(request, `/pages/${pageId}/versions`, { account: world.owner, tenantId: world.tenantId })).length).toBe(1);
 
   await drawRectangle(a, drawingId, 260, 120);
   await expect.poll(async () => rectangles(await liveShapes(a, world, world.owner, pageId, drawingId)), { timeout: 30_000 }).toBe(2);
-  await runPageAction(a, 'Index now');
+  await runPageAction(a, 'Update search now');
   await a.keyboard.press('Escape');
   await expect.poll(async () => (await call<unknown[]>(request, `/pages/${pageId}/versions`, { account: world.owner, tenantId: world.tenantId })).length).toBe(2);
 

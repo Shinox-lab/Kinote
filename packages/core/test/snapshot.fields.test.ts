@@ -5,6 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import { collectionFields, collections, pages, versions, withTenantTx } from '@kinote/db';
 import { FIELDS_MAP, fieldLines } from '@kinote/contracts';
 import { BLOCK_FRAGMENT } from '@kinote/collab';
+import { createServerEditor } from '@kinote/shared';
 import { collectionFieldDefs, fieldNames, rowCollectionOf, takePageSnapshot } from '../src/index.js';
 import { buildTestApp, bootstrapTenant, useTestDb } from '../../../apps/api/test/support/testkit.js';
 
@@ -154,5 +155,26 @@ describe('snapshots carry field values', () => {
     expect(lines).toEqual(['Launch date: 2026-12-01 (1 December 2026)']);
     const [stored] = await withTenantTx(w.tenant.id, (tx) => tx.select().from(versions).where(eq(versions.id, v!.id)));
     expect(stored!.fields).toEqual({ [w.status.id]: 'not-a-choice', [w.launch.id]: { start: '2026-12-01' } });
+  });
+
+  test('the size and place of a picture belong to a version; a picture as it comes changes no hash', async () => {
+    const w = await world();
+    const FILE = 'aaaaaaaa-2222-4333-8444-555555555555';
+    const show = (props: object) => (doc: Y.Doc) => {
+      const f = doc.getXmlFragment(BLOCK_FRAGMENT);
+      f.delete(0, f.length);
+      createServerEditor().blocksToYXmlFragment([{ id: 'pic', type: 'fileEmbed', props: { documentId: FILE, name: 'a.png', ...props } }] as never, f);
+    };
+    const save = async (props: object) => {
+      await edit(w.tenant.id, w.plain, show(props));
+      return snap(w.tenant.id, w.owner.userId, w.plain, true);
+    };
+    const first = await save({});
+    expect(first!.contentHash).toBe(createHash('sha256').update(`# Plain\n\n${first!.markdown}`, 'utf8').digest('hex'));
+    const smaller = await save({ width: 40 });
+    expect(smaller!.number).toBe(first!.number + 1);
+    expect(smaller!.markdown).toBe(first!.markdown);
+    await save({ width: 40, align: 'center' });
+    await expect(save({ width: 40, align: 'center' })).rejects.toMatchObject({ code: 'no_changes' });
   });
 });

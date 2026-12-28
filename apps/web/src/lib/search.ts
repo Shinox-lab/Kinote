@@ -79,3 +79,19 @@ export function queryAllows(query: string): { search: boolean; ask: boolean } {
   const length = query.trim().length;
   return { search: length >= 1 && length <= SEARCH_MAX, ask: length >= 1 && length <= ASK_MAX };
 }
+
+/** Where a result is, as one says it: "Lease 2026.pdf, page 4", "Opening, under Lights". */
+export function resultTitle({ documentKind, title, pageFrom, headingPath }: { documentKind: 'page' | 'file'; title: string; pageFrom: number | null; headingPath: readonly string[] }): string {
+  if (documentKind === 'file') return pageFrom === null ? title : `${title}, page ${pageFrom}`;
+  const under = headingPath.at(-1);
+  return under && under !== title ? `${title}, under ${under}` : title;
+}
+
+/** "12 results in 5 pages and files". */
+export function resultsLine(results: readonly { documentId: string; documentKind: 'page' | 'file' }[]): string {
+  if (results.length === 0) return 'Nothing was found';
+  const kinds = new Map(results.map((r) => [r.documentId, r.documentKind]));
+  const all = [...kinds.values()];
+  const what = all.every((k) => k === 'page') ? 'page' : all.every((k) => k === 'file') ? 'file' : null;
+  return `${results.length} ${results.length === 1 ? 'result' : 'results'} in ${kinds.size} ${what ? `${what}${kinds.size === 1 ? '' : 's'}` : 'pages and files'}`;
+}

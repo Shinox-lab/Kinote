@@ -59,12 +59,14 @@ test('an owner opens the link, writes and uploads, and sees no plan, members or 
   await page.keyboard.press('Escape');
   await page.screenshot({ path: 'test-results/partner-home.png' });
 
-  // A folder: its name is not a button, and it has no menu to rename, move or archive it.
+  // A folder: its name is not a button, and its menu does not rename, move or delete it.
   await sidebar.getByText('Typed topics').click();
   await expect(page.getByRole('heading', { level: 1, name: 'Typed topics' })).toBeVisible();
   await expectConnected(page);
-  await expect(page.getByRole('button', { name: 'Page actions' })).toHaveCount(0);
-  await expect(page.getByText('Capture here')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Page actions' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Search this space' })).toBeVisible();
+  for (const no of ['Rename', 'Move to…', 'Delete', 'Capture here']) await expect(page.getByRole('menuitem', { name: no })).toHaveCount(0);
+  await page.keyboard.press('Escape');
 
   // A page of their own, written live.
   const home = new URL(page.url()).pathname.split('/').slice(0, 3).join('/');
@@ -74,7 +76,9 @@ test('an owner opens the link, writes and uploads, and sees no plan, members or 
     return spaces.find((s) => s.name === 'Rose Spa')!.slug;
   }, spa.account.account_id);
   await page.goto(`${home}/s/${slug}`);
-  await expect(page.getByText('Capture here')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Space actions' }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Search this space']);
+  await page.keyboard.press('Escape');
   await newPageHere(page, 'Parking');
   await expectConnected(page);
   await editorOf(page).click();

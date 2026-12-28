@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeEach } from 'vitest';
+import { EDITOR_FORMAT } from '@kinote/contracts';
 import { InMemoryObjectStorage } from '@kinote/shared';
 import { tenantBilling, withTenantTx } from '@kinote/db';
 import { buildTestApp, useTestDb } from './support/testkit.js';
@@ -50,7 +51,7 @@ describe('suspended workspaces', () => {
       source: await putFile(app, w.src.token, 'one', { name: 'a.txt', data: 'hello source' }),
       read: await app.inject({ method: 'GET', url: `/api/v1/pages/${w.page.id}`, headers: h }),
       search: await app.inject({ method: 'POST', url: '/api/v1/search', headers: h, payload: { query: 'invoices' } }),
-      collab: await app.inject({ method: 'POST', url: `/api/v1/pages/${w.page.id}/collab-token`, headers: h }),
+      collab: await app.inject({ method: 'POST', url: `/api/v1/pages/${w.page.id}/collab-token`, headers: h, payload: { format: EDITOR_FORMAT } }),
     };
   }
 

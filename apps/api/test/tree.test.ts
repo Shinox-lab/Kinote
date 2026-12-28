@@ -340,13 +340,14 @@ describe('tree, archived list, space archive, page restore', () => {
         }
       });
 
-      test('review_required spaces and agent changes put pages in review; archived nodes are null', async () => {
+      test('what waits for a reviewer is in review, a draft nobody sent is not; archived nodes are null', async () => {
         const gated = await createSpace(ctx.ownerHeaders, 'gated');
         await withTenantTx(ctx.tenant.id, (tx) =>
           tx.execute(sql`update spaces set review_required = true where id = ${gated.id}`)
         );
-        const a = await createPage(ctx.ownerHeaders, gated.id, 'a', 'A');
-        assert.equal((await tree(ctx.ownerHeaders, gated.id))[0].attention, 'review');
+        await createPage(ctx.ownerHeaders, gated.id, 'a', 'A');
+        await addVersion(await createPage(ctx.ownerHeaders, gated.id, 'b', 'B'), 1, 'pending_review');
+        assert.deepEqual((await tree(ctx.ownerHeaders, gated.id)).map((n) => n.attention), ['editing', 'review']);
 
         const failed = await createPage(ctx.editor.headers, ctx.docs.id, 'f', 'F');
         await addVersion(failed, 1, 'failed');
@@ -354,7 +355,6 @@ describe('tree, archived list, space archive, page restore', () => {
         assert.equal((await tree(ctx.viewer.headers, ctx.docs.id)).length, 0);
         const list = await archivedList(ctx.spaceAdmin.headers, ctx.docs.id);
         assert.deepEqual(list.map((n) => n.attention), [null]);
-        void a;
       });
     });
 

@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { useNeedsPlace, useNotifications, useReviewRequests, useReviews, useWorkspace } from '../../lib/queries.js';
+import { FINDER_KEYS } from '../../lib/finder.js';
 import { BellIcon, CaptureIcon, HomeIcon, SearchIcon, SidebarIcon, ReviewsIcon, TrashIcon } from '../icons.js';
 import { AccountRow } from './AccountRow.js';
 import { ROW, ROW_ACTIVE, RowContent } from './NavRow.js';
@@ -68,7 +69,7 @@ export function Sidebar({ onCollapse }: { onCollapse?: () => void }) {
               className={ROW}
               activeProps={{ className: ROW_ACTIVE, 'aria-current': 'page' }}
             >
-              <RowContent icon={<SearchIcon />} label="Search" />
+              <RowContent icon={<SearchIcon />} label="Search" hint={FINDER_KEYS} />
             </Link>
           </li>
           {!partnerSignIn && <ReviewsRow />}

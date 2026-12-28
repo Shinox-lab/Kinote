@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type { PageDetails } from '@kinote/contracts';
 import { api } from '../lib/api.js';
-import { startsWithTitleEdit, takeTitleEdit } from '../lib/pageUi.js';
+import { TITLE, startsWithTitleEdit, takeTitleEdit } from '../lib/pageUi.js';
 import { PageIconPicker } from './PageIconPicker.js';
 import { TitleInput } from './sidebar/TitleInput.js';
 import { ErrorNote } from './ui.js';
@@ -62,10 +62,10 @@ export function PageHeader({
           title={page.title}
           onCancel={() => setRenaming(false)}
           onSave={(title) => rename.mutate(title)}
-          className="text-[26px] font-semibold leading-[1.12] tracking-[-0.024em] md:text-[2.125rem]"
+          className={TITLE}
         />
       ) : (
-        <h1 className="break-words text-[26px] font-semibold leading-[1.12] tracking-[-0.024em] md:text-[2.125rem] text-fg">
+        <h1 className={`break-words ${TITLE}`}>
           {canEdit ? (
             <button
               type="button"

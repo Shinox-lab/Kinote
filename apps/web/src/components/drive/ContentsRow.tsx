@@ -1,13 +1,16 @@
 import { memo, useRef, type DragEvent, type MouseEvent } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { ContentsItem } from '@kinote/contracts';
-import { changedWhen, stateWord } from '../../lib/drive.js';
+import { whenInText } from '../../lib/when.js';
+import { When } from '../When.js';
+import { stateWord } from '../../lib/drive.js';
 import { formatBytes } from '../../lib/fileUi.js';
 import { previewLink } from '../../lib/usePreview.js';
 import { DocumentLink } from '../DocumentLink.js';
 import { MoreIcon } from '../icons.js';
 import { TitleInput } from '../sidebar/TitleInput.js';
 import { useDropSpot } from './DropLayer.js';
+import { Thumbnail } from '../Thumbnail.js';
 import { ItemIcon } from './ItemIcon.js';
 
 /** What a row tells the list. These stay the same between renders, so a row is drawn again only when it changes. */
@@ -85,8 +88,6 @@ export const ContentsRow = memo(function ContentsRow({
     hold.current = null;
   };
   const word = stateWord(item.state);
-  const when = changedWhen(item.changedAt);
-  const exact = new Date(item.changedAt).toLocaleString();
   const grid = layout === 'grid';
 
   const linkClass = `min-w-0 rounded text-fg hover:underline ${grid ? 'line-clamp-2 break-words text-sm font-medium' : 'truncate text-sm font-medium'}`;
@@ -150,7 +151,7 @@ export const ContentsRow = memo(function ContentsRow({
     <div
       role="row"
       aria-selected={selected}
-      aria-label={[item.title, item.inText ? 'in text' : '', word ?? '', `changed ${when}`].filter(Boolean).join(', ')}
+      aria-label={[item.title, item.inText ? 'in text' : '', word ?? '', `changed ${whenInText(item.changedAt)}`].filter(Boolean).join(', ')}
       tabIndex={current ? 0 : -1}
       data-row={item.id}
       {...(item.kind === 'page' ? spot : {})}
@@ -199,16 +200,18 @@ export const ContentsRow = memo(function ContentsRow({
       {grid ? (
         <div role="gridcell" className="flex min-h-0 flex-1 flex-col gap-2">
           {tick}
-          <div className="flex h-20 items-center justify-center">
-            <ItemIcon item={item} large />
+          <div className="flex h-28 items-center justify-center">
+            {item.versionId && item.thumbnail === 'ready' ? (
+              <Thumbnail versionId={item.versionId} instead={<ItemIcon item={item} large />} className="max-h-full max-w-full rounded border border-line object-contain" />
+            ) : (
+              <ItemIcon item={item} large />
+            )}
           </div>
           <div className="flex min-w-0 items-start gap-1">
             <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
               {name}
               <span className="flex flex-wrap items-center gap-1 text-xs text-muted">
-                <time dateTime={item.changedAt} title={exact}>
-                  {when}
-                </time>
+                <When iso={item.changedAt} />
                 {notes}
               </span>
             </div>
@@ -223,15 +226,13 @@ export const ContentsRow = memo(function ContentsRow({
             <span className="flex min-w-0 flex-1 flex-col md:flex-row md:items-center md:gap-2">
               {name}
               <span className="flex items-center gap-1.5">
-                <span className="text-xs text-muted md:hidden">{when}</span>
+                <When iso={item.changedAt} className="text-xs text-muted md:hidden" />
                 {notes}
               </span>
             </span>
           </div>
           <div role="gridcell" className="w-24 shrink-0 text-xs text-muted max-md:hidden">
-            <time dateTime={item.changedAt} title={exact}>
-              {when}
-            </time>
+            <When iso={item.changedAt} />
           </div>
           <div role="gridcell" className="hidden w-32 shrink-0 truncate text-xs text-muted @3xl:block">
             {item.changedBy}

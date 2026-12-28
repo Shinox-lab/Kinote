@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Outlet, useRouterState } from '@tanstack/react-router';
 import { DropLayer } from '../components/drive/DropLayer.js';
 import { UploadTray } from '../components/drive/UploadTray.js';
+import { Finder } from '../components/Finder.js';
 import { Sidebar } from '../components/sidebar/Sidebar.js';
 import { OpenSidebarButton } from '../components/sidebar/OpenSidebarButton.js';
 import {
@@ -24,6 +25,7 @@ import { ContentsActionsProvider } from '../lib/useContentsActions.js';
 import { UploadsProvider } from '../lib/useUploads.js';
 import { useWorkspace } from '../lib/queries.js';
 import { useFocusTrap } from '../lib/useFocusTrap.js';
+import { closePanel } from '../lib/panel.js';
 import { useMediaQuery } from '../lib/useMediaQuery.js';
 import { usePeek } from '../lib/usePeek.js';
 import { usePreview } from '../lib/usePreview.js';
@@ -75,6 +77,9 @@ function Shell() {
   useEffect(() => {
     if (!/\/admin(\/|$)/.test(pathname)) rememberBeneathSettings(href);
   }, [pathname, href]);
+
+  // The panel is about something on the screen that is left.
+  useEffect(() => closePanel, [pathname]);
 
   // A slide-over closes when the person goes somewhere, and when the screen widens into a column.
   useEffect(() => setSlideOver(false), [pathname, isDesktop]);
@@ -222,13 +227,13 @@ function Shell() {
             </div>
           )}
 
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 pr-(--panel-room)">
             {!column && !topBar && (
               <div className="px-3 pt-3">
                 <OpenSidebarButton />
               </div>
             )}
-            <main className="mx-auto w-full max-w-[1188px] px-5 py-6 md:px-7">
+            <main className="mx-auto w-full max-w-[1600px] px-5 py-6 md:px-7">
               {partnerSignIn ? <CustomerRecordsNotice /> : <UsageBanner />}
               <Outlet />
             </main>
@@ -246,6 +251,7 @@ function Shell() {
             </Suspense>
           )}
 
+          <Finder />
           <UploadTray />
         </div>
       </TopBarPresenceContext.Provider>

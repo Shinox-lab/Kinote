@@ -22,15 +22,18 @@ import { useContents, useRefresh, useWorkspace } from '../../lib/queries.js';
 import { useContentsActions } from '../../lib/useContentsActions.js';
 import { useMediaQuery } from '../../lib/useMediaQuery.js';
 import { isElsewhere, useRows } from '../../lib/useRows.js';
+import { ItemPanel } from '../ItemPanel.js';
+import { openPanel, useAnyPanel } from '../../lib/panel.js';
+import { usePeek } from '../../lib/usePeek.js';
 import { usePreview } from '../../lib/usePreview.js';
 import { useUploads } from '../../lib/useUploads.js';
 import { FolderIcon } from '../icons.js';
 import { TitleInput } from '../sidebar/TitleInput.js';
 import { ErrorNote } from '../ui.js';
+import { itemMenu } from '../../lib/itemMenu.js';
 import { Menu, MenuButton, type MenuItem, type MenuPlace } from '../ui/Menu.js';
 import { useToast } from '../ui/toast.js';
 import { ContentsRow, type RowEvents } from './ContentsRow.js';
-import { DetailsPanel } from './DetailsPanel.js';
 import { SelectionBar } from './SelectionBar.js';
 
 const SORTS: { by: SortBy; label: string }[] = [
@@ -38,16 +41,8 @@ const SORTS: { by: SortBy; label: string }[] = [
   { by: 'changed', label: 'Changed' },
   { by: 'size', label: 'Size' },
 ];
-const ACTION: Record<ItemAction, { label: string; hint?: string }> = {
-  open: { label: 'Open', hint: 'Enter' },
-  rename: { label: 'Rename', hint: 'F2' },
-  move: { label: 'Move to…' },
-  download: { label: 'Download' },
-  copyLink: { label: 'Copy link' },
-  newVersion: { label: 'Upload new version' },
-  details: { label: 'Details' },
-  delete: { label: 'Delete', hint: 'Del' },
-};
+/** The keys that do the same. */
+const KEYS = { open: 'Enter', rename: 'F2', delete: 'Del' };
 
 /**
  * What is in a folder: a space's top level, or what a page holds. Rows open, are selected, moved, renamed and deleted
@@ -88,7 +83,7 @@ export function FolderContents({
   const touch = useMediaQuery('(pointer: coarse)');
   const [view, setView] = useState<View>(() => loadView());
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [details, setDetails] = useState<string | null>(null);
+  const panel = useAnyPanel();
   const [menu, setMenu] = useState<{ at: MenuPlace; ids: string[] | null } | null>(null);
   const root = useRef<HTMLElement>(null);
   const grid = useRef<HTMLDivElement>(null);
@@ -167,7 +162,7 @@ export function FolderContents({
         versionInput.current?.click();
         break;
       case 'details':
-        setDetails(one.id);
+        openPanel(one.id, 'details');
         break;
     }
   };
@@ -208,6 +203,8 @@ export function FolderContents({
       if (isElsewhere(e.target as Element)) return;
       if (link && !e.shiftKey) return;
       if (link) e.preventDefault();
+      // As in any list of files, twice opens: the first click has chosen it.
+      if (e.detail === 2 && !e.shiftKey && !e.ctrlKey && !e.metaKey) return act('open', items.filter((i) => i.id === id));
       rows.pick(e, id);
     },
     tap: (id) => {
@@ -248,6 +245,7 @@ export function FolderContents({
   );
   // Closing a preview leaves the focus on the file that was shown last, which may not be the one it opened on.
   const { previewId } = usePreview();
+  const { peekId } = usePeek();
   const seen = useRef(previewId);
   useEffect(() => {
     const last = seen.current;
@@ -267,8 +265,7 @@ export function FolderContents({
 
   const menuItems = (ids: readonly string[]): MenuItem[] => {
     const on = items.filter((i) => ids.includes(i.id));
-    return itemActions(on, canEdit ? space.myRole : 'viewer')
-      .map((a) => ({ ...ACTION[a], onSelect: () => act(a, on), ...(a === 'delete' ? { danger: true, apart: true } : {}) }));
+    return itemMenu(Object.fromEntries(itemActions(on, canEdit ? space.myRole : 'viewer').map((a) => [a, () => act(a, on)])), KEYS);
   };
 
   // Until the list has come there is nothing to say; a page with text may well have nothing in it.
@@ -313,7 +310,9 @@ export function FolderContents({
       </div>
     );
 
-  const shownDetails = items.find((i) => i.id === details);
+
+  // What is open over the list draws the panel for itself.
+  const about = items.find((i) => i.id === panel?.id && i.id !== previewId && i.id !== peekId);
 
   let body: ReactNode;
   if (error && !data) body = <ErrorNote error={error} />;
@@ -409,15 +408,7 @@ export function FolderContents({
         />
       )}
       {menu && !menu.ids && <Menu label={`Add to ${target.name}`} items={newItems} at={menu.at} onClose={() => setMenu(null)} />}
-      {shownDetails && (
-        <DetailsPanel
-          key={shownDetails.id}
-          item={shownDetails}
-          where={[space.name, ...(data?.path ?? []).map((p) => p.title)].join(' › ')}
-          role={canEdit ? space.myRole : 'viewer'}
-          onClose={() => setDetails(null)}
-        />
-      )}
+      {about && <ItemPanel key={about.id} id={about.id} kind={about.kind} title={about.title} />}
       <input
         ref={versionInput}
         type="file"

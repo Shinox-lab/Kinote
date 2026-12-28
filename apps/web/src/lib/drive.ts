@@ -20,6 +20,10 @@ export function sortContents<T extends Pick<ContentsItem, 'kind' | 'title' | 'ch
   return [...items].sort((a, b) => (a.kind !== b.kind ? (a.kind === 'page' ? -1 : 1) : sign * compare(a, b) || byName.compare(a.title, b.title)));
 }
 
+/** A file in it is being read, or was just uploaded and its small picture is on the way: worth another look in seconds. */
+export const settling = (items: readonly Pick<ContentsItem, 'kind' | 'state' | 'thumbnail' | 'changedAt'>[], now = Date.now()): boolean =>
+  items.some((i) => i.state === 'reading' || (i.kind === 'file' && i.thumbnail === null && now - Date.parse(i.changedAt) < 60_000));
+
 export interface Selection {
   ids: ReadonlySet<string>;
   /** Where a range starts: the last one chosen by itself. */
@@ -84,20 +88,6 @@ const STATE_WORD: Record<ContentsState, string | null> = {
 };
 /** What a row says about its state; null when it is plainly fine. */
 export const stateWord = (state: ContentsState): string | null => STATE_WORD[state];
-
-/** "Today", "Yesterday", "12 Dec", or "12 Dec 2025". */
-export function changedWhen(iso: string, now = Date.now()): string {
-  const then = new Date(iso);
-  const today = new Date(now);
-  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((midnight(today) - midnight(then)) / 86_400_000);
-  if (days <= 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  return then.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(then.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) });
-}
-
-/** The same inside a sentence: "deleted today". */
-export const changedWhenInText = (iso: string, now = Date.now()): string => changedWhen(iso, now).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase());
 
 type Named = { title: string };
 type Refused = Named & { message: string };

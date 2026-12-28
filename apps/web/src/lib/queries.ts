@@ -1,6 +1,7 @@
 import { useMemo, useRef } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouteContext } from '@tanstack/react-router';
+import { settling } from './drive.js';
 import { namedSpaces } from './places.js';
 import { api } from './api.js';
 import { canAdminister } from './console.js';
@@ -29,6 +30,11 @@ export function useTenantKey(...parts: unknown[]) {
 
 export function useSpaces() {
   return useQuery({ queryKey: useTenantKey('spaces'), queryFn: () => api.listSpaces(), select: namedSpaces });
+}
+
+/** The archived spaces, which only workspace admins get. */
+export function useArchivedSpaces() {
+  return useQuery({ queryKey: useTenantKey('spaces', 'archived'), queryFn: () => api.listArchivedSpaces() });
 }
 
 /** The name to show for a space the server named. */
@@ -96,7 +102,7 @@ export function useContents(spaceId: string | undefined, parentId: string | null
     staleTime: 0,
     refetchOnWindowFocus: opts.poll ?? false,
     // Something still being read settles soon; otherwise as often as the sidebar.
-    refetchInterval: (query) => (!opts.poll ? false : query.state.data?.items.some((i) => i.state === 'reading') ? 3_000 : pollMs),
+    refetchInterval: (query) => (!opts.poll ? false : settling(query.state.data?.items ?? []) ? 3_000 : pollMs),
   });
 }
 

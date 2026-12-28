@@ -3,10 +3,10 @@ import type { ExportView } from '@kinote/contracts';
 import { api, apiUrl } from '../lib/api.js';
 import { queryClient } from '../lib/queryClient.js';
 import { loadSession } from '../lib/session.js';
+import { day } from '../lib/when.js';
 import { Button, Card, ErrorNote } from './ui.js';
 
 const active = (e: ExportView) => e.status === 'queued' || e.status === 'running';
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 
 /** Settings -> Workspace (admins and owners): export the whole workspace as a zip, and download recent exports. */
 export function ExportSection({ tenantId }: { tenantId: string }) {

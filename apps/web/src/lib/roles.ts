@@ -45,6 +45,7 @@ export const CAPABILITY_GROUPS: CapabilityGroup[] = [
     items: [
       { label: 'Create and edit pages', from: 'editor', note: 'Live co-editing.' },
       { label: 'Upload, edit and move files', from: 'editor' },
+      { label: 'Delete and restore pages and files', from: 'editor' },
       { label: 'Submit a change for review', from: 'editor' },
     ],
   },
@@ -53,13 +54,12 @@ export const CAPABILITY_GROUPS: CapabilityGroup[] = [
     items: [
       { label: 'Approve or reject changes', from: 'reviewer', note: 'Only matters where review is on.' },
       { label: 'Restore an earlier version', from: 'reviewer' },
-      { label: 'Withdraw a page or file from search', from: 'reviewer' },
+      { label: 'Take a page or file out of search', from: 'reviewer' },
     ],
   },
   {
     title: 'Manage',
     items: [
-      { label: 'Archive or restore pages and files', from: 'admin' },
       { label: 'Change who has access', from: 'admin' },
       { label: 'Change space settings', from: 'admin' },
     ],

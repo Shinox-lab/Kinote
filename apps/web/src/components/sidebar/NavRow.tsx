@@ -11,17 +11,25 @@ export function RowContent({
   label,
   count,
   countLabel,
+  hint,
 }: {
   icon: ReactNode;
   label: string;
   count?: number;
   /** Spoken after the number, e.g. "waiting". */
   countLabel?: string;
+  /** Keys worth knowing here. */
+  hint?: string;
 }) {
   return (
     <>
       <span className="flex size-5 shrink-0 items-center justify-center text-sm text-muted">{icon}</span>
       <span className="truncate">{label}</span>
+      {hint && (
+        <span aria-hidden="true" className="ml-auto text-[11px] text-muted">
+          {hint}
+        </span>
+      )}
       {count !== undefined && count > 0 && (
         <span className="ml-auto rounded-full bg-accent px-1.5 text-xs font-medium text-accent-fg">
           {count}

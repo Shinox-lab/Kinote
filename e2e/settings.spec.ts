@@ -9,6 +9,9 @@ test('Settings: the tabs, members, a space pane and sources', async ({ browser, 
   await expect(page.getByRole('heading', { name: 'Settings & members', level: 1 })).toBeVisible();
   const tabs = page.getByRole('navigation', { name: 'Settings' });
   await expect(tabs.getByRole('link')).toHaveText(['Members', 'Groups', 'Spaces', 'Sources', 'Agents', 'Roles', 'Usage', 'Workspace']);
+  // One sees which one is in front.
+  await expect(tabs.getByRole('link', { name: 'Members' })).not.toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
+  await expect(tabs.getByRole('link', { name: 'Groups' })).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
 
   await expect(page.getByText('1 person in this workspace')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Invite someone' })).toBeVisible();
@@ -23,7 +26,7 @@ test('Settings: the tabs, members, a space pane and sources', async ({ browser, 
   await expect(page.getByRole('main').getByRole('button', { name: 'New space' })).toBeVisible();
   await page.getByRole('list', { name: 'Spaces' }).getByRole('button', { name: /^Docs/ }).click();
   const pane = page.getByRole('region', { name: 'Settings for Docs' });
-  await expect(pane).toContainText('URL slug /docs');
+  await expect(pane).toContainText('Address /docs');
   await expect(pane.getByLabel('Name')).toHaveValue('Docs');
   await expect(pane.getByRole('button', { name: 'Manage access' })).toBeVisible();
 

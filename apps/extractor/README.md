@@ -8,6 +8,11 @@ storage, no database and no tenant knowledge, and in compose no network except t
   (`packages/contracts`, `ExtractedDocumentSchema`), `422 {"error":"unreadable"}` for a file that is encrypted,
   damaged or of a type this service does not read, `422 {"error":"timed_out"}` for one that hit the time limit, `413 {"error":"too_large"}` when the text exceeds
   `MAX_EXTRACTED_CHARS`, `500 {"error":"internal"}` for anything else (never with file content).
+- `POST /thumbnails`: body = the file bytes; header `X-File-Type` (`pdf png jpeg webp gif`). `200` with
+  `{"320": …, "640": …}`, base64 WebP pictures of the file (a PDF's first page) whose longer side is at most that,
+  upright and without the file's own notes (camera, place); `422 {"error":"none"}` when there is none to make: damaged,
+  above 50 megapixels, or over its 20 seconds or 1 GB. Each is made in a process of its own (`app/thumbnails.py`), one at
+  a time, beside `/extract`.
 - `GET /health`.
 - Only a complete Docling success is returned: a partial result (pages that failed, or the per-document time limit
   `EXTRACTOR_DOCUMENT_TIMEOUT_S`, default 200 s, kept under the worker's `EXTRACTOR_TIMEOUT_MS`) is a `422`,

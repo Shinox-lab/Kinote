@@ -1,7 +1,8 @@
-"""POST /extract: bytes in, an ExtractedDocument out. No storage, no network, no tenant knowledge."""
+"""POST /extract: bytes in, an ExtractedDocument out. POST /thumbnails: bytes in, small pictures out. No storage, no network, no tenant knowledge."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import os
 import traceback
@@ -12,6 +13,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from app import thumbnails
 from app.errors import TimedOut, TooLarge, Unreadable
 from app.schema import ExtractedDocument
 
@@ -48,6 +50,8 @@ def create_app(
     limit = max_chars if max_chars is not None else int(os.environ.get("MAX_EXTRACTED_CHARS", "2000000"))
     # Docling is heavy: one conversion at a time unless told otherwise.
     gate = asyncio.Semaphore(concurrency or int(os.environ.get("EXTRACTOR_CONCURRENCY", "1")))
+    # Not behind the same gate: a list's pictures need not wait for a long PDF to be read.
+    thumbnail_gate = asyncio.Semaphore(1)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.get("/health")
@@ -81,6 +85,20 @@ def create_app(
         if sum(len(s.text) for s in doc.sections) > limit:
             return _error(413, "too_large")
         return JSONResponse(status_code=200, content=doc.model_dump())
+
+    @app.post("/thumbnails")
+    async def small_pictures(request: Request) -> JSONResponse:
+        file_type = request.headers.get("x-file-type", "")
+        body = await request.body()
+        try:
+            async with thumbnail_gate:
+                made = await run_in_threadpool(thumbnails.make, body, file_type)
+        except Exception as err:  # noqa: BLE001 - never leak the cause to the caller
+            log.error("thumbnails failed (%d bytes): %s", len(body), _where(err))
+            return _error(500, "internal")
+        if made is None:
+            return _error(422, "none")
+        return JSONResponse(status_code=200, content={str(size): base64.b64encode(data).decode("ascii") for size, data in made.items()})
 
     return app
 

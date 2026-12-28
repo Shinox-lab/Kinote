@@ -2,30 +2,37 @@ import { useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import type { PageDetails, SpaceResponse } from '@kinote/contracts';
 import { api, errorMessage } from '../lib/api.js';
+import { itemMenu } from '../lib/itemMenu.js';
+import { usePlaceActs } from '../lib/usePlaceActs.js';
 import { useContentsActions } from '../lib/useContentsActions.js';
 import { useWorkspace } from '../lib/queries.js';
 import type { PageControls } from '../lib/wiki.js';
-import { MoreIcon } from './icons.js';
 import { TitleInput } from './sidebar/TitleInput.js';
 import { Button } from './ui.js';
 import { ConfirmDialog } from './ui/ConfirmDialog.js';
 import { Dialog } from './ui/Dialog.js';
-import { MenuButton, type MenuItem } from './ui/Menu.js';
+import { MoreMenu } from './ui/MoreMenu.js';
 import { useToast } from './ui/toast.js';
 
 /**
  * What can be done with the page itself, as `controls` allows for the person's role; for a page in Trash, bringing it
- * back. `onChanged` runs after each, so the page is fetched again.
+ * back. The same on its own screen and beside a list. `onChanged` runs after each, so the page is fetched again.
  */
 export function LifecycleMenu({
   page,
   spaces,
   controls,
+  acts,
+  onGone,
   onChanged,
 }: {
   page: PageDetails;
   spaces: SpaceResponse[];
   controls: PageControls;
+  /** What the screen itself offers: its panels. */
+  acts?: Pick<Parameters<typeof itemMenu>[0], 'details' | 'comments' | 'history'>;
+  /** After it was deleted; else its folder opens. */
+  onGone?: () => void;
   onChanged: () => void;
 }) {
   const { tenant } = useWorkspace();
@@ -34,6 +41,7 @@ export function LifecycleMenu({
   const toast = useToast();
   const [asking, setAsking] = useState<'rename' | 'uncollection' | 'withdraw' | null>(null);
   const space = spaces.find((s) => s.id === page.spaceId);
+  const placeActs = usePlaceActs(space, page.id);
   const close = () => setAsking(null);
 
   if (controls.restorePage && page.archivedAt !== null) {
@@ -56,31 +64,36 @@ export function LifecycleMenu({
       toast.show({ text: errorMessage(err), bad: true });
     }
   };
-  const all: (MenuItem | false)[] = [
-    controls.move && { label: 'Rename', onSelect: () => setAsking('rename') },
-    controls.move && { label: 'Move to…', onSelect: () => void actions.askMoveOne(page) },
-    page.archivedAt === null && { label: 'Download', onSelect: () => void actions.download([{ id: page.id, kind: 'page', title: page.title, itemsInside: 0, versionId: null }]) },
-    { label: 'Copy link', onSelect: () => void actions.copyLink({ id: page.id, kind: 'page' }) },
+  const updateSearch = async () => {
+    try {
+      await api.snapshot(page.id);
+      toast.show({ text: 'Saved. Search has it in a moment.' });
+    } catch (err) {
+      toast.show({ text: errorMessage(err), bad: true });
+    } finally {
+      onChanged();
+    }
+  };
+  const live = page.archivedAt === null;
+  const items = itemMenu({
+    ...acts,
+    ...(live ? placeActs : {}),
+    rename: controls.move && (() => setAsking('rename')),
+    move: controls.move && (() => void actions.askMoveOne(page)),
+    download: live && (() => void actions.download([{ id: page.id, kind: 'page', title: page.title, itemsInside: 0, versionId: null }])),
+    copyLink: () => void actions.copyLink({ id: page.id, kind: 'page' }),
+    // Where a reviewer has to agree, sending it for review is the way into search.
+    updateSearch: controls.updateSearch && (() => void updateSearch()),
     // Pages in the Inbox are one person's: they can't be collections.
-    controls.move && !page.collection && space?.kind !== 'inbox' && { label: 'Turn into a collection', onSelect: () => void collect() },
-    controls.move && page.collection !== null && { label: 'Turn back into a page…', onSelect: () => setAsking('uncollection') },
-    controls.withdraw && { label: 'Take out of search…', onSelect: () => setAsking('withdraw') },
-    controls.archive && { label: 'Delete', danger: true, apart: true, onSelect: () => void actions.removeOne(page, leave) },
-  ];
-  // Someone who can only read has no use for a menu with a link in it: the address bar has that.
-  if (!controls.move && !controls.withdraw && !controls.archive) return null;
+    collection: controls.move && !page.collection && space?.kind !== 'inbox' && (() => void collect()),
+    uncollection: controls.move && page.collection !== null && (() => setAsking('uncollection')),
+    withdraw: controls.withdraw && (() => setAsking('withdraw')),
+    delete: controls.archive && (() => void actions.removeOne(page, onGone ?? leave)),
+  });
 
   return (
     <>
-      <MenuButton
-        label="Page actions"
-        title="Page actions"
-        right
-        items={all.filter((item) => item !== false)}
-        className="flex size-8 items-center justify-center rounded-md text-lg text-muted hover:bg-hover max-md:size-11"
-      >
-        <MoreIcon />
-      </MenuButton>
+      <MoreMenu label="Page actions" items={items} />
       {asking === 'rename' && (
         <Dialog title="Rename page" onClose={close}>
           <TitleInput

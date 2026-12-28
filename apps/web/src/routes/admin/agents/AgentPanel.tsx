@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import type { Agent, AgentScope, AgentToken, SpaceResponse } from '@kinote/contracts';
 import { api, errorMessage } from '../../../lib/api.js';
 import { useRefresh } from '../../../lib/queries.js';
+import { useReportUnsaved, type OnUnsaved } from '../../../lib/useSettingsPane.js';
 import {
   lastUsedOf,
   listWords,
@@ -13,8 +14,9 @@ import {
   writesHaveNowhereToGo,
 } from '../../../lib/agents.js';
 import { lastUsedLabel, tokenState } from '../../../lib/sources.js';
-import { relativeTime } from '../../../lib/updates.js';
-import { whenLabel } from '../../../lib/history.js';
+import { day } from '../../../lib/when.js';
+import { When } from '../../../components/When.js';
+import { useToast } from '../../../components/ui/toast.js';
 import { Button, Checkbox, ErrorNote, SelectField, TextField } from '../../../components/ui.js';
 import { ReviewSection, WaitingLink } from './ReviewSection.js';
 import { StopAgent } from './StopAgent.js';
@@ -53,13 +55,18 @@ export function abilityLine(agent: Agent, spaceId: string, now: Date): string | 
 
 function GrantRow({ agent, space, now }: { agent: Agent; space: SpaceResponse; now: Date }) {
   const refresh = useRefresh();
+  const toast = useToast();
   const current = agent.grants.find((g) => g.spaceId === space.id)?.role ?? 'none';
   const change = useMutation({
     mutationFn: (role: 'none' | 'viewer' | 'editor') =>
       role === 'none'
         ? api.deleteGrant(space.id, 'agent', agent.id)
         : api.upsertGrant(space.id, { principal_type: 'agent', principal_id: agent.id, role }),
-    onSuccess: () => refresh('agents'),
+    // Said once the form knows it too, so that leaving right after does not ask.
+    onSuccess: async () => {
+      await refresh('agents');
+      toast.show({ text: 'Saved' });
+    },
   });
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-1.5 text-sm">
@@ -100,9 +107,9 @@ function TokenRow({ agent, token, now }: { agent: Agent; token: AgentToken; now:
       <span className="min-w-32 font-medium">{token.name}</span>
       <span className="font-mono text-xs text-muted">{token.prefix}…</span>
       <span className="text-muted">{token.scopes.join(', ')}</span>
-      <span className="text-muted">Created {relativeTime(token.createdAt, now)}</span>
+      <span className="text-muted">Created <When iso={token.createdAt} inText /></span>
       <span className="text-muted">{lastUsedLabel(token, now)}</span>
-      <span className="text-muted">{token.expiresAt ? `Expires ${whenLabel(token.expiresAt)}` : 'Never expires'}</span>
+      <span className="text-muted">{token.expiresAt ? `Expires ${day(token.expiresAt)}` : 'Never expires'}</span>
       <span
         className={`rounded-full px-2 py-0.5 text-xs ${state === 'active' ? 'bg-success-bg text-success' : 'bg-hover text-muted'}`}
         aria-label={`Token ${token.name} is ${state}`}
@@ -126,7 +133,7 @@ function TokenRow({ agent, token, now }: { agent: Agent; token: AgentToken; now:
         ))}
       {token.lastRefusedAt && token.lastRefusedReason && (
         <span className="w-full text-xs text-warn-text">
-          Last refused {relativeTime(token.lastRefusedAt, now)}: {KEY_REFUSAL_WORDS[token.lastRefusedReason]}
+          Last refused <When iso={token.lastRefusedAt} inText />: {KEY_REFUSAL_WORDS[token.lastRefusedReason]}
         </span>
       )}
       <ErrorNote error={revoke.error} />
@@ -182,7 +189,7 @@ function NewTokenForm({ agent, onIssued }: { agent: Agent; onIssued: (token: str
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-48 flex-1">
           <TextField label="Token name" value={name} onChange={setName} required hint="Where it is used, e.g. “Claude Code on my laptop”." />
         </div>
@@ -223,22 +230,30 @@ function NewTokenForm({ agent, onIssued }: { agent: Agent; onIssued: (token: str
 export function AgentPanel({
   agent,
   spaces,
+  onUnsaved,
   onIssued,
 }: {
   agent: Agent;
   spaces: readonly SpaceResponse[];
+  onUnsaved: OnUnsaved;
   onIssued: (agent: Agent, token: string, expiresAt: string | null) => void;
 }) {
   const refresh = useRefresh();
   const [name, setName] = useState(agent.name);
+  const toast = useToast();
   const [limit, setLimit] = useState(agent.dailyAiLimit === null ? '' : String(agent.dailyAiLimit));
   const update = useMutation({
     mutationFn: (body: Parameters<typeof api.updateAgent>[1]) => api.updateAgent(agent.id, body),
-    onSuccess: () => refresh('agents'),
+    // Said once the form knows it too, so that leaving right after does not ask.
+    onSuccess: async () => {
+      await refresh('agents');
+      toast.show({ text: 'Saved' });
+    },
   });
   const now = new Date();
   const limitValue = limit.trim() === '' ? null : Number(limit);
   const dirty = name.trim() !== agent.name || limitValue !== agent.dailyAiLimit;
+  useReportUnsaved(dirty, onUnsaved);
   const lastUsed = lastUsedOf(agent);
   const hasKey = newestActiveKey(agent, now) !== null;
 
@@ -254,11 +269,11 @@ export function AgentPanel({
           <span className="text-sm text-muted">
             Owner {agent.owner.name}
             {agent.owner.role === null && <span className="text-warn-text"> (no longer in this workspace: its keys cannot sign in)</span>} ·{' '}
-            {lastUsed ? `Last used ${relativeTime(lastUsed, now)}` : 'Never used'}
+            {lastUsed ? <>Last used <When iso={lastUsed} inText /></> : 'Never used'}
           </span>
         </div>
         <form
-          className="flex flex-wrap items-end gap-3"
+          className="flex flex-wrap items-start gap-3"
           onSubmit={(e) => {
             e.preventDefault();
             update.mutate({
@@ -267,14 +282,14 @@ export function AgentPanel({
             });
           }}
         >
-          <div className="min-w-48 flex-1">
+          <div className="min-w-40 flex-1">
             <TextField label="Name" value={name} onChange={setName} required />
           </div>
-          <div className="w-44">
+          <div className="w-28">
             <TextField label="AI actions a day" value={limit} onChange={setLimit} pattern="[0-9]*" hint={`Empty: ${DEFAULT_DAILY_AI}.`} />
           </div>
-          <Button type="submit" variant="secondary" disabled={!dirty || update.isPending || name.trim() === ''}>
-            Save changes
+          <Button type="submit" variant="secondary" className="mt-6" disabled={!dirty || update.isPending || name.trim() === ''}>
+            Save
           </Button>
         </form>
       </div>
@@ -333,7 +348,7 @@ export function AgentPanel({
           <ul aria-label={`Refused calls of ${agent.name}`} className="divide-y divide-line text-sm">
             {agent.refusals.recent.map((r, i) => (
               <li key={`${r.at}-${i}`} className="flex flex-wrap gap-x-3 py-1.5">
-                <span className="w-20 text-muted">{relativeTime(r.at, now)}</span>
+                <When iso={r.at} className="w-24 text-muted" />
                 <span className="w-36 font-mono text-xs">{r.source === 'sign_in' ? 'sign-in' : (r.tool ?? 'tool')}</span>
                 <span className="min-w-0 flex-1 text-warn-text">{r.reason}</span>
               </li>

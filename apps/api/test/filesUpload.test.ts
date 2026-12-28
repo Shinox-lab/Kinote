@@ -98,7 +98,7 @@ describe('uploading and replacing files', () => {
     assert.equal(body.version.mimeType, 'text/plain');
     assert.equal(body.version.sizeBytes, 5);
     assert.equal(body.version.hasText, false);
-    assert.equal(Object.keys(body.version).length, 16);
+    assert.equal(Object.keys(body.version).length, 17);
 
     const key = `${tenant.id}/files/${body.document.id}/${body.version.id}/original`;
     assert.deepEqual(storage.puts, [key]);

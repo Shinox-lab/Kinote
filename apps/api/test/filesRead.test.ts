@@ -75,7 +75,7 @@ describe('reading files', () => {
     assert.equal(body.latestVersion?.id, up.version.id);
     assert.equal(body.indexedVersion?.id, up.version.id);
     assert.equal(body.indexedVersion?.hasText, true);
-    assert.deepEqual(Object.keys(body).sort(), ['archivedAt', 'badge', 'id', 'indexedVersion', 'latestVersion', 'parentId', 'placement', 'publishedVersion', 'sourceDeletedAt', 'spaceId', 'title']);
+    assert.deepEqual(Object.keys(body).sort(), ['archivedAt', 'badge', 'id', 'indexedVersion', 'latestVersion', 'parentId', 'placement', 'publishedVersion', 'reviewedByName', 'sourceDeletedAt', 'spaceId', 'title']);
   });
 
   test('a file nobody here may see is a plain 404 on every read route, whoever asks', async () => {
@@ -377,5 +377,45 @@ describe('reading files', () => {
         }
       }
     });
+  });
+
+  test('a small picture is given out to who may open the version, and to no one else', async () => {
+    const c = await setup();
+    const words = (t: string) => `%PDF-1.7\nFAKE-EXTRACT\n${t}`;
+    const up = await upload(c.author.headers, c.open.id, 'plan.pdf', words('one'));
+    const url = `/api/v1/versions/${up.version.id}/thumbnail`;
+    assert.equal((await get(c.author.headers, `${url}?size=320`)).statusCode, 404, 'not made yet');
+    await settle(c.tenant.id);
+
+    for (const headers of [c.author.headers, c.viewer.headers]) {
+      for (const size of [320, 640]) {
+        const res = await get(headers, `${url}?size=${size}`);
+        assert.equal(res.statusCode, 200, res.body);
+        assert.equal(res.headers['content-type'], 'image/webp');
+        assert.equal(res.headers['cache-control'], 'no-store');
+        assert.equal(res.headers['x-content-type-options'], 'nosniff');
+        assert.equal(res.rawPayload.subarray(8, 12).toString(), 'WEBP');
+      }
+    }
+    for (const size of ['', '?size=999', '?size=thumb']) assert.equal((await get(c.author.headers, `${url}${size}`)).statusCode, 400, size);
+    const file = (await get(c.viewer.headers, `/api/v1/files/${up.document.id}`)).json();
+    assert.equal(FileDetailsSchema.parse(file).publishedVersion?.thumbnail, 'ready');
+    const other = await bootstrapTenant(app, { name: 'Other Co', slug: 'other-co' });
+    for (const headers of [c.outsider.headers, other.headers]) {
+      const res = await get(headers, `${url}?size=320`);
+      assert.deepEqual([res.statusCode, res.json().error], [404, 'version_not_found']);
+    }
+
+    // Waiting for review in a space the viewer only reads: they get nothing of it.
+    const waiting = await upload(c.author.headers, c.strict.id, 'draft.pdf', words('two'));
+    await settle(c.tenant.id);
+    const small = `/api/v1/versions/${waiting.version.id}/thumbnail?size=320`;
+    assert.equal((await get(c.reviewer.headers, small)).statusCode, 200);
+    await app.inject({ method: 'POST', url: `/api/v1/spaces/${c.strict.id}/grants`, headers: c.ownerHeaders, payload: { principal_type: 'user', principal_id: c.viewer.userId, role: 'viewer' } });
+    clearActorCache();
+    assert.equal((await get(c.viewer.headers, small)).statusCode, 404);
+
+    const none = await upload(c.author.headers, c.open.id, 'notes.txt', 'words');
+    assert.equal((await get(c.author.headers, `/api/v1/versions/${none.version.id}/thumbnail?size=320`)).statusCode, 404);
   });
 });

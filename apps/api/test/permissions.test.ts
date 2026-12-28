@@ -1,4 +1,5 @@
 import { describe, test, expect } from 'vitest';
+import { EDITOR_FORMAT } from '@kinote/contracts';
 import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -128,7 +129,7 @@ describe('permission gate', () => {
         'forbidden'
       );
 
-      const token = await ok('POST', `/api/v1/pages/${w.docsPage.id}/collab-token`, w.tenantViewer.headers);
+      const token = await ok('POST', `/api/v1/pages/${w.docsPage.id}/collab-token`, w.tenantViewer.headers, { format: EDITOR_FORMAT });
       expect(token.access).toBe('read');
 
       expectError(
@@ -209,7 +210,7 @@ describe('permission gate', () => {
       for (const h of [w.memberA.headers, w.admin.headers, w.headers]) {
         const page = await ok('GET', `/api/v1/pages/${item.id}`, h);
         expect(page.id).toBe(item.id);
-        const token = await ok('POST', `/api/v1/pages/${item.id}/collab-token`, h);
+        const token = await ok('POST', `/api/v1/pages/${item.id}/collab-token`, h, { format: EDITOR_FORMAT });
         expect(token.access).toBe('write');
         // Past the access check: nothing changed since the creator's snapshot.
         expectError(await call('POST', `/api/v1/pages/${item.id}/snapshot`, h), 409, 'no_changes');
@@ -257,7 +258,7 @@ describe('permission gate', () => {
       const space = await ok('GET', `/api/v1/spaces/${old.id}`, w.admin.headers);
       expect(space.id).toBe(old.id);
       await ok('GET', `/api/v1/pages/${oldPage.id}`, w.admin.headers);
-      const token = await ok('POST', `/api/v1/pages/${oldPage.id}/collab-token`, w.admin.headers);
+      const token = await ok('POST', `/api/v1/pages/${oldPage.id}/collab-token`, w.admin.headers, { format: EDITOR_FORMAT });
       expect(token.access).toBe('read');
 
       // ...but cannot change it.

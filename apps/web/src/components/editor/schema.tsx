@@ -41,11 +41,38 @@ const groupMention = createReactInlineContentSpec(groupMentionConfig, {
   ),
 });
 
-/** A pasted file: a card or an inline preview, always pointing at the file document. */
+/** A file in the text: a picture, or a card; always pointing at the file document. */
 const fileEmbed = createReactBlockSpec(fileEmbedConfig, {
-  render: ({ block }) => (
-    <FileEmbedView documentId={block.props.documentId} name={block.props.name} error={block.props.error} />
-  ),
+  render: ({ block, editor }) => {
+    // The block as it is now: another person may have changed or removed it since this render.
+    const now = () => {
+      const found = editor.getBlock(block.id);
+      return found?.type === 'fileEmbed' ? found : null;
+    };
+    return (
+      <FileEmbedView
+        props={block.props}
+        edit={
+          editor.isEditable
+            ? {
+                now: () => now()?.props ?? null,
+                update: (props) => {
+                  const found = now();
+                  if (found) editor.updateBlock(found, { props });
+                },
+                remove: () => {
+                  const found = now();
+                  if (found) editor.removeBlocks([found]);
+                },
+                choose: () => {
+                  if (now()) editor.setTextCursorPosition(block.id);
+                },
+              }
+            : null
+        }
+      />
+    );
+  },
 })();
 
 /** The emoji a callout cycles through when its emoji is clicked. */
@@ -116,9 +143,15 @@ const drawing = createReactBlockSpec(drawingConfig, {
   toExternalHTML: ({ block }) => <p>Drawing: {block.props.title || UNTITLED_DRAWING}</p>,
 })();
 
+/** BlockNote's block for what is at a web address: one that is on a page stays, but pasted HTML makes no new one, as Kinote loads nothing from other sites. The words around it are kept. */
+function notPasted<T extends { implementation: object }>(spec: T): T {
+  return { ...spec, implementation: { ...spec.implementation, parse: undefined } };
+}
+const { image, video, audio, file } = defaultBlockSpecs;
+
 /** The wiki's block schema: BlockNote's defaults plus page links, mentions, embedded files, callouts, collection views and drawings (the same as the server's). */
 export const wikiSchema = BlockNoteSchema.create({
-  blockSpecs: { ...defaultBlockSpecs, fileEmbed, callout, collectionView, drawing },
+  blockSpecs: { ...defaultBlockSpecs, image: notPasted(image), video: notPasted(video), audio: notPasted(audio), file: notPasted(file), fileEmbed, callout, collectionView, drawing },
   inlineContentSpecs: { ...defaultInlineContentSpecs, pageLink, mention, groupMention },
 });
 

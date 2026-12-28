@@ -4,13 +4,15 @@ import { useMutation } from '@tanstack/react-query';
 import type { FileVersion, ReviewItem } from '@kinote/contracts';
 import { api, errorMessage } from '../lib/api.js';
 import { diffSummary } from '../lib/diff.js';
-import { relativeTime } from '../lib/updates.js';
+import { TITLE } from '../lib/pageUi.js';
+import { useToast } from '../components/ui/toast.js';
 import { useMediaQuery } from '../lib/useMediaQuery.js';
 import { realSpaces } from '../lib/places.js';
 import { useAgents, useRefresh, useReviewRequests, useReviews, useSpaceName, useSpaces, useVersionDiff, useWorkspace } from '../lib/queries.js';
 import { REJECT_NOTE_MAX, agentFilterText, approveBlockedReason, fileMeta, rejectNoteState } from '../lib/review.js';
 import { AppTopBar } from '../components/AppTopBar.js';
 import { DiffView } from '../components/DiffView.js';
+import { When } from '../components/When.js';
 import { DocumentLink } from '../components/DocumentLink.js';
 import { FileReviewPreview } from '../components/FileReviewPreview.js';
 import { FileTypeTile } from '../components/FileTypeTile.js';
@@ -24,15 +26,6 @@ import { Button, ErrorNote, Loading } from '../components/ui.js';
 
 const ALL_SPACES = '';
 type View = 'full' | 'changes';
-interface Notice {
-  tone: 'ok' | 'bad';
-  text: string;
-}
-
-function ago(iso: string, now: Date): string {
-  const value = relativeTime(iso, now);
-  return /^\d/.test(value) ? `${value} ago` : value;
-}
 
 /** A note of 1 to 300 characters, counted as the API counts it; Reject stays off until it is valid. */
 function RejectForm({
@@ -88,14 +81,11 @@ function RejectForm({
 function ReviewDetail({
   item,
   items,
-  now,
-  onResult,
 }: {
   item: ReviewItem;
   items: ReviewItem[];
-  now: Date;
-  onResult: (notice: Notice) => void;
 }) {
+  const toast = useToast();
   const spaceName = useSpaceName();
   const { tenant } = useWorkspace();
   const refresh = useRefresh();
@@ -113,6 +103,7 @@ function ReviewDetail({
         mimeType: item.file.mimeType,
         sizeBytes: item.file.sizeBytes,
         hasText: true,
+        thumbnail: null,
       }
     : null;
 
@@ -126,17 +117,17 @@ function ReviewDetail({
   };
   const approve = useMutation({
     mutationFn: () => api.approveVersion(version.id),
-    onSuccess: () => onResult({ tone: 'ok', text: `Approved version ${version.number} of ${item.document.title}.` }),
-    onError: (error) => onResult({ tone: 'bad', text: `Could not approve ${item.document.title}: ${errorMessage(error)}` }),
+    onSuccess: () => toast.show({ text: `Approved version ${version.number} of ${item.document.title}.` }),
+    onError: (error) => toast.show({ bad: true, text: `Could not approve ${item.document.title}: ${errorMessage(error)}` }),
     onSettled: settle,
   });
   const reject = useMutation({
     mutationFn: (note: string) => api.rejectVersion(version.id, { review_note: note }),
     onSuccess: () => {
       setRejecting(false);
-      onResult({ tone: 'ok', text: `Rejected version ${version.number} of ${item.document.title}.` });
+      toast.show({ text: `Version ${version.number} of ${item.document.title} is not approved.` });
     },
-    onError: (error) => onResult({ tone: 'bad', text: `Could not reject ${item.document.title}: ${errorMessage(error)}` }),
+    onError: (error) => toast.show({ bad: true, text: `Could not reject ${item.document.title}: ${errorMessage(error)}` }),
     onSettled: settle,
   });
   const busy = approve.isPending || reject.isPending;
@@ -144,7 +135,7 @@ function ReviewDetail({
 
   return (
     <section aria-label="Review detail" className="flex min-w-0 flex-col gap-3">
-      {item.capture && <BundleHeader item={{ ...item, capture: item.capture }} items={items} onResult={onResult} />}
+      {item.capture && <BundleHeader item={{ ...item, capture: item.capture }} items={items} />}
       <header className="flex flex-col gap-1">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <DocumentLink
@@ -159,7 +150,7 @@ function ReviewDetail({
         </div>
         <p className="text-xs text-muted">
           Version {version.number} · proposed by {version.createdByName} ·{' '}
-          <time dateTime={version.createdAt}>{ago(version.createdAt, now)}</time>
+          <When iso={version.createdAt} />
           {counts ? ` · ${counts}` : ''}
           {item.file ? ` · ${fileMeta(item)}` : ''}
         </p>
@@ -169,7 +160,7 @@ function ReviewDetail({
         <div role="group" aria-label="Review view" className="flex w-fit gap-1 rounded-md border border-line p-0.5">
           {(
             [
-              ['full', 'Full document'],
+              ['full', 'Whole page'],
               ['changes', 'Changes only'],
             ] as const
           ).map(([value, label]) => (
@@ -194,13 +185,13 @@ function ReviewDetail({
           <Loading what="review" />
         ) : diff.data ? (
           view === 'full' ? (
-            <ReviewDocument entries={diff.data} label={`Full document of ${item.document.title}`} />
+            <ReviewDocument entries={diff.data} label={`Whole page of ${item.document.title}`} />
           ) : (
             <DiffView entries={diff.data} label={`Changes in version ${version.number} of ${item.document.title}`} />
           )
         ) : null
       ) : (
-        <FileReviewPreview versionId={version.id} title={item.document.title} version={reviewFile ?? undefined} autoOpen />
+        <FileReviewPreview fileId={item.document.id} versionId={version.id} title={item.document.title} version={reviewFile ?? undefined} autoOpen />
       )}
       </div>
 
@@ -249,12 +240,10 @@ function ReviewDetail({
 function ReviewQueue({
   items,
   selectedId,
-  now,
   onSelect,
 }: {
   items: ReviewItem[];
   selectedId: string | null;
-  now: Date;
   onSelect: (item: ReviewItem) => void;
 }) {
   const spaceName = useSpaceName();
@@ -287,7 +276,7 @@ function ReviewQueue({
                   <span className="truncate text-[11px] text-muted">
                     {spaceName(item.document)} · Version {item.version.number}
                   </span>
-                  <span className="text-[10.5px] text-muted">{ago(item.version.createdAt, now)}</span>
+                  <When iso={item.version.createdAt} className="text-[11px] text-muted" />
                   {item.capture && <span className="text-[10.5px] font-medium text-fg">From Capture</span>}
                 </span>
               </button>
@@ -316,8 +305,6 @@ export function ReviewsPage() {
   const { data: agents } = useAgents(agentId !== undefined);
   const agentName = agentId ? (agents?.find((a) => a.id === agentId)?.name ?? null) : null;
   const [selected, setSelected] = useState<string | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const now = new Date();
   const reviewId = params.review ?? null;
 
   useEffect(() => {
@@ -347,7 +334,6 @@ export function ReviewsPage() {
   const waiting = (items?.length ?? 0) + requests.length;
 
   function select(item: ReviewItem) {
-    setNotice(null);
     if (wide) {
       setSelected(item.version.id);
       return;
@@ -364,17 +350,16 @@ export function ReviewsPage() {
   }
 
   function showAll() {
-    setNotice(null);
     navigate({ to: '/w/$tenantSlug/reviews', params: { tenantSlug: tenant.slug }, search: {} });
   }
 
   return (
     <>
-      <AppTopBar crumbs={<span className="text-sm font-medium text-fg">Reviews</span>} />
-      <div className="mx-auto flex w-full flex-col gap-4">
+      <AppTopBar title="Reviews" />
+      <div className="flex w-full flex-col gap-4 pt-3">
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h1 className="text-2xl font-semibold text-fg">Reviews</h1>
+            <h1 className={TITLE}>Reviews</h1>
             <p className="text-xs text-muted">{waiting} waiting</p>
           </div>
           <label className="flex items-center gap-2 text-xs text-muted">
@@ -384,7 +369,6 @@ export function ReviewsPage() {
               value={spaceId}
               onChange={(event) => {
                 setSpaceId(event.target.value);
-                setNotice(null);
               }}
               className="rounded-md border border-line bg-page px-2 py-1.5 text-xs text-fg"
             >
@@ -411,20 +395,10 @@ export function ReviewsPage() {
             <h2 className="text-sm font-semibold text-fg">Requests</h2>
             <ul className="flex flex-col gap-2">
               {requests.map((r) => (
-                <ReviewRequest key={r.suggestion.id} item={r} now={now} />
+                <ReviewRequest key={r.suggestion.id} item={r} />
               ))}
             </ul>
           </section>
-        )}
-        {notice && (
-          <p
-            role={notice.tone === 'bad' ? 'alert' : 'status'}
-            className={`rounded-md border px-3 py-2 text-sm ${
-              notice.tone === 'bad' ? 'border-danger bg-danger-bg text-danger' : 'border-line bg-hover text-fg'
-            }`}
-          >
-            {notice.text}
-          </p>
         )}
 
         {isPending ? (
@@ -439,8 +413,8 @@ export function ReviewsPage() {
         ) : items ? (
           wide ? (
             <div className="grid gap-5 min-[1200px]:grid-cols-[280px_minmax(0,1fr)]">
-              <ReviewQueue items={items} selectedId={selectedId} now={now} onSelect={select} />
-              {current && <ReviewDetail key={current.version.id} item={current} items={items} now={now} onResult={setNotice} />}
+              <ReviewQueue items={items} selectedId={selectedId} onSelect={select} />
+              {current && <ReviewDetail key={current.version.id} item={current} items={items} />}
             </div>
           ) : reviewId ? (
             <div className="flex flex-col gap-3">
@@ -452,13 +426,13 @@ export function ReviewsPage() {
                 ← Back to reviews
               </button>
               {current ? (
-                <ReviewDetail key={current.version.id} item={current} items={items} now={now} onResult={setNotice} />
+                <ReviewDetail key={current.version.id} item={current} items={items} />
               ) : (
                 <p className="text-sm text-muted">That review has left the queue.</p>
               )}
             </div>
           ) : (
-            <ReviewQueue items={items} selectedId={selectedId} now={now} onSelect={select} />
+            <ReviewQueue items={items} selectedId={selectedId} onSelect={select} />
           )
         ) : null}
       </div>

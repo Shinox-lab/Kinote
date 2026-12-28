@@ -1,24 +1,24 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type { SpaceResponse } from '@kinote/contracts';
 import { api } from '../../lib/api.js';
 import { slugify } from '../../lib/console.js';
 import { realSpaces } from '../../lib/places.js';
-import { useRefresh, useSpaces } from '../../lib/queries.js';
-import { useFocusTrap } from '../../lib/useFocusTrap.js';
-import { useMediaQuery } from '../../lib/useMediaQuery.js';
+import { useArchivedSpaces, useRefresh, useSpaces } from '../../lib/queries.js';
+import { useReportUnsaved, useSettingsPane, type OnUnsaved } from '../../lib/useSettingsPane.js';
 import { BookIcon } from '../../components/icons.js';
 import { DemoSeedCard } from '../../components/DemoSeedCard.js';
 import { SpaceCard } from '../../components/SpaceCard.js';
 import { Button, Checkbox, ErrorNote, Loading, TextField } from '../../components/ui.js';
 
-function CreateSpaceForm({ onCreated }: { onCreated: (space: SpaceResponse) => void }) {
+function CreateSpaceForm({ onCreated, onUnsaved }: { onCreated: (space: SpaceResponse) => void; onUnsaved: OnUnsaved }) {
   const refresh = useRefresh();
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
   const [reviewRequired, setReviewRequired] = useState(false);
   const [allowSelfApproval, setAllowSelfApproval] = useState(false);
+  useReportUnsaved(name.trim() !== '' || slug.trim() !== '', onUnsaved);
 
   const create = useMutation({
     mutationFn: () =>
@@ -58,14 +58,14 @@ function CreateSpaceForm({ onCreated }: { onCreated: (space: SpaceResponse) => v
           required
         />
         <TextField
-          label="URL slug"
+          label="Address"
           value={slug}
           onChange={(value) => {
             setSlug(value);
             setSlugEdited(true);
           }}
           pattern="[a-z0-9\-]+"
-          hint="Lowercase letters, numbers and dashes."
+          hint="What its links end in: lowercase letters, numbers and dashes."
           required
         />
       </div>
@@ -86,41 +86,21 @@ function CreateSpaceForm({ onCreated }: { onCreated: (space: SpaceResponse) => v
 /** `/w/$tenantSlug/admin/spaces`: rows of spaces, and the selected space's settings in a docked pane. */
 export function SpacesPage() {
   const { data: all, error, isPending } = useSpaces();
-  const spaces = all && realSpaces(all);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
-  const wide = useMediaQuery('(min-width: 1200px)');
-  const pane = useRef<HTMLDivElement>(null);
-  const current = spaces?.find((space) => space.id === selected) ?? null;
-  const paneOpen = creating || current !== null;
-  const closePane = () => {
-    setCreating(false);
-    setSelected(null);
-  };
-  useFocusTrap(pane, !wide && paneOpen, closePane);
-  useEffect(() => {
-    if (wide || !paneOpen) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, [wide, paneOpen]);
+  const { data: archived = [] } = useArchivedSpaces();
+  const live = all && realSpaces(all);
+  const spaces = live && [...live, ...archived];
+  const { current, creating, choose, create, made, onUnsaved, question, beside } = useSettingsPane(spaces);
 
   return (
     <div className="flex flex-col gap-4">
+      {question}
       <DemoSeedCard />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">
-          {spaces?.length ?? 0} {spaces?.length === 1 ? 'space' : 'spaces'}
+          {live?.length ?? 0} {live?.length === 1 ? 'space' : 'spaces'}
+          {archived.length > 0 && `, ${archived.length} archived`}
         </p>
-        <Button
-          onClick={() => {
-            setCreating(true);
-            setSelected(null);
-          }}
-          disabled={creating}
-        >
+        <Button onClick={create} disabled={creating}>
           New space
         </Button>
       </div>
@@ -131,16 +111,13 @@ export function SpacesPage() {
         <div className="grid gap-5 min-[1200px]:grid-cols-[220px_minmax(0,1fr)] min-[1200px]:items-start">
           <ul aria-label="Spaces" className="flex flex-col">
             {spaces?.map((space) => {
-              const active = space.id === selected;
+              const active = space.id === current?.id;
               return (
                 <li key={space.id} className="border-b border-line last:border-0">
                   <button
                     type="button"
                     aria-current={active ? 'true' : undefined}
-                    onClick={() => {
-                      setCreating(false);
-                      setSelected(space.id);
-                    }}
+                    onClick={() => choose(space.id)}
                     className={`flex w-full items-center gap-3 rounded-md px-2 py-3 text-left ${
                       active ? 'bg-active' : 'hover:bg-hover'
                     }`}
@@ -162,33 +139,16 @@ export function SpacesPage() {
             })}
           </ul>
 
-          {(creating || current) && (
-            <div
-              ref={pane}
-              role={wide ? undefined : 'dialog'}
-              aria-modal={wide ? undefined : 'true'}
-              aria-label={creating ? 'Create a space' : 'Space settings'}
-              tabIndex={-1}
-              className="fixed inset-0 z-30 overflow-y-auto bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] outline-none min-[1200px]:static min-[1200px]:z-auto min-[1200px]:rounded-lg min-[1200px]:border min-[1200px]:border-line min-[1200px]:p-4"
-            >
-              <button
-                type="button"
-                onClick={closePane}
-                className="mb-3 rounded-md px-1 py-1 text-xs font-medium text-accent-text hover:underline min-[1200px]:hidden"
-              >
-                Close
-              </button>
-              {creating ? (
-                <CreateSpaceForm
-                  onCreated={(space) => {
-                    setCreating(false);
-                    setSelected(space.id);
-                  }}
-                />
-              ) : current ? (
-                <SpaceCard key={current.id} space={current} />
-              ) : null}
-            </div>
+          {beside(
+            creating ? 'Create a space' : 'Space settings',
+            creating ? (
+              <CreateSpaceForm
+                onUnsaved={onUnsaved}
+                onCreated={(space) => made(space.id)}
+              />
+            ) : current ? (
+              <SpaceCard key={current.id} space={current} onUnsaved={onUnsaved} />
+            ) : null
           )}
         </div>
       )}

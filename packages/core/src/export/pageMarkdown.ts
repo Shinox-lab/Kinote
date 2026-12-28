@@ -124,7 +124,7 @@ export async function pageToMarkdown(
       switch (b.type) {
         case 'fileEmbed': {
           const id = str(props.documentId).toLowerCase();
-          const name = str(props.name) || 'File';
+          const name = str(props.caption) || str(props.name) || 'File';
           const href = rel(id);
           if (href !== undefined && ctx.mimeOf(id)?.startsWith('image/')) {
             return [{ id: b.id, type: 'image', props: { url: href, name, caption: '' }, children }];

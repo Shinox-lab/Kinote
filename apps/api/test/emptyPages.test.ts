@@ -82,8 +82,8 @@ describe('pages with nothing on them', () => {
       expect((await get(w.headers, `/api/v1/pages/${folder}?meta=1`)).badge).toBe('Saved');
     }
     const written = await w.page(w.held, 'Written', 'Some words.');
-    expect(await w.node(w.held, written)).toMatchObject({ hasText: true, attention: 'review' });
-    expect((await get(w.headers, '/api/v1/attention')).map((i: { document: { title: string } }) => i.document.title)).toEqual(['Written']);
+    expect(await w.node(w.held, written)).toMatchObject({ hasText: true, attention: 'editing' });
+    expect((await get(w.headers, '/api/v1/attention')).map((i: { reason: string; document: { title: string } }) => [i.reason, i.document.title])).toEqual([['unindexed', 'Written']]);
   });
 
   test('writing on a folder makes it a page', async () => {

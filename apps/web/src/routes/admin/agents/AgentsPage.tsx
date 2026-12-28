@@ -1,19 +1,20 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type { Agent } from '@kinote/contracts';
 import { api } from '../../../lib/api.js';
 import { useAgentSettings, useAgents, useRefresh, useSpaces, useWorkspace } from '../../../lib/queries.js';
 import { ADD_AGENT_NOTE } from '../../../lib/agents.js';
-import { useFocusTrap } from '../../../lib/useFocusTrap.js';
-import { useMediaQuery } from '../../../lib/useMediaQuery.js';
+import { useReportUnsaved, useSettingsPane, type OnUnsaved } from '../../../lib/useSettingsPane.js';
 import { AgentTokenModal, type ConnectionFacts } from '../../../components/AgentTokenModal.js';
 import { Button, Checkbox, ErrorNote, Loading, TextField } from '../../../components/ui.js';
+import { useToast } from '../../../components/ui/toast.js';
 import { AgentPanel } from './AgentPanel.js';
 import { AgentRow } from './AgentRow.js';
 
-function CreateAgentForm({ onCreated }: { onCreated: (agent: Agent) => void }) {
+function CreateAgentForm({ onCreated, onUnsaved }: { onCreated: (agent: Agent) => void; onUnsaved: OnUnsaved }) {
   const refresh = useRefresh();
   const [name, setName] = useState('');
+  useReportUnsaved(name.trim() !== '', onUnsaved);
   const create = useMutation({
     mutationFn: () => api.createAgent({ name: name.trim() }),
     onSuccess: (agent) => {
@@ -46,12 +47,16 @@ function CreateAgentForm({ onCreated }: { onCreated: (agent: Agent) => void }) {
 /** The workspace's switch for agents answering routing questions themselves. */
 function AgentSettingsForm() {
   const { data } = useAgentSettings();
+  const toast = useToast();
   const refresh = useRefresh();
   const [mayAnswer, setMayAnswer] = useState<boolean | null>(null);
   useEffect(() => setMayAnswer(data?.agentsMayAnswer ?? null), [data?.agentsMayAnswer]);
   const save = useMutation({
     mutationFn: (agentsMayAnswer: boolean) => api.updateAgentSettings({ agents_may_answer: agentsMayAnswer }),
-    onSuccess: () => refresh('agents', 'settings'),
+    onSuccess: () => {
+      toast.show({ text: 'Saved' });
+      return refresh('agents', 'settings');
+    },
     onError: () => setMayAnswer(data?.agentsMayAnswer ?? null),
   });
   if (!data || mayAnswer === null) return null;
@@ -82,43 +87,20 @@ function AgentSettingsForm() {
 export function AgentsPage() {
   const { data: agents, error, isPending } = useAgents();
   const { data: spaces = [] } = useSpaces();
-  const [selected, setSelected] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  const { current, creating, choose, create, made, onUnsaved, question, beside } = useSettingsPane(agents);
   // The one-time token, held only while its dialog is open.
   const [issued, setIssued] = useState<{ agentName: string; token: string; connection: ConnectionFacts } | null>(null);
   const { tenant } = useWorkspace();
-  const wide = useMediaQuery('(min-width: 1200px)');
-  const pane = useRef<HTMLDivElement>(null);
-  const current = agents?.find((a) => a.id === selected) ?? null;
   const now = new Date();
-  const paneOpen = creating || current !== null;
-  const closePane = () => {
-    setCreating(false);
-    setSelected(null);
-  };
-  useFocusTrap(pane, !wide && paneOpen, closePane);
-  useEffect(() => {
-    if (wide || !paneOpen) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, [wide, paneOpen]);
 
   return (
     <div className="flex flex-col gap-4">
+      {question}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">
           {agents?.length ?? 0} {agents?.length === 1 ? 'agent' : 'agents'}
         </p>
-        <Button
-          onClick={() => {
-            setCreating(true);
-            setSelected(null);
-          }}
-          disabled={creating}
-        >
+        <Button onClick={create} disabled={creating}>
           Add agent
         </Button>
       </div>
@@ -137,54 +119,34 @@ export function AgentsPage() {
               <AgentRow
                 key={agent.id}
                 agent={agent}
-                active={agent.id === selected}
+                active={agent.id === current?.id}
                 now={now}
-                onSelect={() => {
-                  setCreating(false);
-                  setSelected(agent.id);
-                }}
+                onSelect={() => choose(agent.id)}
               />
             ))}
           </ul>
 
-          {(creating || current) && (
-            <div
-              ref={pane}
-              role={wide ? undefined : 'dialog'}
-              aria-modal={wide ? undefined : 'true'}
-              aria-label={creating ? 'Add an agent' : 'Agent settings'}
-              tabIndex={-1}
-              className="fixed inset-0 z-30 overflow-y-auto bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] outline-none min-[1200px]:static min-[1200px]:z-auto min-[1200px]:rounded-lg min-[1200px]:border min-[1200px]:border-line min-[1200px]:p-4"
-            >
-              <button
-                type="button"
-                onClick={closePane}
-                className="mb-3 rounded-md px-1 py-1 text-xs font-medium text-accent-text hover:underline min-[1200px]:hidden"
-              >
-                Close
-              </button>
-              {creating ? (
-                <CreateAgentForm
-                  onCreated={(agent) => {
-                    setCreating(false);
-                    setSelected(agent.id);
-                  }}
-                />
-              ) : current ? (
-                <AgentPanel key={current.id} agent={current} spaces={spaces} onIssued={(agent, token, expiresAt) =>
-                    setIssued({
-                      agentName: agent.name,
-                      token,
-                      connection: {
-                        workspace: tenant.slug,
-                        spaces: agent.grants.map((g) => ({ id: g.spaceId, name: g.spaceName, role: g.role })),
-                        expiresAt,
-                      },
-                    })
-                  }
-                />
-              ) : null}
-            </div>
+          {beside(
+            creating ? 'Add an agent' : 'Agent settings',
+            creating ? (
+              <CreateAgentForm
+                onUnsaved={onUnsaved}
+                onCreated={(agent) => made(agent.id)}
+              />
+            ) : current ? (
+              <AgentPanel key={current.id} agent={current} spaces={spaces} onUnsaved={onUnsaved} onIssued={(agent, token, expiresAt) =>
+                  setIssued({
+                    agentName: agent.name,
+                    token,
+                    connection: {
+                      workspace: tenant.slug,
+                      spaces: agent.grants.map((g) => ({ id: g.spaceId, name: g.spaceName, role: g.role })),
+                      expiresAt,
+                    },
+                  })
+                }
+              />
+            ) : null
           )}
         </div>
       )}

@@ -1,20 +1,24 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { itemActions, loadView, sortContents, type ItemAction } from '../../lib/drive.js';
 import { useContents, useFile, useSpaces, useWorkspace } from '../../lib/queries.js';
 import { useContentsActions } from '../../lib/useContentsActions.js';
+import { itemMenu } from '../../lib/itemMenu.js';
+import { openPanel, togglePanel, usePanel } from '../../lib/panel.js';
+import { useTabTitle } from '../../lib/tabTitle.js';
+import { useMediaQuery } from '../../lib/useMediaQuery.js';
 import { useFocusTrap } from '../../lib/useFocusTrap.js';
 import { useShownVersion } from '../../lib/useShownVersion.js';
 import { useUploads } from '../../lib/useUploads.js';
 import { usePreview } from '../../lib/usePreview.js';
 import { FileViewer } from '../../viewers/FileViewer.js';
 import { FileTypeTile } from '../FileTypeTile.js';
-import { ChevronRightIcon, CloseIcon, MoreIcon } from '../icons.js';
+import { ItemPanel } from '../ItemPanel.js';
+import { ChevronRightIcon, CloseIcon } from '../icons.js';
 import { TitleInput } from '../sidebar/TitleInput.js';
 import { ErrorNote, Loading } from '../ui.js';
-import { MenuButton, type MenuItem } from '../ui/Menu.js';
-import { DetailsPanel } from './DetailsPanel.js';
+import { MoreMenu } from '../ui/MoreMenu.js';
 import { useDropSpot } from './DropLayer.js';
 
 const BUTTON = 'flex h-8 shrink-0 items-center rounded-md px-2.5 text-sm text-fg hover:bg-hover max-md:h-11';
@@ -28,13 +32,15 @@ export function PreviewOverlay({ fileId }: { fileId: string }) {
   const { tenant } = useWorkspace();
   const { data: spaces = [] } = useSpaces();
   const { show, close } = usePreview();
+  const navigate = useNavigate();
   const actions = useContentsActions();
   const { replace } = useUploads();
   const { data: file, error, isPending } = useFile(fileId);
   const { role, shown } = useShownVersion(file);
+  useTabTitle(file?.title);
   const { data: folder } = useContents(file?.spaceId, file?.parentId ?? null, { enabled: file !== undefined && file.archivedAt === null });
   const [renaming, setRenaming] = useState(false);
-  const [details, setDetails] = useState(false);
+  const panel = usePanel(fileId);
   const root = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
 
@@ -67,7 +73,10 @@ export function PreviewOverlay({ fileId }: { fileId: string }) {
 
   const go = (step: 1 | -1) => {
     const next = at < 0 ? undefined : files[at + step];
-    if (next) show(next.id);
+    if (!next) return;
+    // The panel goes along to the next file.
+    if (panel) openPanel(next.id, panel.tab);
+    show(next.id);
   };
   const onKeyDown = (e: KeyboardEvent) => {
     const target = e.target as Element;
@@ -83,7 +92,10 @@ export function PreviewOverlay({ fileId }: { fileId: string }) {
 
   const act = (action: ItemAction) => {
     if (!item || !here) return;
-    if (action === 'rename') setRenaming(true);
+    if (action === 'open') void navigate({ to: '/w/$tenantSlug/f/$fileId', params: { tenantSlug: tenant.slug, fileId }, search: {} });
+    else if (action === 'download') void actions.download([item]);
+    else if (action === 'details') openPanel(fileId, 'details');
+    else if (action === 'rename') setRenaming(true);
     else if (action === 'move') actions.askMove([item], here);
     else if (action === 'copyLink') void actions.copyLink(item);
     else if (action === 'newVersion') picker.current?.click();
@@ -92,11 +104,11 @@ export function PreviewOverlay({ fileId }: { fileId: string }) {
       actions.remove([item], () => (next ? show(next.id) : close()));
     }
   };
-  const LABEL: Partial<Record<ItemAction, string>> = { rename: 'Rename', move: 'Move to…', copyLink: 'Copy link', newVersion: 'Upload new version', delete: 'Delete' };
-  const menu: MenuItem[] = item
-    ? itemActions([item], canAdd ? role : 'viewer')
-        .filter((a) => LABEL[a])
-        .map((a) => ({ label: LABEL[a]!, onSelect: () => act(a), ...(a === 'delete' ? { danger: true, apart: true } : {}) }))
+  // On a phone the bar has room for ⋯ and Close only; elsewhere these three are beside them.
+  const phone = useMediaQuery('(max-width: 767px)');
+  const inBar: ItemAction[] = ['open', 'download', 'details'];
+  const menu = item
+    ? itemMenu(Object.fromEntries(itemActions([item], canAdd ? role : 'viewer').filter((a) => phone || !inBar.includes(a)).map((a) => [a, () => act(a)])))
     : [];
 
   return createPortal(
@@ -109,7 +121,7 @@ export function PreviewOverlay({ fileId }: { fileId: string }) {
       onKeyDown={onKeyDown}
       {...spot}
       // The bar and the file stay in full view beside Details.
-      className={`fixed inset-0 z-[45] flex flex-col bg-page outline-none ${details && item ? 'lg:right-[340px]' : ''}`}
+      className="fixed inset-0 right-(--panel-room) z-[45] flex flex-col bg-page outline-none"
     >
       <header className="flex min-h-12 items-center gap-1 border-b border-line px-3">
         {file && <FileTypeTile name={file.title} mimeType={shown?.mimeType} size={20} />}
@@ -149,27 +161,14 @@ export function PreviewOverlay({ fileId }: { fileId: string }) {
           </button>
         )}
         {item && (
-          <button type="button" aria-expanded={details} className={`${BUTTON} max-md:hidden`} onClick={() => setDetails(!details)}>
+          <button type="button" aria-expanded={panel !== null} className={`${BUTTON} max-md:hidden`} onClick={() => togglePanel(fileId, panel?.tab ?? 'details')}>
             Details
           </button>
         )}
         <Link to="/w/$tenantSlug/f/$fileId" params={{ tenantSlug: tenant.slug, fileId }} search={{}} className={`${BUTTON} max-md:hidden`}>
           Open full page
         </Link>
-        {item && (
-          <MenuButton
-            label={`Actions for ${item.title}`}
-            right
-            className={ROUND}
-            items={[
-              // On a phone the bar has room for this and Close only.
-              ...(window.innerWidth < 768 ? [{ label: 'Download', onSelect: () => void actions.download([item]) }, { label: 'Details', onSelect: () => setDetails(true) }] : []),
-              ...menu,
-            ]}
-          >
-            <MoreIcon />
-          </MenuButton>
-        )}
+        {item && <MoreMenu label={`Actions for ${item.title}`} items={menu} />}
         <button type="button" aria-label="Close preview" title="Close (Esc)" className={ROUND} onClick={close}>
           <CloseIcon />
         </button>
@@ -177,7 +176,7 @@ export function PreviewOverlay({ fileId }: { fileId: string }) {
       <div className="min-h-0 flex-1 overflow-auto bg-file-mat p-3 md:p-6">
         <div data-viewer className="mx-auto max-w-5xl">
           {file && shown ? (
-            <FileViewer key={shown.id} version={shown} />
+            <FileViewer key={shown.id} version={shown} fileId={file.id} />
           ) : isPending ? (
             <Loading what="preview" />
           ) : error ? (
@@ -187,9 +186,7 @@ export function PreviewOverlay({ fileId }: { fileId: string }) {
           )}
         </div>
       </div>
-      {details && item && space && (
-        <DetailsPanel key={item.id} item={item} where={[space.name, ...(folder?.path ?? []).map((p) => p.title)].join(' › ')} role={canAdd ? role : 'viewer'} onClose={() => setDetails(false)} />
-      )}
+      {file && <ItemPanel id={file.id} kind="file" title={file.title} />}
       <input
         ref={picker}
         type="file"

@@ -36,10 +36,10 @@ test('a file uploaded from the add menu is read, indexed and listed in the sideb
   await row.click();
   await page.waitForURL(/\/f\/[0-9a-f-]{36}$/);
   await expect(page.getByRole('heading', { name: 'Leave report.pdf', level: 1 })).toBeVisible();
-  await expect(page.getByRole('status', { name: 'File status: Indexed · v1' })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'File status: Saved', exact: true })).toBeVisible();
 });
 
-test('the file identity, rail, rename and the Info sheet below 1200', async ({ browser, request }) => {
+test('the file identity, details, rename and the same panel over it below 1200', async ({ browser, request }) => {
   const world = await seedWorld(request, { reviewRequired: false });
   const id = await uploadViaApi(
     request,
@@ -55,9 +55,10 @@ test('the file identity, rail, rename and the Info sheet below 1200', async ({ b
   await expect(page.getByText(/TXT ·/)).toBeVisible();
   await expect(treeLink(page, 'Policy.txt')).toContainText('TXT');
 
-  await expect(page.getByRole('tab', { name: /^Details/ })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('main').getByRole('button', { name: 'Details' }).click();
+  await expect(page.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('tabpanel', { name: 'Details' })).toContainText('TXT');
-  await page.getByRole('tab', { name: /^Versions/ }).click();
+  await page.getByRole('tab', { name: 'History' }).click();
   await expect(page.getByRole('list', { name: 'Versions' })).toContainText('Version 1');
 
   await page.getByRole('button', { name: 'File actions' }).click();
@@ -76,10 +77,9 @@ test('the file identity, rail, rename and the Info sheet below 1200', async ({ b
   await expect(treeLink(page, 'Policies 2027.txt')).toBeVisible();
 
   await page.setViewportSize({ width: 1100, height: 900 });
-  await page.getByRole('button', { name: 'Info' }).click();
-  const sheet = page.getByRole('dialog', { name: 'File information' });
+  // The panel that was beside the file lies over it now.
+  const sheet = page.getByRole('dialog', { name: 'About Policies 2027.txt' });
   await expect(sheet).toBeVisible();
-  await expect(sheet.getByRole('tab', { name: /^Chunks/ })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
 });
@@ -93,21 +93,22 @@ test('a replacement waits for review while the old version keeps answering searc
   const page = await openAs(browser, world, world.owner);
   await waitForFileBadge(request, world, world.owner, id, 'Not indexed (awaiting approval)');
   await page.goto(`/w/${world.slug}/f/${id}`);
-  await expect(page.getByRole('status', { name: 'File status: Not indexed (awaiting approval)' })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'File status: Waiting for review' })).toBeVisible();
   // Nothing is searchable until it is approved.
   expect(await searchPassages(request, world, world.owner, word)).toEqual([]);
 
   await approveAll(request, world, reviewer);
   await expect.poll(() => searchPassages(request, world, world.owner, word)).toHaveLength(1);
   await page.reload();
-  await expect(page.getByRole('status', { name: 'File status: Indexed · v1' })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'File status: Approved', exact: true })).toBeVisible();
 
   // Replace: version 2 waits, version 1 still answers.
   const next = `giraffe${world.suffix}`;
   const replacement = fakePdf('Policy.pdf', `${world.suffix}-2`, `The ${next} rule replaces it.`);
   await page.getByLabel('Choose the replacement file').setInputFiles(replacement);
-  await expect(page.getByRole('status', { name: 'File status: Indexed · v1, v2 awaiting approval' })).toBeVisible();
-  await page.getByRole('tab', { name: /^Versions/ }).click();
+  await expect(page.getByRole('status', { name: 'File status: Approved · changes waiting for review' })).toBeVisible();
+  await page.getByRole('button', { name: 'File actions' }).click();
+  await page.getByRole('menuitem', { name: 'History' }).click();
   await expect(page.getByRole('list', { name: 'Versions' }).getByRole('listitem')).toHaveCount(2);
   // Search always ranks something (it is hybrid), so look at what it returns rather than at whether it returns.
   const waiting = await searchPassages(request, world, world.owner, next);
@@ -119,10 +120,10 @@ test('a replacement waits for review while the old version keeps answering searc
     .poll(async () => (await searchPassages(request, world, world.owner, next)).every((p) => p.startsWith('2: ') && p.includes(next)))
     .toBe(true);
   await page.reload();
-  await expect(page.getByRole('status', { name: 'File status: Indexed · v2' })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'File status: Approved', exact: true })).toBeVisible();
 });
 
-test('a reviewer reads the text of a waiting file, approves it, and the chunk inspector shows how it was cut', async ({ browser, request }) => {
+test('a reviewer reads the text of a waiting file, approves it, and Details show what search reads', async ({ browser, request }) => {
   const world = await seedWorld(request, { reviewRequired: true });
   const reviewer = await addMember(request, world, 'Rita Reviewer', 'reviewer');
   const sentence = `Parental leave lasts sixteen weeks ${world.suffix}.`;
@@ -147,13 +148,13 @@ test('a reviewer reads the text of a waiting file, approves it, and the chunk in
   await expect(item).toHaveCount(0);
 
   await page.goto(`/w/${world.slug}/f/${id}`);
-  await expect(page.getByRole('status', { name: /File status: Indexed/ })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('tab', { name: /^Chunks/ }).click();
-  const chunks = page.getByRole('list', { name: 'Chunks' });
+  await expect(page.getByRole('status', { name: 'File status: Approved', exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('main').getByRole('button', { name: 'Details' }).click();
+  await page.getByRole('button', { name: 'What search reads' }).click();
+  const chunks = page.getByRole('list', { name: 'Text search reads' });
   await expect(chunks).toContainText(sentence);
   await expect(chunks).toContainText('Page 2');
-  await expect(page.getByText(/chunks · 2 pages/)).toBeVisible();
-  await expect(page.getByText(/2 pages/).first()).toBeVisible();
+  await expect(page.getByText(/^2 pages, read in/)).toBeVisible();
 });
 
 test('text and image files open in place', async ({ browser, request }) => {
@@ -196,10 +197,13 @@ test('a viewer sees only what is published: nothing while the file waits for rev
   });
   await page.goto(`/w/${world.slug}/f/${id}`);
   await expect(page.getByRole('heading', { name: 'Draft.pdf', level: 1 })).toBeVisible();
-  await expect(page.getByRole('note')).toHaveText('Nothing has been published yet.');
+  await expect(page.getByText('Nothing has been published yet.')).toBeVisible();
+  await expect(page.getByRole('status', { name: /^File status/ })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Preview' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Search chunks' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'File actions' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'File actions' }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Copy link', 'Details', 'History', 'Search this space']);
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Replace file' })).toHaveCount(0);
   expect(bytesRequests).toEqual([]);
 
@@ -290,7 +294,8 @@ test('a Word document opens as text; a corrupt one falls back to a download and 
   await expect(preview.getByRole('button', { name: 'Download Broken.docx' })).toBeVisible();
   // The rest of the screen still works.
   await expect(page.getByRole('heading', { name: 'Broken.docx', level: 1 })).toBeVisible();
-  await page.getByRole('tab', { name: /^Versions/ }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Details' }).click();
+  await page.getByRole('tab', { name: 'History' }).click();
   await expect(page.getByRole('list', { name: 'Versions' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'File actions' })).toBeVisible();
 });
@@ -462,6 +467,7 @@ test('a PDF opens on the page a search result points to, and a slide deck as tex
   await expect(slides.getByRole('listitem')).toHaveCount(3);
   await expect(slides).toContainText(`Welcome slide ${world.suffix}`);
   await expect(slides.getByRole('listitem').nth(1)).toContainText('Slide 2');
+  await expect(page.getByText('Only the words are shown here. Download to see the slides.')).toBeVisible();
 });
 
 test('a search result for a file opens it on the page the text is on', async ({ browser, request }) => {
@@ -542,7 +548,7 @@ test('an upload keeps going while the person moves to another screen', async ({ 
   });
   await uploadThroughMenu(page, 'Docs', [textFile('Slow.txt', 'text/plain', `Slow file ${world.suffix}.`)]);
   await expect(uploadPanel(page)).toContainText('Uploading');
-  await sidebar(page).getByRole('link', { name: 'Search', exact: true }).click();
+  await sidebar(page).getByRole('link', { name: 'Search' }).click();
   await page.waitForURL(/\/search$/);
   await expect(uploadPanel(page)).toContainText('Slow.txt uploaded');
   await expect(treeLink(page, 'Slow.txt')).toBeVisible();
@@ -590,16 +596,16 @@ test('the add menu works from the keyboard: Enter opens it, Escape closes it and
   await expect(add).toBeAttached();
   await add.focus();
   await page.keyboard.press('Enter');
-  const menu = sidebar(page).getByRole('menu', { name: 'Add to Docs' });
+  const menu = page.getByRole('menu', { name: 'Add to Docs' });
   await expect(menu).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'New page' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(add).toBeFocused();
 
-  // Tab reaches "Upload files", and Enter opens the file chooser.
+  // The arrow reaches "Upload files", and Enter opens the file chooser.
   await page.keyboard.press('Enter');
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowDown');
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
   await chooser.setFiles(textFile('Keys.txt', 'text/plain', `Typed by keys ${world.suffix}.`));
   await expect(uploadPanel(page)).toContainText('Keys.txt');
@@ -633,7 +639,7 @@ test('a file that is deleted and restored goes back into search; one taken out o
   await waitForFileBadge(request, world, world.owner, id, /^Indexed/);
   const page = await openAs(browser, world, world.owner);
   await page.goto(`/w/${world.slug}/f/${id}`);
-  const status = page.getByRole('status', { name: 'File status: Indexed · v1' });
+  const status = page.getByRole('status', { name: 'File status: Saved', exact: true });
   const menu = page.getByRole('button', { name: 'File actions' });
   await expect(status).toBeVisible();
 
@@ -650,8 +656,7 @@ test('a file that is deleted and restored goes back into search; one taken out o
   await menu.click();
   await page.getByRole('menuitem', { name: 'Take out of search…' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Take out of search' }).click();
-  await expect(page.getByRole('note')).toHaveText('This file is withdrawn: it is not in search or answers.');
+  await expect(page.getByRole('status', { name: 'File status: Not in search' })).toBeVisible();
   await page.getByRole('button', { name: 'Put back in search' }).click();
   await expect(status).toBeVisible();
-  await expect(page.getByRole('note')).toHaveCount(0);
 });

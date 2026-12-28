@@ -6,6 +6,7 @@ import {
   indexVersion,
   reindexDocument,
   extractVersion,
+  makeThumbnails,
   buildPageCard,
   extractVersionEntities,
   routeCapture,
@@ -230,6 +231,12 @@ export const handlers: Record<string, JobHandler> = {
       if (result.outcome === 'skipped') {
         console.warn(`[worker] version.entities: version ${versionId} not extracted (skipped: ${result.reason})`);
       }
+    },
+  },
+  /** Small pictures of a picture or a PDF. Given up, the file is as it was: the sweep (thumbnailSweep.ts) tries again. */
+  'file.thumbnail': {
+    async run(job, ctx) {
+      await makeThumbnails({ tenantId: job.tenantId, versionId: versionIdOf(job) }, ctx);
     },
   },
   'file.extract': {

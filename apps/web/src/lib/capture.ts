@@ -167,6 +167,24 @@ export function captureFileProblem(file: { name: string; type: string }): string
   return CAPTURE_FILE_EXTENSIONS.has(ext) ? null : "This kind of file can't be read.";
 }
 
+/** The files chosen so far with some more: each once, and what can't be read named instead. */
+export function takeCaptureFiles(have: readonly File[], more: readonly File[]): { files: File[]; problems: string[] } {
+  const files = [...have];
+  const problems: string[] = [];
+  for (const file of more) {
+    const problem = captureFileProblem(file);
+    if (problem) problems.push(`${file.name}: ${problem}`);
+    else if (!files.some((f) => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified)) files.push(file);
+  }
+  return { files, problems };
+}
+
+/** What one Send makes: the text goes with the first file, each other file is a capture of its own. */
+export function captureBatch(text: string, files: readonly File[]): { text: string; file: File | null }[] {
+  if (files.length === 0) return text.trim() === '' ? [] : [{ text, file: null }];
+  return files.map((file, i) => ({ text: i === 0 ? text : '', file }));
+}
+
 /** A capture still waiting for its file to be read. */
 export function captureWaitingOnFile(capture: Pick<CaptureSummary, 'status' | 'file'>): boolean {
   return capture.status === 'queued' && capture.file !== null;

@@ -91,12 +91,13 @@ describe('planCapture', () => {
     expect(plan.status === 'planned' && plan.edits.map((e) => [e.gate, e.conflictCitationId])).toEqual([['conflict', cite!.id]]);
   });
 
-  it('the engine never replaces or removes a drawing block', async () => {
+  it('the engine never replaces or removes a drawing or a file shown on the page', async () => {
     const { w, billing } = await billingWorld();
     const doc = createServerEditor().blocksToYDoc(
       [
         { id: 'p1', type: 'paragraph', content: 'Billing uses Stripe.', children: [] },
         { id: 'd1', type: 'drawing', props: { drawingId: 'g1', title: 'Billing flow' }, children: [] },
+        { id: 'f1', type: 'fileEmbed', props: { documentId: billing.documentId, name: 'flow.png', caption: 'Billing flow' }, children: [] },
       ] as any,
       'document-store'
     );
@@ -106,6 +107,8 @@ describe('planCapture', () => {
     const edits: PlannedEdit[] = [
       { op: { op: 'replace', documentId: billing.documentId, blockId: 'd1', markdown: 'Billing flow v2' }, confidence: 0.9, reason: 'r' },
       { op: { op: 'remove', documentId: billing.documentId, blockId: 'd1' }, confidence: 0.9, reason: 'r' },
+      { op: { op: 'replace', documentId: billing.documentId, blockId: 'f1', markdown: 'Billing flow v2' }, confidence: 0.9, reason: 'r' },
+      { op: { op: 'remove', documentId: billing.documentId, blockId: 'f1' }, confidence: 0.9, reason: 'r' },
       { op: { op: 'insert_after', documentId: billing.documentId, after: 'd1', markdown: 'Refunds go through Stripe too.' }, confidence: 0.9, reason: 'r' },
     ];
     const drawingModel: RoutingModel = Object.assign(Object.create(model), { async planEdits() { return { edits }; } });

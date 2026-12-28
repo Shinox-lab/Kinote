@@ -1,5 +1,6 @@
 // Shared helpers of the console specs. Accounts and workspaces that a spec is not
 // testing are made through the api (fast); everything a spec asserts goes through the UI.
+import { crc32, deflateSync } from 'node:zlib';
 import { expect, type APIRequestContext, type Browser, type Locator, type Page } from '@playwright/test';
 import type { UploadFileResponse } from '@kinote/contracts';
 
@@ -127,7 +128,7 @@ export async function expectConnected(page: Page): Promise<void> {
   await expect(page.getByRole('status', { name: 'Presence: connected' })).toBeVisible();
 }
 
-/** The page's badge, exactly as the server wrote it. */
+/** What the page says of how it stands. */
 export function badgeOf(page: Page): Locator {
   return page.getByRole('status', { name: /^Page status:/ });
 }
@@ -165,10 +166,23 @@ export function rowOf(page: Page, title: string): Locator {
   return page.getByRole('grid').getByRole('row', { name: new RegExp(`^${escaped},`) });
 }
 
-/** Opens the page's status chip and runs one of its actions (Index now, Submit for review). */
-export async function runPageAction(page: Page, name: 'Index now' | 'Submit for review'): Promise<void> {
-  await page.getByRole('button', { name: 'Page status and actions' }).click();
-  await page.getByRole('dialog', { name: 'Page status and actions' }).getByRole('button', { name, exact: true }).click();
+/** Waits until search has version `n` of the page that is open. */
+export async function searchHas(page: Page, n = 1): Promise<void> {
+  const id = page.url().match(/\/p\/([0-9a-f-]{36})/)![1]!;
+  const badge = () =>
+    page.evaluate(async (pageId) => {
+      const { token, tenantId } = JSON.parse(localStorage.getItem('kinote.session')!) as { token: string; tenantId: string };
+      const res = await fetch(`/api/v1/pages/${pageId}?meta=1`, { headers: { authorization: `Bearer ${token}`, 'x-tenant-id': tenantId } });
+      return ((await res.json()) as { badge: string }).badge;
+    }, id);
+  await expect.poll(badge, { timeout: 30_000 }).toBe(`Indexed · v${n}`);
+}
+
+/** Sends the open page for review with the button beside its state, or runs something from its ⋯ menu. */
+export async function runPageAction(page: Page, name: 'Update search now' | 'Send for review' | 'Details' | 'Comments' | 'History'): Promise<void> {
+  if (name === 'Send for review') return page.getByRole('button', { name }).click();
+  await page.getByRole('button', { name: 'Page actions' }).click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
 }
 
 /** Types at the end of the document (the cursor goes to the last block first). */
@@ -212,7 +226,7 @@ export async function uploadThroughMenu(page: Page, spaceName: string, files: Te
   await side.getByRole('button', { name: `Add to ${spaceName}` }).click();
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),
-    side.getByRole('menuitem', { name: 'Upload files' }).click(),
+    page.getByRole('menuitem', { name: 'Upload files' }).click(),
   ]);
   await chooser.setFiles(files);
 }
@@ -329,6 +343,26 @@ export function fakePng(name: string, label: string, text: string): TestFile {
     'base64'
   );
   return { name, mimeType: 'image/png', buffer: Buffer.concat([png, Buffer.from(`\n${label}\nFAKE-EXTRACT\n${text}`, 'utf8')]) };
+}
+
+/** A real picture of that many pixels without words, in two colours that run into each other; `seed` changes the first. */
+export function pngFile(name: string, width: number, height: number, seed = 0): TestFile {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 2], 8);
+  const rows = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) rows.set([(x * 255) / width + seed, (y * 255) / height, 160], y * (width * 3 + 1) + 1 + x * 3);
+  const magic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  return { name, mimeType: 'image/png', buffer: Buffer.concat([magic, chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0)), Buffer.from('\nFAKE-EXTRACT-EMPTY\n')]) };
 }
 
 // --- Sources -------------------------------------------------------------------

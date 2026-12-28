@@ -2,7 +2,10 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useFocusTrap } from '../../lib/useFocusTrap.js';
 
-/** A question or a small task over the screen: in the middle, or up from the bottom on a phone. Escape and a click beside it close it. */
+/**
+ * A question or a small task over the screen, the side panel included: in the middle, or up from the bottom on a phone.
+ * Escape and a click beside it close it.
+ */
 export function Dialog({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -16,7 +19,7 @@ export function Dialog({ title, onClose, children, footer }: { title: string; on
   }, []);
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4 max-md:items-end max-md:p-0"
+      className="fixed inset-0 z-[58] flex items-center justify-center bg-overlay p-4 max-md:items-end max-md:p-0"
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

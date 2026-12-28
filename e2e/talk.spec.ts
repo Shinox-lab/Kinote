@@ -20,7 +20,8 @@ test('select text, comment; a reply shows in the other person’s notifications 
   const pageId = await createPageInSpace(page, world, 'Launch plan');
   await typeAtEnd(page, 'The launch is in May.');
 
-  // Select "in May" and comment on it.
+  // Select "in May" and comment on it. (Keys a few ms apart, as no person types them, can lose the selection.)
+  await page.waitForTimeout(50);
   await page.keyboard.down('Shift');
   for (let i = 0; i < 'in May.'.length; i++) await page.keyboard.press('ArrowLeft');
   await page.keyboard.up('Shift');

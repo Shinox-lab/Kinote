@@ -1,5 +1,5 @@
 import type { Source, SourceToken } from '@kinote/contracts';
-import { relativeTime } from './updates.js';
+import { whenInText } from './when.js';
 
 // Words and commands of the Sources screen.
 
@@ -47,6 +47,5 @@ export function tokensOfPeopleWhoLeft(
 
 export function lastUsedLabel(token: Pick<SourceToken, 'lastUsedAt'>, now: Date): string {
   if (token.lastUsedAt === null) return 'Never used';
-  const when = relativeTime(token.lastUsedAt, now);
-  return when === 'just now' ? 'Used just now' : `Used ${when} ago`;
+  return `Used ${whenInText(token.lastUsedAt, now.getTime())}`;
 }

@@ -120,6 +120,9 @@ export class ApiThreadStore extends ThreadStore {
     super(auth);
   }
 
+  /** Starts a comment in the text on the screen; false when it has no words to be about. Set by the editor. */
+  start: (() => boolean) | null = null;
+
   /** Where new threads are started: set by the editor, which knows the selection. */
   setWhere(where: () => { blockId: string | null; quote: string | null }) {
     this.where = where;

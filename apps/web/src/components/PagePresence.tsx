@@ -19,10 +19,13 @@ const DOT: Record<ConnectionState, string> = {
 export function PagePresence({
   live,
   state,
+  word,
   onReconnect,
 }: {
   live: Live | null;
   state: ConnectionState;
+  /** How the page stands, while the line that says so is scrolled away. */
+  word?: string;
   onReconnect: () => void;
 }) {
   const awareness = live?.provider.awareness ?? null;
@@ -52,8 +55,10 @@ export function PagePresence({
         className="flex items-center gap-1.5"
       >
         <span aria-hidden="true" className={`size-1.5 rounded-full ${DOT[state]}`} />
-        {state === 'offline' && <span className="text-xs text-muted">Offline</span>}
+        {state === 'offline' && !word && <span className="text-xs text-muted">Offline</span>}
       </span>
+      {word && <span className="text-xs text-muted max-md:hidden">{word}</span>}
+      {state === 'offline' && word && <span className="text-xs text-muted md:hidden">Offline</span>}
       {state === 'offline' && (
         <button
           type="button"

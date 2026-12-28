@@ -22,6 +22,41 @@ function Crumb({ place, canAdd, first, children }: { place: { spaceId: string; p
   );
 }
 
+/** The place a page or file is in, for a phone, where the bar has room for its own name only. */
+export function WayUp({ spaceId, parentId }: { spaceId: string; parentId: string | null }) {
+  const { tenant } = useWorkspace();
+  const { data: spaces = [] } = useSpaces();
+  const { data: tree } = useSpaceTree(parentId === null ? undefined : spaceId);
+  const space = spaces.find((s) => s.id === spaceId);
+  const folder = parentId === null ? undefined : tree?.nodes.find((n) => n.id === parentId);
+  const name = folder?.title ?? space?.name;
+  if (!space || !name) return null;
+  const className = 'flex min-h-11 min-w-0 items-center gap-1 self-start text-sm text-muted md:hidden';
+  const words = (
+    <>
+      <span aria-hidden="true">‹</span>
+      <span className="truncate">{name}</span>
+    </>
+  );
+  const params = { tenantSlug: tenant.slug };
+  if (folder) {
+    return (
+      <Link to="/w/$tenantSlug/p/$pageId" params={{ ...params, pageId: folder.id }} className={className}>
+        {words}
+      </Link>
+    );
+  }
+  return space.kind === 'inbox' ? (
+    <Link to="/w/$tenantSlug" params={params} className={className}>
+      {words}
+    </Link>
+  ) : (
+    <Link to="/w/$tenantSlug/s/$spaceSlug" params={{ ...params, spaceSlug: space.slug }} className={className}>
+      {words}
+    </Link>
+  );
+}
+
 /** Where a page or file is: its space, the folders above it, then its own name. A space alone is just its name. */
 export function Crumbs({ spaceId, id, title }: { spaceId: string; id: string | null; title: string }) {
   const { tenant } = useWorkspace();

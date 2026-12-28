@@ -3,7 +3,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { withTenantTx, documents, pages, versions } from '@kinote/db';
 import type { AttentionItem, AttentionReason } from '@kinote/contracts';
 import { isTenantAdmin, settleHasText, type Actor } from '@kinote/core';
-import { computeFileBadge, computePageBadge, isAwaitingApproval } from '../pages/badge.js';
+import { computeFileBadge, computePageBadge, isPendingReview } from '../pages/badge.js';
 import { indexingPausedIn } from '../usageLimits.js';
 import { readableSpaces } from './updates.js';
 
@@ -12,7 +12,7 @@ const LIMIT = 50;
 
 /**
  * GET /api/v1/attention: the live pages and files that need someone, across the spaces the actor can read: indexing
- * failed, a version waits for a reviewer, or a page has edits that aren't indexed yet. Failed first, then review,
+ * failed, a version waits for a reviewer, or a page has edits that aren't indexed (or sent for review) yet. Failed first, then review,
  * then unindexed; newest first within each. The Inbox's per-item rule applies as everywhere else.
  */
 export async function listAttention(actor: Actor): Promise<AttentionItem[]> {
@@ -89,7 +89,7 @@ export async function listAttention(actor: Actor): Promise<AttentionItem[]> {
         };
         badge = computePageBadge(input);
         if (latestVersion?.status === 'failed') reason = 'failed';
-        else if (isAwaitingApproval(input)) reason = 'review';
+        else if (isPendingReview(input)) reason = 'review';
         else if (badge.startsWith('Saved ·') || badge === 'Indexing…' || (input.liveChangedSinceSnapshot && badge.startsWith('Indexed'))) reason = 'unindexed';
         changedAt = r.liveUpdatedAt ?? r.latestCreatedAt;
       } else {

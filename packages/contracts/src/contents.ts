@@ -11,6 +11,9 @@ export const MAX_CONTENTS_IDS = 200;
 export const ContentsStateSchema = z.enum(['ok', 'draft', 'review', 'reading', 'failed', 'unreadable', 'rejected', 'paused', 'removed', 'hidden']);
 export type ContentsState = z.infer<typeof ContentsStateSchema>;
 
+/** Whether `GET /versions/:id/thumbnail` has something to give. */
+export const ThumbnailStateSchema = z.enum(['ready', 'none']);
+
 export const ContentsItemSchema = z.object({
   id: z.string().uuid(),
   kind: z.enum(['page', 'file']),
@@ -33,6 +36,8 @@ export const ContentsItemSchema = z.object({
   fixed: z.boolean(),
   /** A file its source keeps up to date. */
   fromSource: z.boolean(),
+  /** Whether there is a small picture of that version; null: none yet, or not a file. */
+  thumbnail: ThumbnailStateSchema.nullable(),
   isCollection: z.boolean(),
 });
 export type ContentsItem = z.infer<typeof ContentsItemSchema>;
@@ -85,6 +90,21 @@ export const CreateFolderRequestSchema = z.object({
 
 /** Body of POST /api/v1/contents/trash, /contents/used-on and POST /api/v1/trash/restore. */
 export const ContentsIdsRequestSchema = z.object({ ids: idsSchema });
+
+/** GET /api/v1/find: live pages and files by name, the best match first; the newest when `q` is empty. */
+export const FindQuerySchema = z.object({ q: z.string().max(200).default(''), type: z.enum(['picture', 'file', 'page', 'any']).default('any') });
+export const FoundSchema = z.object({
+  id: z.string().uuid(),
+  kind: z.enum(['page', 'file']),
+  title: z.string(),
+  icon: z.string().nullable(),
+  spaceId: z.string().uuid(),
+  /** Where it is, e.g. "Docs › Contracts": the space and the folder it is in. */
+  within: z.string(),
+});
+export type Found = z.infer<typeof FoundSchema>;
+export type FindQuery = z.input<typeof FindQuerySchema>;
+export const FindResponseSchema = z.array(FoundSchema);
 
 /** Reply of POST /api/v1/contents/used-on: `count` pages the caller can open, the first 20 by name. */
 export const UsedOnResponseSchema = z.object({

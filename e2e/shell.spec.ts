@@ -9,7 +9,7 @@ test('the sidebar leads with Home, then Capture, Search, Reviews, and Notificati
   await page.goto(`/w/${world.slug}`);
 
   const main = sidebar(page).getByRole('list', { name: 'Main' });
-  await expect(main.getByRole('link')).toHaveText(['Home', 'Capture', 'Search', 'Reviews', 'Notifications']);
+  await expect(main.getByRole('link')).toHaveText(['Home', 'Capture', /^Search/, 'Reviews', 'Notifications']);
   await expect(main.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
 
   await main.getByRole('link', { name: 'Search' }).click();

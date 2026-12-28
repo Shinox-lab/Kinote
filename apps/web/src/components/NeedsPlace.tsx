@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { NeedsPlaceResponse } from '@kinote/contracts';
 import { captureText } from '../lib/capture.js';
-import { changedWhenInText } from '../lib/drive.js';
 import { useNeedsPlace, useWorkspace } from '../lib/queries.js';
 import { useContentsActions } from '../lib/useContentsActions.js';
+import { When } from './When.js';
 import { DocumentLink } from './DocumentLink.js';
 import { ItemIcon } from './drive/ItemIcon.js';
 import { Button } from './ui.js';
@@ -64,7 +64,7 @@ export function NeedsPlace() {
                 <DocumentLink tenantSlug={tenant.slug} kind={item.kind} id={item.id} className="block truncate text-sm font-medium text-fg hover:underline">
                   {item.title}
                 </DocumentLink>
-                <p className="truncate text-xs text-muted">{item.reason ? captureText(item.reason) : `Added ${changedWhenInText(item.changedAt)}`}</p>
+                <p className="truncate text-xs text-muted">{item.reason ? captureText(item.reason) : <>Added <When iso={item.changedAt} inText /></>}</p>
               </div>
               <div className="flex gap-1 max-md:w-full max-md:pl-14">
                 <button

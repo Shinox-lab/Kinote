@@ -1,3 +1,4 @@
+import { useTabTitle } from '../lib/tabTitle.js';
 import { useId, type ComponentProps, type ReactNode } from 'react';
 import type { SpaceRole } from '@kinote/contracts';
 import { errorMessage } from '../lib/api.js';
@@ -164,6 +165,7 @@ export function Card({ title, children }: { title?: string; children: ReactNode 
 
 /** A centred card for the sign-in style screens. */
 export function AuthShell({ title, children }: { title: string; children: ReactNode }) {
+  useTabTitle(title);
   return (
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 px-4 py-10">
       <h1 className="text-2xl font-semibold">Kinote</h1>
@@ -190,7 +192,7 @@ const ROLE_TONE: Record<SpaceRole, string> = {
 /** A space role as a small coloured pill; the label is always the word, never colour alone. */
 export function RoleBadge({ role }: { role: SpaceRole }) {
   return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${ROLE_TONE[role]}`}>
+    <span className={`inline-flex items-center self-start rounded-full px-2 py-0.5 text-[11px] font-medium ${ROLE_TONE[role]}`}>
       {ROLE_LABEL[role]}
     </span>
   );

@@ -4,6 +4,7 @@ import { CaptureBox } from '../components/capture/CaptureBox.js';
 import { CaptureCard } from '../components/capture/CaptureCard.js';
 import { NeedsHome } from '../components/capture/NeedsHome.js';
 import { ErrorNote, Loading } from '../components/ui.js';
+import { READING, TITLE } from '../lib/pageUi.js';
 import { useCaptures } from '../lib/queries.js';
 
 /** `/w/$tenantSlug/capture`: drop anything in; the routing engine files it, and this page shows how. */
@@ -12,10 +13,10 @@ export function CapturePage() {
   const { data: captures, error, isPending } = useCaptures();
   return (
     <>
-      <AppTopBar crumbs={<span className="text-sm font-medium text-fg">Capture</span>} />
-      <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4">
+      <AppTopBar title="Capture" />
+      <div className={`flex flex-col gap-4 pt-3 ${READING}`}>
         <header className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold text-fg">Capture</h1>
+          <h1 className={TITLE}>Capture</h1>
           <p className="text-sm text-muted">Anything you send is split into facts and filed on the right pages, with a receipt you can undo.</p>
         </header>
         <CaptureBox key={`${preset.space ?? ''}:${preset.page ?? ''}`} preset={preset} />

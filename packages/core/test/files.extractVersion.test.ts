@@ -17,7 +17,7 @@ beforeEach(async () => {
 });
 
 const enc = (s: string) => new TextEncoder().encode(s);
-const deps = (over: Partial<{ extractor: Extractor; maxChars: number }> = {}) => ({
+const deps = (over: Partial<{ extractor: Pick<Extractor, 'extract'>; maxChars: number }> = {}) => ({
   storage,
   extractor: new FakeExtractor(),
   maxChars: 1_000_000,
@@ -62,7 +62,7 @@ describe('extractVersion', () => {
       return storage.getRange(tenantId, key, start, end);
     };
     let streamed = false;
-    const extractor: Extractor = {
+    const extractor: Pick<Extractor, 'extract'> = {
       extract: async (input) => {
         streamed = !(input.body instanceof Uint8Array);
         return new FakeExtractor().extract(input);
@@ -116,7 +116,7 @@ describe('extractVersion', () => {
   it('removes NUL characters from what an extractor returns (Postgres text cannot hold them)', async () => {
     const seed = await seedFileDocument({ title: 'scan.pdf' });
     const v = await upload(seed, 'scan.pdf', '%PDF-1.7\nFAKE-EXTRACT\nplaceholder');
-    const extractor: Extractor = {
+    const extractor: Pick<Extractor, 'extract'> = {
       extract: async () => ({
         pageCount: 1,
         ocrUsed: false,
@@ -243,7 +243,7 @@ describe('extractVersion', () => {
   it('keeps pages from the extractor in the stored text', async () => {
     const seed = await seedFileDocument();
     const v = await upload(seed, 'a.pdf', enc('%PDF-1.7\nx'));
-    const extractor: Extractor = {
+    const extractor: Pick<Extractor, 'extract'> = {
       extract: async () => ({
         pageCount: 2,
         ocrUsed: false,
@@ -262,7 +262,7 @@ describe('extractVersion', () => {
   it('leaves the version extracting and throws extractor_unavailable when the extractor is down', async () => {
     const seed = await seedFileDocument();
     const v = await upload(seed, 'a.pdf', enc('%PDF-1.7\nx'));
-    const down: Extractor = { extract: async () => { throw new AppError('extractor_unavailable'); } };
+    const down: Pick<Extractor, 'extract'> = { extract: async () => { throw new AppError('extractor_unavailable'); } };
     await expect(extractVersion({ tenantId: seed.tenantId, versionId: v.id }, deps({ extractor: down }))).rejects.toMatchObject({
       code: 'extractor_unavailable',
     });
@@ -308,7 +308,7 @@ describe('extractVersion', () => {
   it('supersedes a version that is no longer the document\'s latest when its extraction finishes', async () => {
     const seed = await seedFileDocument({ title: 'notes.txt' });
     const v = await upload(seed, 'notes.txt', 'one');
-    const slow: Extractor = {
+    const slow: Pick<Extractor, 'extract'> = {
       extract: async () => {
         throw new Error('not used');
       },

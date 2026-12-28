@@ -1,4 +1,4 @@
-import { UNTITLED_DRAWING, drawingConfig } from '@kinote/contracts';
+import { UNTITLED_DRAWING, drawingConfig, fileEmbedConfig } from '@kinote/contracts';
 
 /**
  * Flattening of real BlockNote blocks (the shape `yDocToBlocks` returns:
@@ -87,7 +87,9 @@ export function flattenBlocks(blocks: BlockLike[]): FlatBlock[] {
           ? 'Collection view'
           : b.type === drawingConfig.type
             ? String(b.props?.text || `Drawing: ${String(b.props?.title ?? '').trim() || UNTITLED_DRAWING}`)
-            : blockText(b.content);
+            : b.type === fileEmbedConfig.type
+              ? String(b.props?.caption ?? '')
+              : blockText(b.content);
       const flat: FlatBlock = { id: b.id, type: b.type, text, depth };
       if (b.type === 'heading') {
         const level = Number(b.props?.level);

@@ -50,7 +50,7 @@ const fileEmbed = createBlockSpec(fileEmbedConfig, {
   render: (block) => {
     const a = document.createElement('a');
     a.href = pageLinkPath(block.props.documentId);
-    a.textContent = block.props.error || block.props.name || 'File';
+    a.textContent = block.props.error || linkLabel(block.props.caption) || block.props.name || 'File';
     return { dom: a };
   },
 })();

@@ -1,15 +1,17 @@
 import { alias } from 'drizzle-orm/pg-core';
-import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, ilike, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { captureChanges, captures, documents, links, spaces, versions, withTenantTx, type DbTransaction } from '@kinote/db';
 import {
   AppError,
   DocumentTitlesQuerySchema,
+  FindQuerySchema,
   LinkTargetQuerySchema,
   type DocumentTitle,
+  type Found,
   type LinkTarget,
   type PageConnections,
 } from '@kinote/contracts';
-import { assertValidUuid, getReadableSpaceIds, isTenantAdmin, requireDocumentRole, type Actor } from '@kinote/core';
+import { assertValidUuid, getReadableSpaceIds, isTenantAdmin, requireDocumentRole, requireSpaceRole, type Actor } from '@kinote/core';
 import { flattenBlocks, type BlockLike } from '@kinote/shared';
 
 const EXCERPT_CHARS = 160;
@@ -39,27 +41,68 @@ export async function visibleDocuments(tx: DbTransaction, actor: Actor): Promise
 
 export const spaceOfDocument = and(eq(spaces.tenantId, documents.tenantId), eq(spaces.id, documents.spaceId));
 
+/** How well a title fits what was typed. `%` (similarity above pg_trgm's limit, 0.3 by default) and ILIKE can both use the trigram index. */
+function titleMatch(q: string): { match: SQL | undefined; order: SQL[] } {
+  const term = q.trim();
+  if (!term) return { match: undefined, order: [desc(documents.createdAt)] };
+  const escaped = term.replace(/[\\%_]/g, (c) => `\\${c}`);
+  return {
+    match: or(ilike(documents.title, `%${escaped}%`), sql`${documents.title} % ${term}`),
+    order: [
+      desc(sql`(lower(${documents.title}) = lower(${term}))`),
+      desc(sql`(${documents.title} ILIKE ${`${escaped}%`})`),
+      desc(sql`similarity(${documents.title}, ${term})`),
+      asc(documents.title),
+    ],
+  };
+}
+
+const FOUND_MOST = 20;
+/** The pictures a page can show (`viewerFor` in the web app). */
+const PICTURE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+
+/** Files that are pictures in the version the caller gets: a viewer's is the published one. */
+async function isPicture(tx: DbTransaction, actor: Actor): Promise<SQL> {
+  const more: string[] = [];
+  for (const id of (await getReadableSpaceIds(tx, actor)).readableSpaceIds) {
+    if ((await requireSpaceRole(tx, actor, id, 'viewer')).effectiveRole !== 'viewer') more.push(id);
+  }
+  const shown = or(
+    eq(versions.id, documents.publishedVersionId),
+    more.length > 0 ? and(eq(versions.id, documents.latestVersionId), inArray(documents.spaceId, more)) : undefined
+  );
+  return exists(tx.select({ one: sql`1` }).from(versions).where(and(eq(versions.tenantId, documents.tenantId), shown, inArray(versions.mimeType, PICTURE_TYPES))));
+}
+
+/** GET /api/v1/find: pages and files by name. */
+export async function findByName(actor: Actor, query: unknown): Promise<Found[]> {
+  const { q, type } = FindQuerySchema.parse(query);
+  return withTenantTx(actor.tenantId, async (tx) => {
+    const visible = await visibleDocuments(tx, actor);
+    if (!visible) return [];
+    const { match, order } = titleMatch(q);
+    const folder = alias(documents, 'folder');
+    const only = type === 'any' ? undefined : type === 'picture' ? await isPicture(tx, actor) : eq(documents.kind, type);
+    const rows = await tx
+      .select({ id: documents.id, kind: documents.kind, title: documents.title, icon: documents.icon, spaceId: spaces.id, spaceName: spaces.name, folder: folder.title })
+      .from(documents)
+      .innerJoin(spaces, spaceOfDocument)
+      .leftJoin(folder, and(eq(folder.tenantId, documents.tenantId), eq(folder.id, documents.parentId), eq(folder.spaceId, documents.spaceId), isNull(folder.archivedAt)))
+      .where(and(visible, only, match))
+      .orderBy(...order)
+      .limit(FOUND_MOST);
+    return rows.map(({ spaceName, folder: name, ...r }) => ({ ...r, within: name ? `${spaceName} › ${name}` : spaceName }));
+  });
+}
+
 /** GET /api/v1/link-targets: pages for the `[[` picker. */
 export async function listLinkTargets(actor: Actor, query: unknown): Promise<LinkTarget[]> {
   const { q, limit } = LinkTargetQuerySchema.parse(query);
-  const term = q.trim();
   return withTenantTx(actor.tenantId, async (tx) => {
     const visible = await visibleDocuments(tx, actor);
     if (!visible) return [];
     const parent = alias(documents, 'parent');
-    const escaped = term.replace(/[\\%_]/g, (c) => `\\${c}`);
-    // `%` (similarity above pg_trgm's limit, 0.3 by default) and ILIKE can both use the trigram index.
-    const match = term
-      ? or(ilike(documents.title, `%${escaped}%`), sql`${documents.title} % ${term}`)
-      : undefined;
-    const order = term
-      ? [
-          desc(sql`(lower(${documents.title}) = lower(${term}))`),
-          desc(sql`(${documents.title} ILIKE ${`${escaped}%`})`),
-          desc(sql`similarity(${documents.title}, ${term})`),
-          asc(documents.title),
-        ]
-      : [desc(documents.createdAt)];
+    const { match, order } = titleMatch(q);
     const rows = await tx
       .select({
         id: documents.id,

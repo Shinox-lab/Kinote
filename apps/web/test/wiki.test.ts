@@ -5,7 +5,7 @@ import {
   authorLabel,
   blockHighlightCss,
   visibleChanges,
-  badgeTone,
+  mayReview,
   badgeSettles,
   buildTree,
   pagePoll,
@@ -121,26 +121,7 @@ describe('authorLabel', () => {
   });
 });
 
-describe('badgeTone', () => {
-  test('maps the server badge to a colour, never to a status of its own', () => {
-    expect(badgeTone('Index failed')).toBe('danger');
-    expect(badgeTone('Indexed · v3')).toBe('ok');
-    expect(badgeTone('Withdrawn')).toBe('muted');
-    expect(badgeTone('Not indexed · v2 rejected')).toBe('muted');
-    expect(badgeTone('Indexing…')).toBe('pending');
-    expect(badgeTone('Saved · indexing soon')).toBe('pending');
-    expect(badgeTone('Something new from a later server')).toBe('pending');
-  });
-
-  test('file badges: reading and awaiting approval are pending, removed and stored are muted, failures are danger', () => {
-    expect(badgeTone('Reading text…')).toBe('pending');
-    expect(badgeTone('Not indexed (awaiting approval)')).toBe('pending');
-    expect(badgeTone('Removed at source')).toBe('muted');
-    expect(badgeTone('Stored · no searchable text')).toBe('muted');
-    expect(badgeTone('Extraction failed')).toBe('danger');
-    expect(badgeTone('Indexed · v1, v2 awaiting approval')).toBe('ok');
-  });
-
+describe('badgeSettles', () => {
   test('file badges that settle by themselves', () => {
     expect(badgeSettles('Reading text…')).toBe(true);
     expect(badgeSettles('Indexed · v1, v2 being read')).toBe(true);
@@ -193,22 +174,22 @@ describe('pageControls', () => {
   const base: PageControlsInput = { badge: 'Saved · indexing soon', role: 'editor', reviewRequired: false, archived: false, inbox: false, fixed: false };
   const controls = (over: Partial<PageControlsInput>) => pageControls({ ...base, ...over });
 
-  test('the primary button is "Index now" without review and "Submit for review" with it', () => {
-    expect(controls({ reviewRequired: false }).primary).toBe('Index now');
-    expect(controls({ reviewRequired: true }).primary).toBe('Submit for review');
+  test('text is sent for review where someone has to agree, and search reads it now where nobody has to', () => {
+    expect(controls({ reviewRequired: false })).toMatchObject({ send: false, updateSearch: true });
+    expect(controls({ reviewRequired: true })).toMatchObject({ send: true, updateSearch: false });
   });
 
   test('a fixed folder cannot be renamed, moved or archived, and is otherwise a page', () => {
-    expect(controls({ fixed: true })).toMatchObject({ move: false, archive: false, primary: 'Index now' });
+    expect(controls({ fixed: true })).toMatchObject({ move: false, archive: false, updateSearch: true });
     expect(controls({ fixed: false })).toMatchObject({ move: true, archive: true });
   });
 
   test('a viewer, or no role, gets nothing', () => {
     for (const role of ['viewer', null] as const) {
       expect(controls({ role, badge: 'Index failed' })).toEqual({
-        primary: null,
+        send: false,
+        updateSearch: false,
         retry: false,
-        restoreIndexed: false,
         move: false,
         withdraw: false,
         archive: false,
@@ -232,7 +213,7 @@ describe('pageControls', () => {
     expect(controls({ role: 'admin', archived: true }).restoreVersion).toBe(false);
   });
 
-  test('Retry shows only for exactly "Index failed"', () => {
+  test('Try again shows only for exactly "Index failed"', () => {
     expect(controls({ badge: 'Index failed' }).retry).toBe(true);
     expect(controls({ badge: 'Index failed (again)' }).retry).toBe(false);
     expect(controls({ badge: 'index failed' }).retry).toBe(false);
@@ -240,18 +221,11 @@ describe('pageControls', () => {
     expect(controls({ badge: 'Index failed', role: 'viewer' }).retry).toBe(false);
   });
 
-  test('Restore indexed version shows for badges that start "Not indexed ·"', () => {
-    expect(controls({ badge: 'Not indexed · v4 rejected' }).restoreIndexed).toBe(true);
-    expect(controls({ badge: 'Not indexed · v4 rejected', role: 'viewer' }).restoreIndexed).toBe(false);
-    expect(controls({ badge: 'Saved · not indexed (awaiting approval)' }).restoreIndexed).toBe(false);
-    expect(controls({ badge: 'Not indexed' }).restoreIndexed).toBe(false);
-  });
-
   test('an archived page offers only restore, to an editor or above', () => {
     expect(controls({ archived: true, role: 'admin', badge: 'Index failed' })).toEqual({
-      primary: null,
+      send: false,
+      updateSearch: false,
       retry: false,
-      restoreIndexed: false,
       move: false,
       withdraw: false,
       archive: false,
@@ -268,6 +242,18 @@ describe('pageControls', () => {
   });
 });
 
+describe('mayReview', () => {
+  const by = (createdBy: string, createdByType: 'user' | 'agent' = 'user') => ({ createdBy, createdByType });
+  test('a reviewer or an admin, not of their own change unless the space allows it', () => {
+    const space = { myRole: 'reviewer' as const, allowSelfApproval: false };
+    expect(mayReview(space, by('b'), 'a')).toBe(true);
+    expect(mayReview(space, by('a'), 'a')).toBe(false);
+    expect(mayReview(space, by('a', 'agent'), 'a')).toBe(true);
+    expect(mayReview({ ...space, allowSelfApproval: true }, by('a'), 'a')).toBe(true);
+    expect(mayReview({ ...space, myRole: 'editor' }, by('b'), 'a')).toBe(false);
+    expect(mayReview(undefined, by('b'), 'a')).toBe(false);
+  });
+});
 
 describe('blockHighlightCss', () => {
   const a = id(1);

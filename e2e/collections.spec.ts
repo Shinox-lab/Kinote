@@ -64,7 +64,7 @@ test('turn Clients into a collection, add Status and Launch date; a sub-page fil
   await expect(fields(other).getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Active' })).toHaveAttribute('aria-pressed', 'true');
   await expect(fields(other).getByLabel('Launch date', { exact: true })).toHaveValue('2026-12-01');
 
-  await runPageAction(page, 'Index now');
+  await runPageAction(page, 'Update search now');
   await expect(async () => {
     const passages = await searchPassages(request, world, world.owner, 'December');
     expect(passages.some((p) => p.includes('Launch date: 2026-12-01 (1 December 2026)'))).toBe(true);

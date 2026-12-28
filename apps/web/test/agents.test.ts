@@ -1,3 +1,4 @@
+import { day } from '../src/lib/when.js';
 import { describe, expect, test } from 'vitest';
 import type { Agent } from '@kinote/contracts';
 import {
@@ -104,7 +105,7 @@ describe('summary lines', () => {
   });
 
   test('the key line names the newest active key and when it expires', () => {
-    expect(summaryLines(withKey(base(false, false), '2027-03-18T00:00:00.000Z'), NOW).at(-1)).toBe('Key ‘Booking app’ expires 18 Mar 2027.');
+    expect(summaryLines(withKey(base(false, false), '2027-03-18T00:00:00.000Z'), NOW).at(-1)).toBe(`Key ‘Booking app’ expires ${day('2027-03-18T00:00:00.000Z')}.`);
     expect(summaryLines(withKey(base(false, false), null), NOW).at(-1)).toBe('Key ‘Booking app’ never expires.');
   });
 
@@ -141,7 +142,7 @@ describe('row status', () => {
   test('last used', () => {
     expect(rowStatus(a, NOW).lastUsed).toBe('Never used');
     const used = { ...a, tokens: a.tokens.map((t) => ({ ...t, lastUsedAt: '2026-12-18T11:58:00.000Z' })) };
-    expect(rowStatus(used, NOW).lastUsed).toBe('Last used 2m ago');
+    expect(rowStatus(used, NOW).lastUsed).toBe('Last used 2 min ago');
   });
 });
 

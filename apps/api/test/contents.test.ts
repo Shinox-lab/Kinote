@@ -32,9 +32,20 @@ describe('the contents of a folder', () => {
       {
         id: lease, kind: 'file', title: 'Lease.txt', icon: null, hasText: true, itemsInside: 0, inText: false, state: 'ok',
         changedAt: versions[0]!.createdAt.toISOString(), changedBy: expect.stringMatching(/^user-/),
-        versionId: versions[0]!.id, sizeBytes: 20, contentHash: versions[0]!.contentHash, fixed: false, fromSource: false, isCollection: false,
+        versionId: versions[0]!.id, sizeBytes: 20, contentHash: versions[0]!.contentHash, fixed: false, fromSource: false, isCollection: false, thumbnail: 'none',
       },
     ]);
+  });
+
+  test('says which files have a small picture', async () => {
+    const w = await driveWorld();
+    await w.upload(w.docs, 'Plan.pdf', null, '%PDF-1.7\nFAKE-EXTRACT\nwords');
+    await w.upload(w.docs, 'Odd.pdf', null, '%PDF-1.7\nnothing to read');
+    await w.page(w.docs, 'Folder');
+    const items = Object.fromEntries((await w.contents(w.docs)).items.map((i) => [i.title, i.thumbnail]));
+    expect(items).toEqual({ Folder: null, 'Plan.pdf': 'ready', 'Odd.pdf': 'none' });
+    const listed = await w.ok(await w.call(w.headers, 'GET', `/api/v1/spaces/${w.docs}/contents`));
+    expect(listed.items.length).toBe(3);
   });
 
   test('leaves out what is deleted, and counts only what is there', async () => {

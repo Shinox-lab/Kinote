@@ -17,6 +17,8 @@ import {
   PasswordResetRequestSchema,
   SignUpPendingSchema,
   MeResponseSchema,
+  UpdateMeRequestSchema,
+  UpdateMeResponseSchema,
   type SignUpMode,
   type AuthResponse,
   type AuthUser,
@@ -354,6 +356,14 @@ export async function authRoutes(
   app.post('/api/v1/auth/sign-out-all', { config: { auth: 'session' } }, async (req, reply) => {
     await revokeAllSessions(sessionOf(req).userId);
     return reply.status(204).send();
+  });
+
+  // Not for a person a partner let in: the partner says who they are (left out of ALLOWED_ROUTES).
+  app.patch('/api/v1/me', { config: { auth: 'session' } }, async (req, reply) => {
+    const { name } = UpdateMeRequestSchema.parse(req.body);
+    const [user] = await getDb().update(users).set({ name }).where(eq(users.id, sessionOf(req).userId)).returning();
+    if (!user) throw new AppError('unauthenticated');
+    return reply.send(parseReply(UpdateMeResponseSchema, { user: toAuthUser(user) }));
   });
 
   app.get('/api/v1/me', { config: { auth: 'session' } }, async (req, reply) => {

@@ -146,11 +146,11 @@ test('editor opens and saves a new version', async ({ browser, request }) => {
   expect(await versionsOf(request, world, world.owner, id)).toHaveLength(1);
 
   await frame.locator('#save').click();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved as version 2. The new version is being read.' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Messages' })).toContainText('Saved as version 2. Its text is being read.');
   const versions = await versionsOf(request, world, world.owner, id);
   expect(versions.map((version) => version.number)).toEqual([2, 1]);
   await waitForFileBadge(request, world, world.owner, id, /^Indexed · v2$/);
-  await expect(page.getByRole('status', { name: /File status: Indexed · v2/ })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'File status: Saved', exact: true })).toBeVisible();
 
   // The editor stays open on the same workbook after a save (here in full screen), and saves again.
   await expect(page.getByRole('status').filter({ hasText: /^Saved as version 2\.$/ })).toBeVisible();
@@ -209,14 +209,11 @@ test('unsaved changes prompt before leaving', async ({ browser, request }) => {
   await expect(page.getByRole('status').filter({ hasText: 'Unsaved changes' })).toBeVisible();
 
   const spaceLink = page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Docs' });
-  const dialogMessage = new Promise<string>((resolve) => {
-    page.once('dialog', (dialog) => {
-      resolve(dialog.message());
-      void dialog.dismiss();
-    });
-  });
   await spaceLink.click();
-  expect(await dialogMessage).toBe('Discard unsaved spreadsheet changes?');
+  const question = page.getByRole('dialog', { name: 'Leave without saving?' });
+  await expect(question).toContainText('What you changed in the spreadsheet is lost.');
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(question).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`/f/${id}$`));
 
   await frame.locator('#clean').click();
@@ -292,14 +289,11 @@ test('a rejected save keeps the edits, offers a copy and blocks navigation', asy
 
   // Even though GridCraft reported itself clean, the page still holds unsaved bytes.
   await frame.locator('#clean').click();
-  const dialogMessage = new Promise<string>((resolve) => {
-    page.once('dialog', (dialog) => {
-      resolve(dialog.message());
-      void dialog.dismiss();
-    });
-  });
   await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Docs' }).click();
-  expect(await dialogMessage).toBe('Discard unsaved spreadsheet changes?');
+  const question = page.getByRole('dialog', { name: 'Leave without saving?' });
+  await expect(question).toContainText('What you changed in the spreadsheet is lost.');
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(question).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`/f/${id}$`));
 });
 

@@ -1,4 +1,5 @@
-import type { SpaceRole, TreeNode } from '@kinote/contracts';
+import type { SpaceResponse, SpaceRole, TreeNode, VersionSummary } from '@kinote/contracts';
+import { loadSession } from './session.js';
 
 // Pure helpers behind the wiki screens: the page tree, author colours and names,
 // and which controls a page shows. The badge text always comes from the server;
@@ -41,12 +42,18 @@ export function buildTree(nodes: readonly TreeNode[]): TreeItem[] {
 export function attentionLabel(attention: NonNullable<TreeNode['attention']>): string {
   switch (attention) {
     case 'failed':
-      return 'Indexing failed';
+      return 'Not in search';
     case 'review':
       return 'Waiting for review';
     case 'editing':
       return 'Edited just now';
   }
+}
+
+/** Whether someone may decide on this version: a reviewer of its space, and not its own author unless the space allows that. */
+export function mayReview(space: Pick<SpaceResponse, 'myRole' | 'allowSelfApproval'> | undefined, version: Pick<VersionSummary, 'createdByType' | 'createdBy'> | null, selfId = loadSession()?.user.id): boolean {
+  if (space?.myRole !== 'reviewer' && space?.myRole !== 'admin') return false;
+  return space.allowSelfApproval || !(version?.createdByType === 'user' && version.createdBy === selfId);
 }
 
 /** Whether a space role may add pages (the server decides; this only shows or hides the "+"). */
@@ -179,23 +186,6 @@ export function blockHighlightCss(
 
 // --- Badge and controls ---------------------------------------------------------
 
-export type BadgeTone = 'ok' | 'danger' | 'muted' | 'pending';
-
-/** Colour for a server badge. Only styling: what the badge means is the server's call. */
-export function badgeTone(badge: string): BadgeTone {
-  if (badge === 'Index failed' || badge === 'Extraction failed') return 'danger';
-  if (badge.startsWith('Indexed ·')) return 'ok';
-  if (
-    badge === 'Withdrawn' ||
-    badge === 'Removed at source' ||
-    badge === 'Stored · no searchable text' ||
-    badge.startsWith('Not indexed ·')
-  ) {
-    return 'muted';
-  }
-  return 'pending';
-}
-
 /**
  * True while the server will move the page on by itself (the worker is indexing it, or
  * the quiet period before indexing is running), so the page is worth fetching again soon.
@@ -247,10 +237,11 @@ export interface PageControlsInput {
 }
 
 export interface PageControls {
-  /** Label of the one snapshot button; null when the actor may not snapshot. */
-  primary: 'Index now' | 'Submit for review' | null;
+  /** Handing the text to a reviewer, where one has to agree. */
+  send: boolean;
+  /** Having search read the text now, where nobody has to. */
+  updateSearch: boolean;
   retry: boolean;
-  restoreIndexed: boolean;
   move: boolean;
   withdraw: boolean;
   archive: boolean;
@@ -272,9 +263,9 @@ export function pageControls({ badge, role, reviewRequired, archived, fixed }: P
   const live = !archived;
   const editor = live && rank >= RANK.editor;
   return {
-    primary: editor ? (reviewRequired ? 'Submit for review' : 'Index now') : null,
+    send: editor && reviewRequired,
+    updateSearch: editor && !reviewRequired,
     retry: editor && badge === 'Index failed',
-    restoreIndexed: editor && badge.startsWith('Not indexed ·'),
     move: editor && !fixed,
     withdraw: live && rank >= RANK.reviewer,
     archive: editor && !fixed,

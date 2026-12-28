@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { badgeOf, editorOf, expectConnected, newPageHere, PASSWORD, runPageAction, uniqueSuffix } from './support.js';
+import { badgeOf, editorOf, expectConnected, newPageHere, PASSWORD, runPageAction, searchHas, uniqueSuffix } from './support.js';
 
 
 const CITE = /\(v1, updated \d{4}-\d{2}-\d{2}\)/;
@@ -64,7 +64,7 @@ test('two editors and a reviewer: co-edit, hold until approval, index, cite v1',
   await test.step('A signs up, creates the workspace and a review-required space', async () => {
     await signUp(a, 'Ada', emails.a);
     await a.getByLabel('Workspace name').fill(`Acme ${suffix}`);
-    await expect(a.getByLabel('URL slug')).toHaveValue(slug);
+    await expect(a.getByLabel('Address')).toHaveValue(slug);
     await a.getByRole('button', { name: 'Create workspace' }).click();
     await a.waitForURL(`**/w/${slug}`);
 
@@ -115,11 +115,8 @@ test('two editors and a reviewer: co-edit, hold until approval, index, cite v1',
     await expectConnected(a);
     await editorOf(a).click();
     await a.keyboard.type('Public holidays follow the national calendar.');
-    await runPageAction(a, 'Index now');
-    await expect(async () => {
-      await a.reload();
-      await expect(badgeOf(a)).toHaveText('Indexed · v1', { timeout: 2_000 });
-    }).toPass({ timeout: 30_000 });
+    await runPageAction(a, 'Update search now');
+    await searchHas(a);
   });
 
   await test.step('A and B type into the same page at the same time', async () => {
@@ -152,8 +149,8 @@ test('two editors and a reviewer: co-edit, hold until approval, index, cite v1',
   });
 
   await test.step('A submits for review: held, not indexed, and A cannot approve', async () => {
-    await runPageAction(a, 'Submit for review');
-    await expect(badgeOf(a)).toHaveText('Saved · not indexed (awaiting approval)');
+    await runPageAction(a, 'Send for review');
+    await expect(badgeOf(a)).toHaveText('Waiting for review');
 
     // The submitted version waits in the queue, and A, who wrote it, may not approve it.
     await a.goto(`/w/${slug}/reviews`);
@@ -197,11 +194,8 @@ test('two editors and a reviewer: co-edit, hold until approval, index, cite v1',
     await expect
       .poll(async () => pageState(a, pageId).then((s) => [s.indexedVersion !== null, s.latest?.status]), { timeout: 30_000 })
       .toEqual([true, 'indexed']);
-    // The page view only polls while the badge is moving by itself, so look again until the worker is done.
-    await expect(async () => {
-      await a.goto(`/w/${slug}/p/${pageId}`);
-      await expect(badgeOf(a)).toHaveText('Indexed · v1', { timeout: 2_000 });
-    }).toPass({ timeout: 30_000 });
+    await a.goto(`/w/${slug}/p/${pageId}`);
+    await expect(badgeOf(a)).toHaveText('Approved');
 
     await a.goto(`/w/${slug}/search`);
     await a.getByLabel('Search pages and files').fill(text.a);
@@ -209,7 +203,6 @@ test('two editors and a reviewer: co-edit, hold until approval, index, cite v1',
     const results = a.getByRole('region', { name: 'Search results' });
     await expect(results.getByRole('link', { name: 'Leave policy' })).toBeVisible();
     await expect(results).toContainText(text.a);
-    await expect(results).toContainText('v1');
     // The selector that found nothing while the page was held finds it now,
     // so its count of 0 above was a real absence, not a selector that never matches.
     const indexedLink = a.getByRole('main').locator(`a[href="/w/${slug}/p/${pageId}"]`);
@@ -222,7 +215,7 @@ test('two editors and a reviewer: co-edit, hold until approval, index, cite v1',
     await expect(citation).toHaveText('Leave policy');
     await citation.click();
     await a.waitForURL(`**/w/${slug}/p/${pageId}`);
-    await expect(badgeOf(a)).toHaveText('Indexed · v1');
+    await expect(badgeOf(a)).toHaveText('Approved');
   });
 
   for (const page of [a, b, r]) await page.context().close();

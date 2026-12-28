@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { ThreadData } from '@blocknote/core/comments';
 import { commentBody, commentText } from '../lib/comments.js';
-import { relativeTime } from '../lib/pageStatus.js';
+import { When } from './When.js';
 import type { ApiThreadStore } from '../lib/threadStore.js';
+import { closePanel } from '../lib/panel.js';
+import { useMediaQuery } from '../lib/useMediaQuery.js';
 import { useThreads } from '../lib/useThreadStore.js';
 import { Button, ErrorNote } from './ui.js';
 
@@ -60,7 +62,7 @@ function ThreadCard({
         {thread.comments.map((c) => (
           <li key={c.id} className="flex flex-col gap-0.5">
             <span className="text-xs text-muted">
-              <span className="font-medium text-fg">{store.userName(c.userId) ?? 'Someone'}</span> · {relativeTime(c.createdAt.toISOString())}
+              <span className="font-medium text-fg">{store.userName(c.userId) ?? 'Someone'}</span> · <When iso={c.createdAt.toISOString()} />
             </span>
             <p className="whitespace-pre-wrap break-words text-sm text-fg">
               {c.deletedAt ? <span className="italic text-muted">Deleted</span> : commentText(c.body)}
@@ -121,10 +123,9 @@ function ThreadCard({
 
 /**
  * Every thread of the page, those whose text is gone included ("On removed
- * text"): open ones first, resolved ones on request. Comments are started
- * from a text selection in the editor; here they are read, answered and resolved.
+ * text"): open ones first, resolved ones on request.
  */
-export function CommentsPanel({ store, canEdit, onClose }: { store: ApiThreadStore; canEdit: boolean; onClose: () => void }) {
+export function CommentsPanel({ store, canEdit }: { store: ApiThreadStore; canEdit: boolean }) {
   const threads = [...useThreads(store).values()].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   const [showResolved, setShowResolved] = useState(false);
   // Which threads still have their text is read from the editor's marks: look again while the panel is open
@@ -134,36 +135,41 @@ export function CommentsPanel({ store, canEdit, onClose }: { store: ApiThreadSto
     const timer = setInterval(() => setTick((n) => n + 1), 2_000);
     return () => clearInterval(timer);
   }, []);
+  const beside = useMediaQuery('(min-width: 1200px)');
+  const [noWords, setNoWords] = useState(false);
+  const add = () => {
+    const start = () => setNoWords(store.start?.() === false);
+    if (beside) return start();
+    // Over the text, the panel makes way first, and gives the focus back before the comment takes it.
+    closePanel();
+    setTimeout(start);
+  };
   const open = threads.filter((t) => !t.resolved);
   const resolved = threads.filter((t) => t.resolved);
   const shown = showResolved ? [...open, ...resolved] : open;
   return (
-    <section aria-label="Comments" className="flex flex-col gap-3 rounded-lg border border-line bg-page p-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-fg">Comments</h2>
-        <div className="flex items-center gap-1">
-          {resolved.length > 0 && (
-            <button
-              type="button"
-              aria-pressed={showResolved}
-              onClick={() => setShowResolved((v) => !v)}
-              className="rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-hover hover:text-fg max-md:min-h-11"
-            >
-              {showResolved ? 'Hide resolved' : `Show resolved (${resolved.length})`}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-hover hover:text-fg max-md:min-h-11"
-          >
-            Close
-          </button>
+    <section aria-label="Comments" className="flex flex-col gap-3">
+      {canEdit && (
+        <div className="flex flex-col gap-1.5">
+          <Button variant="secondary" className="self-start" onClick={add}>
+            Add a comment
+          </Button>
+          <p className="text-xs text-muted">{noWords ? 'There are no words in the page yet to comment on.' : 'On the words you have selected, or the line the cursor is in.'}</p>
         </div>
-      </div>
+      )}
+      {resolved.length > 0 && (
+        <button
+          type="button"
+          aria-pressed={showResolved}
+          onClick={() => setShowResolved((v) => !v)}
+          className="self-start rounded-md text-xs font-medium text-muted hover:text-fg max-md:min-h-11"
+        >
+          {showResolved ? 'Hide resolved' : `Show resolved (${resolved.length})`}
+        </button>
+      )}
       {shown.length === 0 ? (
         <p className="text-sm text-muted">
-          {canEdit ? 'No open comments. Select text in the page and choose Comment to start one.' : 'No open comments.'}
+          No open comments.
         </p>
       ) : (
         <ul className="flex flex-col gap-2">

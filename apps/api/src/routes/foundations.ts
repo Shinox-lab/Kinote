@@ -260,6 +260,19 @@ export async function listSpacesForActor(actor: Actor): Promise<SpaceResponse[]>
   });
 }
 
+/** The archived spaces, for the workspace admins who may restore them; none for anyone else. */
+export async function listArchivedSpaces(actor: Actor): Promise<SpaceResponse[]> {
+  if (!isTenantAdmin(actor)) return [];
+  return withTenantTx(actor.tenantId, async (tx) => {
+    const rows = await tx
+      .select()
+      .from(spaces)
+      .where(and(eq(spaces.tenantId, actor.tenantId), isNotNull(spaces.archivedAt)))
+      .orderBy(spaces.name);
+    return rows.map((space) => toSpaceResponse(space, 'admin'));
+  });
+}
+
 export async function updateSpaceSettings(
   actor: Actor,
   spaceId: string,
@@ -867,5 +880,31 @@ export async function signUpWithInvitation(input: {
       .returning({ id: users.id, email: users.email, name: users.name });
     const joined = await claimInvitation(tx, tenantId, secret, user!.id);
     return { user: user!, joined };
+  });
+}
+
+/**
+ * Brings an archived space back, as it was, for everyone it is shared with. Only workspace admins see an archived space, so
+ * anyone else gets 404 `space_not_found`; one that is not archived is answered as it is. What was in Trash still is.
+ */
+export async function restoreSpace(actor: Actor, spaceId: string): Promise<SpaceResponse> {
+  return withTenantTx(actor.tenantId, async (tx) => {
+    const { space, effectiveRole } = await requireSpaceRole(tx, actor, spaceId, 'admin', { allowArchived: true });
+    const [updated] = await tx
+      .update(spaces)
+      .set({ archivedAt: null })
+      .where(and(eq(spaces.tenantId, actor.tenantId), eq(spaces.id, spaceId), isNotNull(spaces.archivedAt)))
+      .returning();
+    if (!updated) return toSpaceResponse({ ...space, archivedAt: null }, effectiveRole);
+    await writeAuditEvent(tx, {
+      tenantId: actor.tenantId,
+      type: 'space.restored',
+      actorType: actor.principalType,
+      actorId: actor.principalId,
+      subjectType: 'space',
+      subjectId: spaceId,
+      payload: { name: updated.name, slug: updated.slug },
+    });
+    return toSpaceResponse(updated, effectiveRole);
   });
 }

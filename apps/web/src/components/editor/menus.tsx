@@ -4,19 +4,28 @@ import {
   getDefaultReactSlashMenuItems,
   type DefaultReactSuggestionItem,
 } from '@blocknote/react';
+import { useRef, useState, type RefObject } from 'react';
 import { defaultView } from '@kinote/contracts';
 import { api } from '../../lib/api.js';
 import { linkMenuEntries } from '../../lib/links.js';
 import { createNamedPage } from '../../lib/newPage.js';
+import { PICTURE_ACCEPT } from '../../lib/picture.js';
 import { useRefresh, useSpaceName } from '../../lib/queries.js';
+import { useUploads } from '../../lib/useUploads.js';
+import { FilePicker } from '../drive/FilePicker.js';
+import { insertEmbeds, insertFiles } from './filePaste.js';
 import { LINK_TRIGGER } from './linkTrigger.js';
 import type { WikiEditor } from './schema.js';
 import { drawingMenuItem, useLiveDoc } from '../drawing/drawingRules.js';
-import { CalloutIcon, CollectionViewIcon, DrawingIcon, LinkIcon, MentionIcon, SubPageIcon } from '../icons.js';
+import { CalloutIcon, CollectionViewIcon, DrawingIcon, FileIcon, LinkIcon, MentionIcon, PictureIcon, SubPageIcon } from '../icons.js';
 
 /** The size of BlockNote's own slash menu icons. */
 const MENU_ICON = { width: 18, height: 18 };
 
+/** BlockNote's blocks that show what is at a web address. Kinote loads nothing from other sites, so they would stay empty. */
+const FROM_THE_WEB = new Set<string>(['image', 'video', 'audio', 'file']);
+/** Its menu items without them. */
+export const ownItems = <T extends object>(items: T[]): T[] => items.filter((i) => !('key' in i && FROM_THE_WEB.has(String(i.key))));
 
 /** Where the page being edited lives: new pages made from a menu go under it. */
 export interface EditorPlace {
@@ -48,6 +57,16 @@ export function WikiMenus({ editor, place }: { editor: WikiEditor; place: Editor
   const spaceName = useSpaceName();
   const refresh = useRefresh();
   const live = useLiveDoc();
+  const { add } = useUploads();
+  // Where a picture or file chosen from the menu goes: the line it was asked from.
+  const [picking, setPicking] = useState<{ type: 'picture' | 'file'; at: string } | null>(null);
+  const uploadAt = useRef('');
+  const pictures = useRef<HTMLInputElement>(null);
+  const files = useRef<HTMLInputElement>(null);
+  const upload = (input: HTMLInputElement | null) => {
+    uploadAt.current = editor.getTextCursorPosition().block.id;
+    input?.click();
+  };
 
   // A page that can't be made (no rights, offline) leaves the text as it was. The link goes into the
   // block the person asked from, even if they moved on while the page was being made.
@@ -91,6 +110,38 @@ export function WikiMenus({ editor, place }: { editor: WikiEditor; place: Editor
             deleteTriggerCharacter: true,
             ignoreQueryLength: true,
           }),
+      },
+      {
+        title: 'Upload a picture',
+        subtext: 'From this device',
+        icon: <PictureIcon {...MENU_ICON} />,
+        aliases: ['image', 'picture', 'photo', 'img', 'upload'],
+        group: 'Pictures and files',
+        onItemClick: () => upload(pictures.current),
+      },
+      {
+        title: 'Picture from Kinote',
+        subtext: 'One that is here already',
+        icon: <PictureIcon {...MENU_ICON} />,
+        aliases: ['image', 'picture', 'photo', 'img', 'kinote'],
+        group: 'Pictures and files',
+        onItemClick: () => setPicking({ type: 'picture', at: editor.getTextCursorPosition().block.id }),
+      },
+      {
+        title: 'Upload a file',
+        subtext: 'From this device',
+        icon: <FileIcon {...MENU_ICON} />,
+        aliases: ['file', 'pdf', 'attachment', 'video', 'audio', 'upload'],
+        group: 'Pictures and files',
+        onItemClick: () => upload(files.current),
+      },
+      {
+        title: 'File from Kinote',
+        subtext: 'One that is here already',
+        icon: <FileIcon {...MENU_ICON} />,
+        aliases: ['file', 'pdf', 'attachment', 'video', 'audio', 'kinote'],
+        group: 'Pictures and files',
+        onItemClick: () => setPicking({ type: 'file', at: editor.getTextCursorPosition().block.id }),
       },
       {
         title: 'Callout',
@@ -153,7 +204,7 @@ export function WikiMenus({ editor, place }: { editor: WikiEditor; place: Editor
         onItemClick: () => void newChildPage('Untitled'),
       },
     ];
-    return filterSuggestionItems(withExtras(getDefaultReactSlashMenuItems(editor), extras), query);
+    return filterSuggestionItems(withExtras(ownItems(getDefaultReactSlashMenuItems(editor)), extras), query);
   };
 
   // `@`: people first (greyed when they can't read this page: they would not be told), then groups, then pages.
@@ -191,8 +242,37 @@ export function WikiMenus({ editor, place }: { editor: WikiEditor; place: Editor
     ];
   };
 
+  const chooser = (ref: RefObject<HTMLInputElement | null>, label: string, accept?: string) => (
+    <input
+      ref={ref}
+      type="file"
+      multiple
+      hidden
+      aria-label={label}
+      accept={accept}
+      onChange={(e) => {
+        const chosen = Array.from(e.target.files ?? []);
+        e.target.value = '';
+        insertFiles(editor, chosen, { reference: uploadAt.current, placement: 'after' }, place, add);
+      }}
+    />
+  );
+
   return (
     <>
+      {chooser(pictures, 'Choose pictures', PICTURE_ACCEPT)}
+      {chooser(files, 'Choose files')}
+      {picking && (
+        <FilePicker
+          type={picking.type}
+          onClose={() => setPicking(null)}
+          onPick={(file) => {
+            setPicking(null);
+            insertEmbeds(editor, [{ documentId: file.id, name: file.title }], { reference: picking.at, placement: 'after' });
+            editor.focus();
+          }}
+        />
+      )}
       <SuggestionMenuController triggerCharacter="@" getItems={mentionItems} />
       <SuggestionMenuController triggerCharacter="/" getItems={slashItems} />
       <SuggestionMenuController triggerCharacter={LINK_TRIGGER} getItems={linkItems} />

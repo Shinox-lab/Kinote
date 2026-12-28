@@ -7,6 +7,7 @@ import {
   expectConnected,
   openAs,
   runPageAction,
+  searchHas,
   seedWorld,
   typeAtEnd,
   type Account,
@@ -95,15 +96,14 @@ test('a viewer sees the page icon but cannot change it', async ({ browser }) => 
   await expect(page.getByRole('heading', { level: 1, name: 'Launch notes' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Change page icon' })).toHaveCount(0);
 
-  const chip = page.getByRole('button', { name: 'Page status and actions' });
-  await expect(chip).toBeVisible();
-  await chip.click();
-  const popover = page.getByRole('dialog', { name: 'Page status and actions' });
-  await expect(popover.getByRole('button', { name: 'History' })).toBeVisible();
-  await expect(popover.getByRole('button', { name: /Index now|Submit for review/ })).toHaveCount(0);
+  // Nothing about drafts, reviews or search, and nothing to do about them.
+  await expect(badgeOf(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Page actions' }).click();
+  await expect(page.getByRole('menuitem', { name: 'History' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Update search now' })).toHaveCount(0);
 });
 
-test('the writing surface: 660 wide, a 34px title, no sideways scroll at 1024', async ({ browser }) => {
+test('the writing surface: 720 wide, a 34px title, no sideways scroll at 1024', async ({ browser }) => {
   const page = await openAs(browser, world, ed);
   const longTitle = 'A long page title that must wrap inside the reading column without pushing the console sideways at any width';
   await createPageInSpace(page, world, longTitle);
@@ -113,26 +113,23 @@ test('the writing surface: 660 wide, a 34px title, no sideways scroll at 1024', 
   await expect(page.getByRole('heading', { level: 1, name: longTitle })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-size', '34px');
   await expect(page.locator('.bn-editor')).toHaveCSS('font-size', '15.5px');
-  expect((await article.boundingBox())?.width).toBeCloseTo(660, 0);
+  expect((await article.boundingBox())?.width).toBeCloseTo(720, 0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   await page.setViewportSize({ width: 1024, height: 900 });
-  await expect.poll(async () => (await article.boundingBox())?.width ?? 0).toBeLessThanOrEqual(660);
+  await expect.poll(async () => (await article.boundingBox())?.width ?? 0).toBeLessThanOrEqual(720);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test('the status chip, its actions and the page menu; no On this page panel', async ({ browser }) => {
+test('the history and the page menu; no On this page panel', async ({ browser }) => {
   const page = await openAs(browser, world, ed);
   await createPageInSpace(page, world, 'Status notes');
-  const chip = page.getByRole('button', { name: 'Page status and actions' });
+  const menu = page.getByRole('button', { name: 'Page actions' });
 
   await typeAtEnd(page, 'Status notes content.');
-  await expect(chip).toContainText('unindexed change');
-
-  await chip.click();
-  const changePopover = page.getByRole('dialog', { name: 'Page status and actions' });
-  await changePopover.getByRole('button', { name: /^Changes/ }).click();
-  const changeDrawer = page.getByRole('dialog', { name: 'Page history' });
+  await runPageAction(page, 'History');
+  const changeDrawer = page.getByRole('complementary', { name: 'About Status notes' });
+  await changeDrawer.getByRole('tab', { name: 'Changes' }).click();
   await expect(changeDrawer.getByRole('tab', { name: 'Changes' })).toHaveAttribute('aria-selected', 'true');
   await expect(changeDrawer.getByRole('list', { name: 'Changed blocks' })).toContainText('Status notes content');
   const changesTab = changeDrawer.getByRole('tab', { name: 'Changes' });
@@ -143,25 +140,10 @@ test('the status chip, its actions and the page menu; no On this page panel', as
   await expect(changeDrawer).toContainText('This page has no saved versions yet.');
   await page.keyboard.press('Escape');
   await expect(changeDrawer).toHaveCount(0);
-  await expect(chip).toBeFocused();
+  await expect(menu).toBeFocused();
 
-  await page.getByRole('button', { name: 'Index now' }).click();
-  await expect(async () => {
-    await expect(badgeOf(page)).toHaveText('Indexed · v1', { timeout: 2_000 });
-  }).toPass({ timeout: 30_000 });
-  await expect(page.getByRole('button', { name: 'Index now' })).toHaveCount(0);
-
-  await chip.click();
-  const popover = page.getByRole('dialog', { name: 'Page status and actions' });
-  await expect(popover.getByRole('button', { name: 'Index now' })).toBeVisible();
-  await expect(popover.getByRole('button', { name: 'History' })).toBeVisible();
-  await expect(popover.getByRole('button', { name: 'Changes (0)' })).toBeVisible();
-  await popover.getByRole('button', { name: 'History' }).click();
-  const historyDrawer = page.getByRole('dialog', { name: 'Page history' });
-  await expect(historyDrawer.getByRole('tab', { name: 'Versions' })).toHaveAttribute('aria-selected', 'true');
-  await page.keyboard.press('Escape');
-  await expect(historyDrawer).toHaveCount(0);
-  await expect(chip).toBeFocused();
+  await runPageAction(page, 'Update search now');
+  await searchHas(page);
   await expect(page.getByText('On this page')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Page actions' }).click();
@@ -228,11 +210,8 @@ test('the page type scale: line-height, quiet headings, hairline tables and read
   const headCell = page.locator('.bn-block-content[data-content-type="table"] th').first();
   await expect(headCell).toHaveCSS('text-transform', 'uppercase');
 
-  // Index it first: the newly created blocks wear the changed-block wash until the snapshot is indexed.
-  await runPageAction(page, 'Index now');
-  await expect(async () => {
-    await expect(badgeOf(page)).toHaveText('Indexed · v1', { timeout: 2_000 });
-  }).toPass({ timeout: 30_000 });
+  await runPageAction(page, 'Update search now');
+  await searchHas(page);
 
   const code = page.locator('.bn-block-content[data-content-type="codeBlock"]').first();
   await expect(code).toHaveCSS('background-color', 'rgb(245, 242, 237)');
@@ -243,7 +222,7 @@ test('the page type scale: line-height, quiet headings, hairline tables and read
   await expect(code.locator('pre')).toHaveCSS('color', 'rgb(236, 230, 221)');
 });
 
-test('the page on a phone: 26px title, 30px emoji, no visible index button, no editor gutter', async ({ browser }) => {
+test('the page on a phone: 26px title, 30px emoji, its state in a word, no editor gutter', async ({ browser }) => {
   const page = await openAs(browser, world, ed);
   await page.setViewportSize({ width: 390, height: 844 });
   await createPageInSpace(page, world, 'Phone notes');
@@ -254,12 +233,6 @@ test('the page on a phone: 26px title, 30px emoji, no visible index button, no e
   await expect(page.locator('.bn-editor')).toHaveCSS('padding-left', '0px');
   await expect(page.getByRole('button', { name: 'Page actions' })).toBeVisible();
 
-  const chip = page.getByRole('button', { name: 'Page status and actions' });
   await typeAtEnd(page, 'Phone content.');
-  await expect(chip).toContainText('unindexed change');
-  await expect(page.getByRole('button', { name: 'Index now' })).toHaveCount(0);
-  await chip.click();
-  await expect(
-    page.getByRole('dialog', { name: 'Page status and actions' }).getByRole('button', { name: 'Index now' })
-  ).toBeVisible();
+  await expect(badgeOf(page)).toHaveText('Saved');
 });
