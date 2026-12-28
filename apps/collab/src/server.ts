@@ -4,9 +4,9 @@ import { guardTitle } from './titleGuard.js';
 import { Database } from '@hocuspocus/extension-database';
 import { and, eq, sql } from 'drizzle-orm';
 import * as Y from 'yjs';
-import { isFixedFolder } from '@kinote/core';
+import { embeddedFileIds, isFixedFolder, listPageFiles, openYDoc, pageHasText, samePageContent } from '@kinote/core';
 import { documents, withTenantTx, pages, pageFieldValues } from '@kinote/db';
-import { FIELDS_MAP, storableFields } from '@kinote/contracts';
+import { AppError, EDITOR_FORMAT, EDITOR_FORMAT_PARAM, FIELDS_MAP, mayWriteFormat, storableFields } from '@kinote/contracts';
 import { DEFAULT_COLLAB_MAX_MESSAGE_BYTES, parseDocumentName } from '@kinote/shared';
 import { authenticateCollabConnection, type CollabContext } from './auth.js';
 import { handleInternalRequest } from './internal.js';
@@ -91,25 +91,47 @@ function pageStateStore(): Database {
     async store({ documentName, state }) {
       const { tenantId, pageId } = requireDocumentName(documentName);
       const bytes = Buffer.from(state);
+      const ydoc = openYDoc(bytes);
       await withTenantTx(tenantId, async (tx) => {
-        // A store that changes the stored state also marks the page
+        // The document row before the page row, as a snapshot, a move and a delete take them: `page_files` refers to
+        // the document, so the other way round the two could wait for each other and one would be stopped.
+        await tx
+          .select({ one: sql`1` })
+          .from(documents)
+          .where(and(eq(documents.tenantId, tenantId), eq(documents.id, pageId)))
+          .for('key share');
+        // A store that changes what the page says also marks the page
         // live-changed (R20), so a snapshot that read the older state just
         // before this landed cannot leave the page looking unchanged since
         // it. Identical bytes change nothing and are not written again.
+        const [before] = await tx
+          .select({ ydocState: pages.ydocState })
+          .from(pages)
+          .where(and(eq(pages.tenantId, tenantId), eq(pages.documentId, pageId)))
+          .for('no key update');
+        if (!before || bytes.equals(before.ydocState)) return;
+        const same = samePageContent(openYDoc(before.ydocState), ydoc);
         const changed = await tx
           .update(pages)
-          .set({ ydocState: bytes, liveUpdatedAt: sql`now()`, liveChangedSinceSnapshot: true })
+          .set({
+            ydocState: bytes,
+            hasText: pageHasText(ydoc),
+            filesListedAt: sql`now()`,
+            ...(same ? {} : { liveUpdatedAt: sql`now()`, liveChangedSinceSnapshot: true }),
+          })
           .where(
             and(
               eq(pages.tenantId, tenantId),
-              eq(pages.documentId, pageId),
-              sql`${pages.ydocState} IS DISTINCT FROM ${bytes}`
+              eq(pages.documentId, pageId)
             )
           )
           .returning({ id: pages.documentId });
-        // Collection views read field values from this mirror, kept in the
-        // same transaction as the state it mirrors.
-        if (changed.length > 0) await mirrorFieldValues(tx, tenantId, pageId, state);
+        // Collection views read field values from this mirror, and "where is this file used" the list of files,
+        // both kept in the same transaction as the state they come from.
+        if (changed.length > 0) {
+          await mirrorFieldValues(tx, tenantId, pageId, state);
+          await listPageFiles(tx, tenantId, pageId, embeddedFileIds(ydoc));
+        }
       });
     },
   });
@@ -143,13 +165,18 @@ export function createCollabServer(
     async onDisconnect({ documentName, socketId }) {
       if (deps.logConnections) console.debug(`[collab] ws disconnect ${documentName} (${socketId})`);
     },
-    async onAuthenticate({ token, documentName, connectionConfig }) {
+    async onAuthenticate({ token, documentName, connectionConfig, requestParameters }) {
       // Throws (refusing the connection) for a bad, expired, or mismatched token.
       const context = await authenticateCollabConnection(
         token,
         documentName,
         deps.collabTokenSecret
       );
+      // Refused rather than made read-only: the tab believes it may write, and would lose what it types without
+      // knowing. It asks for a new token, and the API's answer says what is the matter.
+      if (!context.readOnly && !mayWriteFormat(requestParameters.get(EDITOR_FORMAT_PARAM), deps.editorFormat ?? EDITOR_FORMAT)) {
+        throw new AppError('forbidden', 'This tab is older than the page format.');
+      }
       // A read-only connection may sync, but its updates are dropped and
       // answered with a negative sync status.
       connectionConfig.readOnly = context.readOnly;
@@ -163,6 +190,12 @@ export function createCollabServer(
       guardDrawings(document);
       const fixedTitle = await titleToKeep(requireDocumentName(documentName));
       if (fixedTitle !== null) guardTitle(document, fixedTitle);
+    },
+    async beforeUnloadDocument({ document, documentName, instance }) {
+      // Hocuspocus unloads by name, and a copy the server edited itself twice. When someone opened the page in between,
+      // the second time would drop the copy they are on: they would go on typing where nobody else sees it. Throwing
+      // keeps a copy; without a message nothing is logged.
+      if (instance.documents.get(documentName) !== document) throw new Error();
     },
     async afterStoreDocument(payload) {
       // Runs only when every onStoreDocument hook succeeded: the evidence

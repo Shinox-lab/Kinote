@@ -122,7 +122,7 @@ describe('insertFileVersion', () => {
     const seed = await seedFileDocument({ title: 'song.mp3' });
     const version = await add(seed, { name: 'song.mp3', mimeType: 'audio/mpeg', handling: 'stored' });
     expect(version.status).toBe('stored');
-    expect(version.error).toBe('Kept for download. No text is read from audio or video.');
+    expect(version.error).toBe('Kept for download. No text is read from this type of file.');
     await withTenantTx(seed.tenantId, async (tx) => {
       expect(await tx.select().from(jobs).where(eq(jobs.tenantId, seed.tenantId))).toEqual([]);
     });

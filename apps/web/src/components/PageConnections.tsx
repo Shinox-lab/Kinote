@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router';
 import type { PageConnections as Connections } from '@kinote/contracts';
 import { documentHref } from '../lib/documentLink.js';
 import { connectionCount } from '../lib/links.js';
-import { usePageConnections, useWorkspace } from '../lib/queries.js';
+import { usePageConnections, useSpaceName, useWorkspace } from '../lib/queries.js';
 import { usePeek } from '../lib/usePeek.js';
 
 const ROW = 'flex w-full min-w-0 flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-hover max-md:min-h-11';
@@ -47,6 +47,7 @@ function PeekRow({ pageId, children }: { pageId: string; children: React.ReactNo
 /** The sections of a page's connections, given what the API returned. */
 export function ConnectionsList({ connections }: { connections: Connections }) {
   const { tenant } = useWorkspace();
+  const spaceName = useSpaceName();
   const { linkedFrom, updatedBy, updated } = connections;
   return (
     <div className="flex flex-col gap-3">
@@ -63,7 +64,7 @@ export function ConnectionsList({ connections }: { connections: Connections }) {
               >
                 <PageName icon={u.icon} title={u.title} />
                 <span className="text-xs text-muted">
-                  {u.spaceName} · {u.sections} {u.sections === 1 ? 'section' : 'sections'} changed
+                  {spaceName(u)} · {u.sections} {u.sections === 1 ? 'section' : 'sections'} changed
                 </span>
               </Link>
             </li>
@@ -77,7 +78,7 @@ export function ConnectionsList({ connections }: { connections: Connections }) {
               <PeekRow pageId={u.pageId}>
                 <PageName icon={u.icon} title={u.title} />
                 <span className="text-xs text-muted">
-                  {u.spaceName} · {u.blockIds.length} {u.blockIds.length === 1 ? 'section' : 'sections'} here
+                  {spaceName(u)} · {u.blockIds.length} {u.blockIds.length === 1 ? 'section' : 'sections'} here
                 </span>
               </PeekRow>
             </li>
@@ -91,7 +92,7 @@ export function ConnectionsList({ connections }: { connections: Connections }) {
               <PeekRow pageId={l.pageId}>
                 <PageName icon={l.icon} title={l.title} />
                 <span className="line-clamp-2 text-xs text-muted">
-                  {l.spaceName}
+                  {spaceName(l)}
                   {l.excerpt && ` · ${l.excerpt}`}
                 </span>
               </PeekRow>

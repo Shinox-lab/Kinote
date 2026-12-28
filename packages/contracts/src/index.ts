@@ -8,6 +8,7 @@ export * from './drawings.js';
 export * from './internal.js';
 export * from './partner.js';
 export * from './export.js';
+export * from './contents.js';
 import { CollectionSchema, FieldChangeSchema } from './collections.js';
 import { MAX_DRAWING_ELEMENTS, isDrawingElement, type DrawingElement } from './drawings.js';
 
@@ -81,6 +82,7 @@ export const AuditEventTypeSchema = z.enum([
   'page.archived',
   'page.restored',
   'page.withdrawn',
+  'page.emptied',
   'collection.created',
   'collection.removed',
   'collection.field_added',
@@ -253,6 +255,8 @@ export const MeResponseSchema = z.object({
   partnerSignIn: z.boolean(),
   /** For someone a partner let in who may have a login of their own: `offered` to set one up, or `set`. */
   ownLogin: z.enum(['offered', 'set']).optional(),
+  /** The largest file this Kinote takes, so the console can say so before sending one. */
+  maxUploadBytes: z.number().int(),
 });
 export type MeResponse = z.infer<typeof MeResponseSchema>;
 
@@ -901,6 +905,8 @@ export const TreeNodeSchema = z.object({
   icon: z.string().nullable(),
   slug: z.string().nullable(),
   attention: AttentionSchema,
+  /** False for a page with nothing on it: a plain folder. */
+  hasText: z.boolean(),
 });
 export type TreeNode = z.infer<typeof TreeNodeSchema>;
 
@@ -910,10 +916,17 @@ export const TreeResponseSchema = z.object({
 });
 export type TreeResponse = z.infer<typeof TreeResponseSchema>;
 
+export const CollabTokenRequestSchema = z.object({
+  /** The page format the tab was built for ({@link EDITOR_FORMAT}). */
+  format: z.number().int().min(1).optional(),
+});
+
 export const CollabTokenResponseSchema = z.object({
   token: z.string(),
   expiresAt: z.string(),
   access: z.enum(['read', 'write']),
+  /** The tab is older than the page format, so it may only read what it could otherwise write. */
+  outdated: z.boolean().default(false),
 });
 export type CollabTokenResponse = z.infer<typeof CollabTokenResponseSchema>;
 
@@ -1171,7 +1184,7 @@ export type CollabReplacePageRequest = z.infer<typeof CollabReplacePageRequestSc
 // Files (Slice 2)
 // ---------------------------------------------------------------------------
 
-/** What a file is, decided by the server from its bytes. SVG and XML are not types: they are refused. HTML is read as text and only ever served as plain text. */
+/** What a file is, decided by the server from its bytes. `other` is anything else a person keeps here (SVG and XML too): plain bytes, only ever downloaded. Agents and sources can't send it. HTML is read as text and only ever served as plain text. */
 export const FILE_TYPES = [
   'pdf',
   'docx',
@@ -1190,6 +1203,7 @@ export const FILE_TYPES = [
   'gif',
   'audio',
   'video',
+  'other',
 ] as const;
 export const FileTypeSchema = z.enum(FILE_TYPES);
 export type FileType = z.infer<typeof FileTypeSchema>;
@@ -1222,6 +1236,8 @@ export const UploadFileFieldsSchema = z.object({
   parent_id: z.string().uuid().optional(),
   /** `true` keeps the bytes as a new document under the parent, even when they exist elsewhere. */
   copy: z.enum(['true', 'false']).optional(),
+  /** Names this upload: sent again after a lost reply, it answers the file already made. */
+  client_ref: z.string().uuid().optional(),
 });
 export type UploadFileFields = z.infer<typeof UploadFileFieldsSchema>;
 
@@ -1830,6 +1846,7 @@ const ConnectedPageSchema = z.object({
   pageId: z.string().uuid(),
   title: z.string(),
   icon: z.string().nullable(),
+  spaceId: z.string().uuid(),
   spaceName: z.string(),
 });
 

@@ -201,6 +201,7 @@ import {
   renameFile,
   withMultipartUpload,
   replaceFile,
+  restoreFileVersion,
   restoreFile,
   uploadFile,
   withdrawFile,
@@ -260,6 +261,11 @@ import { parseReply } from './reply.js';
 import { startExport, listExports, downloadExport, createExportLink, downloadExportByToken } from './routes/exports.js';
 import { ExportSchema, ExportListSchema } from '@kinote/contracts';
 import { invalidateTreeCache } from './treeCache.js';
+import { createFolder, getContents, moveContents, needsPlace } from './routes/contents.js';
+import { createZipLink, downloadZip } from './routes/contentsZip.js';
+import { getUsedOn } from './routes/usedOn.js';
+import { listTrash, restoreContents, trashContents } from './routes/trash.js';
+import { ZipLinkSchema, ContentsResponseSchema, MoveContentsResponseSchema, NeedsPlaceResponseSchema, RestoreContentsResponseSchema, TrashContentsResponseSchema, TrashResponseSchema, UsedOnResponseSchema } from '@kinote/contracts';
 
 import { answerPassages } from './search/ask.js';
 import { getCollabTokenSecret, type CollabClient } from '@kinote/shared';
@@ -267,6 +273,8 @@ import { searchWiki } from '@kinote/core';
 import { fastifyLogger, type ApiLoggerOptions } from './logger.js';
 
 export interface ApiServerOptions {
+  /** The page format a tab must know to write (tests). Default: EDITOR_FORMAT. */
+  editorFormat?: number;
   /** Per-IP limit for sign-up and sign-in (each route counted separately). */
   authRateLimit?: AuthRateLimit;
   /**
@@ -288,7 +296,7 @@ export interface ApiServerOptions {
   devEmails?: { brand: EmailBrand };
   /** Per-person request limits and the daily AI allowance (DEFAULT_USAGE_LIMITS; usageLimitsOf(config) in main.ts). */
   limits?: UsageLimits;
-  /** Uploads read at once in this process (MAX_CONCURRENT_UPLOADS; default 4). */
+  /** Uploads read at once in this process (MAX_CONCURRENT_UPLOADS; default 12). */
   maxConcurrentUploads?: number;
   /**
    * Trust X-Forwarded-For from a reverse proxy, so `req.ip` (and the per-IP
@@ -383,7 +391,7 @@ function warnOnTrustProxyMismatch(app: FastifyInstance, setting: boolean | numbe
 }
 
 /** Uploads read at once per process when MAX_CONCURRENT_UPLOADS is unset. */
-const DEFAULT_MAX_CONCURRENT_UPLOADS = 4;
+const DEFAULT_MAX_CONCURRENT_UPLOADS = 12;
 
 const DEFAULT_AUTH_RATE_LIMIT: AuthRateLimit = { max: DEFAULT_AUTH_RATE_LIMIT_MAX, timeWindow: '1 minute' };
 
@@ -424,7 +432,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     logger: fastifyLogger(opts.logger),
     trustProxy: trustProxyOption(opts.trustProxy),
     // An external id is up to 256 characters, each up to four bytes, each byte `%XX`: the default (100) would refuse legal ids.
-    routerOptions: { maxParamLength: 4096 },
+    routerOptions: { maxParamLength: 6144 },
   });
   registerErrorHandler(app);
   listSignedInRoutes(app);
@@ -532,6 +540,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   app.register(authRoutes, {
     authRateLimit: opts.authRateLimit ?? DEFAULT_AUTH_RATE_LIMIT,
     signUpMode: opts.signUpMode ?? 'open',
+    maxUploadBytes: opts.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES,
     ...(opts.mailer ? { mailer: opts.mailer } : {}),
   });
   if (opts.devEmails) {
@@ -616,6 +625,54 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   app.get('/api/v1/spaces/:id/tree', async (req, reply) => {
     const res = await getSpaceTree(actorOf(req), (req.params as any).id);
     return reply.send(parseReply(TreeResponseSchema, res));
+  });
+
+  app.get('/api/v1/spaces/:id/contents', async (req, reply) => {
+    const res = await getContents(actorOf(req), (req.params as any).id, req.query);
+    return reply.send(parseReply(ContentsResponseSchema, res));
+  });
+
+  app.get('/api/v1/needs-place', async (req, reply) => reply.send(parseReply(NeedsPlaceResponseSchema, await needsPlace(actorOf(req)))));
+
+  app.post('/api/v1/contents/move', async (req, reply) => {
+    const actor = actorOf(req);
+    const res = await moveContents(actor, req.body, (err) => req.log.error({ err }, 'moving an item failed'));
+    invalidateTreeCache(actor.tenantId);
+    return reply.send(parseReply(MoveContentsResponseSchema, res));
+  });
+
+  app.post('/api/v1/contents/trash', async (req, reply) => {
+    const actor = actorOf(req);
+    const res = await trashContents(actor, req.body, (err) => req.log.error({ err }, 'deleting an item failed'));
+    invalidateTreeCache(actor.tenantId);
+    return reply.send(parseReply(TrashContentsResponseSchema, res));
+  });
+
+  // Reading, like the workspace export, so it still works while the workspace is suspended.
+  app.post('/api/v1/contents/used-on', { config: { whenSuspended: 'allow' } }, async (req, reply) => reply.send(parseReply(UsedOnResponseSchema, await getUsedOn(actorOf(req), req.body))));
+
+  app.post('/api/v1/contents/zip', { config: { whenSuspended: 'allow' }, onRequest: requestLimit('zip', 20) }, async (req, reply) =>
+    reply.send(parseReply(ZipLinkSchema, await createZipLink(actorOf(req), req.body, getCollabTokenSecret())))
+  );
+  app.get('/api/v1/zip/:token', { config: { auth: 'public', whenSuspended: 'allow' } }, async (req, reply) => {
+    const { stream, headers } = await downloadZip(String((req.params as any).token), getCollabTokenSecret(), fileDeps().storage, (err) => req.log.error({ err }, 'writing a zip failed'));
+    return reply.headers(headers).send(stream);
+  });
+
+  app.get('/api/v1/trash', async (req, reply) => reply.send(parseReply(TrashResponseSchema, await listTrash(actorOf(req), req.query))));
+
+  app.post('/api/v1/trash/restore', async (req, reply) => {
+    const actor = actorOf(req);
+    const res = await restoreContents(actor, req.body, (err) => req.log.error({ err }, 'restoring an item failed'));
+    invalidateTreeCache(actor.tenantId);
+    return reply.send(parseReply(RestoreContentsResponseSchema, res));
+  });
+
+  app.post('/api/v1/contents/folders', async (req, reply) => {
+    const actor = actorOf(req);
+    const res = await createFolder(actor, req.body);
+    invalidateTreeCache(actor.tenantId, res.spaceId);
+    return reply.status(201).send(parseReply(DocumentSummarySchema, res));
   });
 
   app.get('/api/v1/spaces/:id/archived', async (req, reply) => {
@@ -918,7 +975,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
   });
 
   app.post('/api/v1/pages/:id/collab-token', { config: { whenSuspended: 'allow' } }, async (req, reply) => {
-    const res = await issueCollabToken(actorOf(req), (req.params as any).id);
+    const res = await issueCollabToken(actorOf(req), (req.params as any).id, req.body, opts.editorFormat);
     return reply.send(parseReply(CollabTokenResponseSchema, res));
   });
 
@@ -974,7 +1031,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     const release = uploads.take(reply);
     let out: Awaited<ReturnType<typeof uploadFile>>;
     try {
-      out = await withMultipartUpload(req, opts.uploadTmpDir, (upload) => uploadFile(actor, upload, deps));
+      out = await withMultipartUpload(req, opts.uploadTmpDir, (upload) => uploadFile(actor, upload, deps, { person: true }));
     } finally {
       release();
     }
@@ -1019,7 +1076,7 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     const release = uploads.take(reply);
     let out: Awaited<ReturnType<typeof replaceFile>>;
     try {
-      out = await withMultipartUpload(req, opts.uploadTmpDir, ({ file }) => replaceFile(actor, (req.params as any).id, file, deps));
+      out = await withMultipartUpload(req, opts.uploadTmpDir, ({ file }) => replaceFile(actor, (req.params as any).id, file, deps, { person: true }));
     } finally {
       release();
     }
@@ -1027,6 +1084,18 @@ export function buildApiServer(opts: ApiServerOptions = {}) {
     return reply
       .status(out.status === 'created' ? 201 : 200)
       .send(parseReply(UploadFileResponseSchema, out.response));
+  });
+
+  app.post('/api/v1/files/:id/versions/:n/restore', { onRequest: uploadLimit }, async (req, reply) => {
+    const { id, n } = req.params as { id: string; n: string };
+    const release = uploads.take(reply);
+    try {
+      const out = await restoreFileVersion(actorOf(req), id, n, { ...fileDeps(), ...(opts.uploadTmpDir ? { tmpDir: opts.uploadTmpDir } : {}) });
+      invalidateTreeCache(actorOf(req).tenantId, out.response.document.spaceId);
+      return reply.status(out.status === 'created' ? 201 : 200).send(parseReply(UploadFileResponseSchema, out.response));
+    } finally {
+      release();
+    }
   });
 
   app.get('/api/v1/files/:id', async (req, reply) => {

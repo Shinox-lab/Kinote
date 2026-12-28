@@ -1,4 +1,20 @@
 /**
+ * The format of a page's blocks, raised whenever a block gains something an older tab does not know: such a tab would
+ * drop it from every page it opens, just by being open. A tab says which one it was built for; the servers let only
+ * tabs of this one, or a newer one, write. One that says nothing is 1.
+ *
+ * Raise it only in a release after the one in which every service checks it.
+ */
+export const EDITOR_FORMAT = 1;
+/** Where a tab says so in the address of its live-editing socket. */
+export const EDITOR_FORMAT_PARAM = 'format';
+
+/** Whether a tab that says `said` may write pages of `required`. */
+export function mayWriteFormat(said: number | string | null | undefined, required: number): boolean {
+  return Number(said ?? 1) >= required;
+}
+
+/**
  * The custom inline content of the wiki's editor, shared by the web editor
  * (React rendering) and the server editors (plain rendering), which must
  * agree on type and props or a server conversion drops the node.

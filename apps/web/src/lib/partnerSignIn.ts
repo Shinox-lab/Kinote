@@ -15,15 +15,6 @@ export function partnerLinkStep(hash: string, session: Session | null): PartnerL
   return { do: 'sign-in', secret };
 }
 
-/**
- * Where files dropped on Home go: the Inbox, or without one the first space the person may write in. Not the Internal
- * space: the booking bot would never find a file put there, and nobody chose that.
- */
-export function homeUploadSpace<T extends Pick<SpaceResponse, 'kind' | 'myRole' | 'archivedAt' | 'internal'>>(spaces: readonly T[]): T | null {
-  const writable = spaces.filter((s) => !s.internal && s.archivedAt === null && s.myRole !== null && s.myRole !== 'viewer');
-  return writable.find((s) => s.kind === 'inbox') ?? writable[0] ?? null;
-}
-
 /** The secret in the link that confirms a login of their own (`lwpl_` and 43 characters after the `#`), or null. */
 export function ownLoginSecret(hash: string): string | null {
   const secret = hash.replace(/^#/, '');

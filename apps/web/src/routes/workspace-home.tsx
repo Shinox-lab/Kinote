@@ -1,13 +1,13 @@
-import { homeUploadSpace } from '../lib/partnerSignIn.js';
+import { writableSpaces } from '../lib/places.js';
 import { useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import type { AttentionItem, AttentionReason, RecentItem, UpdateItem } from '@kinote/contracts';
-import { useAttention, useRecent, useSpaces, useUpdates, useWorkspace } from '../lib/queries.js';
+import { useAttention, useRecent, useSpaceName, useSpaces, useUpdates, useWorkspace } from '../lib/queries.js';
 import { loadSession } from '../lib/session.js';
 import { relativeTime, updateSentence } from '../lib/updates.js';
 import { authorColor } from '../lib/wiki.js';
-import { DropZone } from '../components/DropZone.js';
-import { useUploads } from '../lib/useUploads.js';
+import { NewMenu, useNewAnywhere } from '../components/drive/NewMenu.js';
+import { NeedsPlace } from '../components/NeedsPlace.js';
 import { DocumentLink } from '../components/DocumentLink.js';
 import { FileTypeTile } from '../components/FileTypeTile.js';
 import { AppTopBar } from '../components/AppTopBar.js';
@@ -26,6 +26,7 @@ const REASON: Record<AttentionReason, { label: string; tone: string }> = {
 
 /** One page or file that needs someone: what, where, its status as the page shows it, and since when. */
 function AttentionRow({ item, now }: { item: AttentionItem; now: Date }) {
+  const spaceName = useSpaceName();
   const { tenant } = useWorkspace();
   const reason = REASON[item.reason];
   return (
@@ -39,7 +40,7 @@ function AttentionRow({ item, now }: { item: AttentionItem; now: Date }) {
         <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${reason.tone}`}>{reason.label}</span>
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-fg">
           {item.document.title || 'Untitled'}
-          <span className="font-normal text-muted"> · {item.document.spaceName}</span>
+          <span className="font-normal text-muted"> · {spaceName(item.document)}</span>
         </span>
         <span className="text-xs text-muted">{item.badge}</span>
         <time dateTime={item.changedAt} className="shrink-0 text-xs text-muted">
@@ -94,6 +95,7 @@ function dayLabel(iso: string, now: Date): string {
 
 /** One Continue card: the page's emoji (or the file's type) over its title, space and age. */
 function ContinueCard({ item, now }: { item: RecentItem; now: Date }) {
+  const spaceName = useSpaceName();
   const { tenant } = useWorkspace();
   return (
     <DocumentLink
@@ -116,7 +118,7 @@ function ContinueCard({ item, now }: { item: RecentItem; now: Date }) {
       <span className="min-w-0">
         <span className="block truncate text-sm font-medium text-fg">{item.title}</span>
         <span className="block truncate text-xs text-muted">
-          {item.spaceName} · {item.kind === 'file' ? 'uploaded' : 'edited'} {ago(item.at, now)}
+          {spaceName(item)} · {item.kind === 'file' ? 'uploaded' : 'edited'} {ago(item.at, now)}
         </span>
       </span>
     </DocumentLink>
@@ -124,6 +126,7 @@ function ContinueCard({ item, now }: { item: RecentItem; now: Date }) {
 }
 
 function UpdateRow({ item, selfId, now }: { item: UpdateItem; selfId: string | null; now: Date }) {
+  const spaceName = useSpaceName();
   const { tenant } = useWorkspace();
   const { who, what } = updateSentence(item, selfId);
   const color = authorColor(item.actor.id ?? item.actor.name);
@@ -145,7 +148,7 @@ function UpdateRow({ item, selfId, now }: { item: UpdateItem; selfId: string | n
         <span className="min-w-0 flex-1 text-sm leading-snug">
           <span className="font-semibold text-fg">{who}</span>{' '}
           <span className="text-muted">{what}</span>
-          <span className="text-muted"> · {item.document.spaceName}</span>
+          <span className="text-muted"> · {spaceName(item.document)}</span>
         </span>
         <time dateTime={item.createdAt} className="shrink-0 pt-0.5 text-xs text-muted">
           {relativeTime(item.createdAt, now)}
@@ -160,7 +163,7 @@ export function WorkspaceHomePage() {
   const { tenant } = useWorkspace();
   const { data: spaces, error, isPending } = useSpaces();
   const user = loadSession()?.user;
-  const { enqueue } = useUploads();
+  const fresh = useNewAnywhere();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [all, setAll] = useState(false);
@@ -173,7 +176,7 @@ export function WorkspaceHomePage() {
   if (error) return <ErrorNote error={error} />;
 
   const open = (spaces ?? []).filter((space) => space.archivedAt === null);
-  const dropTo = homeUploadSpace(open);
+  const canAdd = writableSpaces(open).length > 0;
   const first = user?.name.trim().split(/\s+/)[0];
   const date = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   const items = updates.data ?? [];
@@ -220,6 +223,8 @@ export function WorkspaceHomePage() {
           className="h-[46px] w-full rounded-lg border border-line bg-surface pl-10 pr-3 text-sm text-fg placeholder:text-muted focus:border-accent focus:outline-none"
         />
       </form>
+
+      <NeedsPlace />
 
       <AttentionSection now={now} />
 
@@ -273,20 +278,10 @@ export function WorkspaceHomePage() {
 
   return (
     <>
-      <AppTopBar crumbs={<span className="text-sm font-medium text-fg">Home</span>} />
-      <div className="mx-auto w-full max-w-[820px]">
-        {dropTo ? (
-          <DropZone
-            target={dropTo.kind === 'inbox' ? 'your Inbox' : dropTo.name}
-            onFiles={(files) => enqueue(files, { spaceId: dropTo.id, parentId: null })}
-            buttonVariant="primary"
-            align="end"
-          >
-            {content}
-          </DropZone>
-        ) : (
-          content
-        )}
+      <AppTopBar crumbs={<span className="text-sm font-medium text-fg">Home</span>} right={canAdd && <NewMenu items={fresh.items} name="Kinote" />} />
+      {fresh.inputs}
+      <div className="mx-auto w-full max-w-[820px] pt-4">
+        {content}
       </div>
     </>
   );

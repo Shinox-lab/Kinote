@@ -38,7 +38,7 @@ export function ExportSection({ tenantId }: { tenantId: string }) {
       <div className="flex flex-col gap-3">
         <p className="text-sm text-muted">
           A zip of every space&apos;s pages, files and drawings, with pages as Markdown: open it as an Obsidian vault or
-          import it into Notion. Your own Inbox is included; other members&apos; Inbox items are not. Only the admin who
+          import it into Notion. What still needs a place is included when it is yours, not when it is another member&apos;s. Only the admin who
           started an export can download it, for 7 days.
         </p>
         <ErrorNote error={start.error ?? list.error ?? download.error} />
@@ -76,7 +76,7 @@ function ExportStatus({
   downloading,
 }: {
   view: ExportView;
-  /** Started by the signed-in admin: only they can download it (it holds their own Inbox). */
+  /** Started by the signed-in admin: only they can download it (it holds their own unplaced things). */
   mine: boolean;
   onDownload: () => void;
   downloading: boolean;

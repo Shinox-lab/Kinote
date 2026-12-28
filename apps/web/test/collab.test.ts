@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { collabDocumentName, collabUrl, connectionState } from '../src/lib/collab.js';
+import { EDITOR_FORMAT } from '@kinote/contracts';
+import { collabDocumentName, collabUrl, connectionState, withFormat } from '../src/lib/collab.js';
 
 describe('collabUrl', () => {
   test('derives ws:// from an http page on its own host under /collab', () => {
@@ -20,6 +21,13 @@ describe('collabUrl', () => {
     expect(collabUrl({ protocol: 'http:', host: 'h' }, '')).toBe('ws://h/collab');
     expect(collabUrl({ protocol: 'http:', host: 'h' }, '   ')).toBe('ws://h/collab');
     expect(collabUrl({ protocol: 'http:', host: 'h' }, undefined)).toBe('ws://h/collab');
+  });
+});
+
+describe('withFormat', () => {
+  test('says which page format this tab was built for', () => {
+    expect(withFormat('ws://h/collab')).toBe(`ws://h/collab?format=${EDITOR_FORMAT}`);
+    expect(withFormat('wss://collab.example.test/?shard=2')).toBe(`wss://collab.example.test/?shard=2&format=${EDITOR_FORMAT}`);
   });
 });
 

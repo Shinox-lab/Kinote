@@ -11,8 +11,12 @@ export {
   type SpaceRoleOptions,
   type DocumentRoleOptions,
 } from './permissions.js';
-export { assertNotFixedFolder, isFixedFolder } from './fixedFolders.js';
+export { assertNotFixedFolder, fixedFolderIds, isFixedFolder } from './fixedFolders.js';
 export { takePageSnapshot, type TakePageSnapshotHooks } from './snapshot.js';
+export { listPageFiles, settlePageFiles } from './pageFiles.js';
+export { embeddedFileIds, openYDoc, pageHasText, samePageContent, settleHasText } from './pageContent.js';
+export { putInTrash, takeFromTrash, leaveRestInTrash, OUT_OF_TRASH, UNDO_WINDOW_MS } from './trash.js';
+export { withdrawLiveVersions } from './withdraw.js';
 export { indexVersion, type IndexVersionResult, type IndexDeps } from './indexing/indexVersion.js';
 export { enqueueReindex, indexedChildPages, reindexDocument } from './indexing/reindex.js';
 export { loadFileChunks } from './files/loadChunks.js';
@@ -43,6 +47,7 @@ export {
 } from './answer.js';
 export {
   detectFileType,
+  detectAnyFile,
   detectFileTypeOf,
   listZipEntries,
   listZipEntriesFrom,
@@ -72,7 +77,7 @@ export {
 } from './files/versions.js';
 export { publishStoredVersion, currentFileVersion } from './files/publish.js';
 export { fileReviewDecision } from './files/review.js';
-export {
+export { detectStored,
   extractVersion,
   type ExtractDeps,
   type ExtractVersionResult,
@@ -163,6 +168,7 @@ export {
   QUESTION_TTL_DAYS,
   pageSlug,
   type RouteDeps,
+  slugWords,
 } from './routing/apply.js';
 export { placeFact, recordRoutingExample } from './routing/place.js';
 export { previewOf, buildCapturePreview, type CapturePreview } from './routing/preview.js';
@@ -188,7 +194,7 @@ export { describeFieldChange, fieldIdOf } from './collections/describe.js';
 export { versionDrawings, withDrawingText, withoutDrawingText } from './drawings.js';
 export { ASK_TABLES, collectionTables, type CollectionTable, type CollectionTableRow } from './search/collectionTable.js';
 export { collectionFieldDefs, fieldDefOf, fieldNames, isCollection, pageFieldEntries, rowCollectionOf } from './collections/fields.js';
-export { relocateFile, returnToReview, type RelocateTarget } from './files/relocate.js';
+export { relocateDocument, returnToReview, type RelocateTarget } from './files/relocate.js';
 export {
   prepareCaptureFile,
   routedText,
@@ -215,4 +221,6 @@ export {
 export { delegating, modelFactoriesFrom, ModelProviders, type ModelFactories } from './models/providers.js';
 export { EDITABLE_BLOCK_TYPES, replaceInBlock } from './edit/replaceInBlock.js';
 export { buildExport, type BuildExportOptions } from './export/buildExport.js';
-export { collectWorkspace, inboxItemIncluded, INBOX_FOLDER, type ExportDoc, type ExportPlan } from './export/collect.js';
+export { collectWorkspace, inboxItemIncluded, splitExt, INBOX_FOLDER, type ExportDoc, type ExportPlan } from './export/collect.js';
+export { contentsZip, type ContentsZipPlan } from './export/contentsZip.js';
+export { PathAllocator, safeName } from './export/paths.js';

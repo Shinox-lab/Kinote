@@ -1,116 +1,111 @@
-import { ERROR_SENTENCES } from '@kinote/contracts';
-import { badgeSettles } from './wiki.js';
+// The console's upload queue as plain data. Three files go at a time; one that is refused, already there or failed never
+// stops the others. A file the server has stored is finished: reading its text is the folder's news, not the upload's.
 
-// The console's upload queue as plain data: files go up one at a time, a file
-// that is refused, duplicated or fails never stops the ones behind it, and a file
-// the server is still reading is looked at again until it settles (or we give up).
-
-export type UploadStatus = 'waiting' | 'uploading' | 'reading' | 'done' | 'failed' | 'duplicate';
+export type UploadStatus = 'waiting' | 'uploading' | 'done' | 'duplicate' | 'failed';
 
 export interface UploadItem {
   id: string;
-  fileName: string;
+  /** An empty folder of a dropped folder is a line of its own; the others are made along with their files. */
+  kind: 'file' | 'folder';
+  name: string;
   size: number;
-  /** Where it goes: a space (null: the Inbox) and an optional parent page. */
-  spaceId: string | null;
-  parentId: string | null;
-  /** Keep the bytes as a new document under the target (an explicit tree-row paste). */
-  copy?: boolean;
+  /** Bytes the server has been sent. */
+  sent: number;
+  /** Where it goes, in words. */
+  place: string;
   status: UploadStatus;
+  /** The stored file, or the one it was found to be. */
   documentId: string | null;
-  /** The file's own badge as the server last wrote it. */
-  badge: string | null;
-  /** A plain sentence for a failed (or given-up) file. */
+  /** A plain sentence for a failed one. */
   message: string | null;
-  /** When the file was first seen being read (ms); null before that. */
-  readingSince: number | null;
+  /** How often the connection was lost on it. */
+  tries: number;
+  canRetry: boolean;
 }
 
 export type UploadAction =
   | { type: 'add'; items: UploadItem[] }
   | { type: 'start'; id: string }
-  | { type: 'uploaded'; id: string; documentId: string; unchanged: boolean; badge: string; now: number }
-  | { type: 'badge'; id: string; badge: string; now: number }
-  | { type: 'giveUp'; id: string }
+  | { type: 'progress'; id: string; sent: number }
+  | { type: 'stored'; id: string; documentId: string; unchanged: boolean }
+  | { type: 'lost'; id: string; message: string }
+  | { type: 'pushBack'; id: string }
   | { type: 'fail'; id: string; message: string }
   | { type: 'retry'; id: string }
-  | { type: 'dismiss'; id: string };
+  | { type: 'remove'; id: string }
+  | { type: 'clearFinished' };
 
-/** How often a file being read is looked at again. */
-export const READING_POLL_MS = 2_000;
-/** How long a file may stay "being read" before the panel stops waiting for it. */
-export const READING_GIVE_UP_MS = 5 * 60_000;
-export const GIVE_UP_SENTENCE = 'Still reading — check the file later';
-
-const FINISHED: readonly UploadStatus[] = ['done', 'failed', 'duplicate'];
-
-function patch(state: UploadItem[], id: string, change: (i: UploadItem) => UploadItem): UploadItem[] {
-  return state.map((i) => (i.id === id ? change(i) : i));
-}
+export const AT_ONCE = 3;
+/** A lost connection is tried this often more, after these waits. */
+export const LOST_WAITS_MS = [2_000, 6_000];
 
 export function reduceUploads(state: UploadItem[], action: UploadAction): UploadItem[] {
+  const patch = (id: string, change: (i: UploadItem) => Partial<UploadItem>) => state.map((i) => (i.id === id ? { ...i, ...change(i) } : i));
   switch (action.type) {
     case 'add':
       return [...state, ...action.items];
     case 'start':
-      return patch(state, action.id, (i) => (i.status === 'waiting' ? { ...i, status: 'uploading' } : i));
-    case 'uploaded':
-      return patch(state, action.id, (i) => ({
-        ...i,
-        documentId: action.documentId,
-        badge: action.badge,
-        message: null,
-        status: action.unchanged ? 'duplicate' : badgeSettles(action.badge) ? 'reading' : 'done',
-        readingSince: !action.unchanged && badgeSettles(action.badge) ? action.now : null,
-      }));
-    case 'badge':
-      return patch(state, action.id, (i) =>
-        i.status !== 'reading'
-          ? i
-          : { ...i, badge: action.badge, status: badgeSettles(action.badge) ? 'reading' : 'done' }
+      return patch(action.id, (i) => (i.status === 'waiting' ? { status: 'uploading', sent: 0 } : {}));
+    case 'progress':
+      return patch(action.id, (i) => (i.status === 'uploading' ? { sent: Math.min(i.size, action.sent) } : {}));
+    case 'stored':
+      return patch(action.id, () => ({ status: action.unchanged ? 'duplicate' : 'done', documentId: action.documentId, message: null }));
+    case 'lost':
+      return patch(action.id, (i) =>
+        i.tries < LOST_WAITS_MS.length ? { status: 'waiting', tries: i.tries + 1, sent: 0 } : { status: 'failed', message: action.message, sent: 0 }
       );
-    case 'giveUp':
-      return patch(state, action.id, (i) => (i.status === 'reading' ? { ...i, status: 'done', message: GIVE_UP_SENTENCE } : i));
+    case 'pushBack':
+      return patch(action.id, () => ({ status: 'waiting', sent: 0 }));
     case 'fail':
-      return patch(state, action.id, (i) => ({ ...i, status: 'failed', message: action.message }));
+      return patch(action.id, () => ({ status: 'failed', message: action.message, sent: 0 }));
     case 'retry':
-      return patch(state, action.id, (i) => (i.status === 'failed' ? { ...i, status: 'waiting', message: null } : i));
-    case 'dismiss':
-      return state.filter((i) => i.id !== action.id || !FINISHED.includes(i.status));
+      return patch(action.id, (i) => (i.status === 'failed' && i.canRetry ? { status: 'waiting', tries: 0, message: null } : {}));
+    case 'remove':
+      return state.filter((i) => i.id !== action.id);
+    case 'clearFinished':
+      return state.filter((i) => i.status !== 'done' && i.status !== 'duplicate');
   }
 }
 
-/** The next file to send: the first waiting one, and only while none is being sent. */
-export function nextToStart(state: readonly UploadItem[]): UploadItem | null {
-  if (state.some((i) => i.status === 'uploading')) return null;
-  return state.find((i) => i.status === 'waiting') ?? null;
+export const isActive = (i: UploadItem) => i.status === 'waiting' || i.status === 'uploading';
+
+/** The next ones to send, in the order they were added. */
+export function toStart(state: readonly UploadItem[]): UploadItem[] {
+  const free = AT_ONCE - state.filter((i) => i.status === 'uploading').length;
+  return free <= 0 ? [] : state.filter((i) => i.status === 'waiting').slice(0, free);
 }
 
-/** What to do about a file that is being read: look again, stop waiting, or it has settled. */
-export function readingDecision(item: UploadItem, now: number): 'poll' | 'give_up' | 'done' {
-  if (item.badge === null || !badgeSettles(item.badge)) return 'done';
-  return now - (item.readingSince ?? now) >= READING_GIVE_UP_MS ? 'give_up' : 'poll';
+/** The tray's one line. */
+export function batchLine(state: readonly UploadItem[]): { active: boolean; text: string; percent: number } {
+  const count = (status: UploadStatus) => state.filter((i) => i.status === status).length;
+  const only = state.length === 1 ? state[0]! : null;
+  if (state.some(isActive)) {
+    const over = state.filter((i) => !isActive(i)).length;
+    const total = state.reduce((n, i) => n + i.size, 0);
+    const sent = state.reduce((n, i) => n + (isActive(i) ? i.sent : i.size), 0);
+    const percent = total === 0 ? 0 : Math.min(99, Math.floor((sent / total) * 100));
+    return { active: true, percent, text: `Uploading ${only ? only.name : `${over + 1} of ${state.length}`} · ${percent}%` };
+  }
+  const [done, same, failed] = [count('done'), count('duplicate'), count('failed')];
+  const text = only
+    ? `${only.name} ${done ? 'uploaded' : same ? 'is already here' : 'was not uploaded'}`
+    : [done && `${done} uploaded`, same && `${same} already here`, failed && `${failed} not uploaded`].filter(Boolean).join(', ');
+  return { active: false, percent: 100, text };
 }
 
-/** The one line a row shows under the file's name. */
-export function statusLine(item: UploadItem): string {
-  switch (item.status) {
+/** What a row says about its file. */
+export function statusLine(i: UploadItem): string {
+  switch (i.status) {
     case 'waiting':
-      return 'Waiting';
+      return i.tries > 0 ? 'Connection lost. Trying again…' : 'Waiting';
     case 'uploading':
-      return 'Uploading';
-    case 'reading':
-      return 'Reading text';
+      if (i.kind === 'folder') return 'Making the folder';
+      return i.size > 0 && i.sent >= i.size ? 'Saving' : `${Math.floor((i.sent / Math.max(1, i.size)) * 100)}%`;
+    case 'done':
+      return i.place;
     case 'duplicate':
       return 'Already here';
     case 'failed':
-      return item.message ?? 'Something went wrong. Please try again.';
-    case 'done':
-      return item.message ?? item.badge ?? 'Done';
+      return i.message ?? 'Something went wrong. Please try again.';
   }
-}
-
-/** A sentence for a file the server would refuse anyway, so no request is made for it. */
-export function localRefusal(file: { size: number }): string | null {
-  return file.size === 0 ? ERROR_SENTENCES.empty_file : null;
 }

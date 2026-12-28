@@ -19,6 +19,8 @@ import {
   BlockDiffSchema,
   DrawingSceneSchema,
   CollabTokenResponseSchema,
+  EDITOR_FORMAT,
+  UsedOnResponseSchema,
   CreateTenantResponseSchema,
   DocumentSummarySchema,
   FileDetailsSchema,
@@ -71,6 +73,13 @@ import {
   SourceTokenSchema,
   RevokeSourceTokensResponseSchema,
   UploadFileResponseSchema,
+  ContentsResponseSchema,
+  MoveContentsResponseSchema,
+  NeedsPlaceResponseSchema,
+  TrashContentsResponseSchema,
+  TrashResponseSchema,
+  RestoreContentsResponseSchema,
+  ZipLinkSchema,
   VersionTextSchema,
   SpaceListSchema,
   SpaceResponseSchema,
@@ -165,9 +174,17 @@ const GENERIC_SENTENCE = 'Something went wrong. Please try again.';
 export const NETWORK_ERROR = 'network_error';
 const NETWORK_SENTENCE = 'Could not reach the server. Check your connection and try again.';
 
+/** Sentences the console says in its own words. The shared ones are also what agents read, and stay as they are. */
+const OWN_SENTENCES: Record<string, string> = {
+  managed_by_source: 'A source keeps this file up to date, so change it there.',
+  file_too_large: 'This file is larger than this Kinote accepts.',
+  unsupported_file_type: "Kinote can't read this type of file, or what is in it doesn't match its name.",
+};
+
 /** The contract sentence for an error code; a generic sentence (never the code itself) for an unknown one. */
 export function errorSentence(code: string): string {
   if (code === NETWORK_ERROR) return NETWORK_SENTENCE;
+  if (Object.hasOwn(OWN_SENTENCES, code)) return OWN_SENTENCES[code]!;
   return Object.hasOwn(ERROR_SENTENCES, code)
     ? ERROR_SENTENCES[code as keyof typeof ERROR_SENTENCES]
     : GENERIC_SENTENCE;
@@ -175,8 +192,7 @@ export function errorSentence(code: string): string {
 
 /** What to show for any thrown value: the sentence of an ApiError's code, a generic sentence for anything else. */
 export function errorMessage(err: unknown): string {
-  // credits_exhausted carries the server's sentence (it names the renewal date).
-  if (err instanceof ApiError && err.code === 'credits_exhausted') return err.message;
+  if (err instanceof ApiError && (err.code === 'credits_exhausted' || err.code === 'limit_reached')) return err.message;
   return errorSentence(err instanceof ApiError ? err.code : '');
 }
 
@@ -197,6 +213,22 @@ export function setApiBase(base: string): void {
   apiBase = base;
 }
 
+/** The headers that say who is asking, and in which workspace. */
+export function sessionHeaders(): Record<string, string> {
+  const current = loadSession();
+  if (!current) return {};
+  return { authorization: `Bearer ${current.token}`, ...(current.tenantId ? { 'x-tenant-id': current.tenantId } : {}) };
+}
+
+/** The error an answer that is not ok stands for. */
+export function refusal(status: number, body: unknown): ApiError {
+  const { error, message, billingUrl } = (typeof body === 'object' && body !== null ? body : {}) as { error?: unknown; message?: unknown; billingUrl?: unknown };
+  const code = typeof error === 'string' ? error : 'internal_error';
+  // These sentences hold what only the server knows: the renewal date, the limit that was met.
+  const said = (code === 'credits_exhausted' || code === 'limit_reached') && typeof message === 'string' ? message : undefined;
+  return new ApiError(code, status, said, typeof billingUrl === 'string' ? { billingUrl } : {});
+}
+
 // --- Request ------------------------------------------------------------------
 
 /**
@@ -210,11 +242,7 @@ export async function request<T>(
   init: RequestInit = {}
 ): Promise<T> {
   const headers = new Headers(init.headers);
-  const current = loadSession();
-  if (current) {
-    headers.set('authorization', `Bearer ${current.token}`);
-    if (current.tenantId) headers.set('x-tenant-id', current.tenantId);
-  }
+  for (const [name, value] of Object.entries(sessionHeaders())) headers.set(name, value);
   // A FormData body carries its own multipart boundary: the browser sets the header.
   if (init.body !== undefined && init.body !== null && !(init.body instanceof FormData) && !headers.has('content-type')) {
     headers.set('content-type', 'application/json');
@@ -227,22 +255,7 @@ export async function request<T>(
     // fetch rejects with a TypeError whose text is browser-specific; show none of it.
     throw new ApiError(NETWORK_ERROR);
   }
-  if (!res.ok) {
-    const body: unknown = await res.json().catch(() => null);
-    const code =
-      typeof body === 'object' && body !== null && typeof (body as { error?: unknown }).error === 'string'
-        ? (body as { error: string }).error
-        : 'internal_error';
-    // credits_exhausted's sentence names the renewal date, which only the server knows.
-    const serverMessage = (body as { message?: unknown } | null)?.message;
-    const billingUrl = (body as { billingUrl?: unknown } | null)?.billingUrl;
-    throw new ApiError(
-      code,
-      res.status,
-      code === 'credits_exhausted' && typeof serverMessage === 'string' ? serverMessage : undefined,
-      typeof billingUrl === 'string' ? { billingUrl } : {}
-    );
-  }
+  if (!res.ok) throw refusal(res.status, await res.json().catch(() => null));
 
   const data: unknown = res.status === 204 ? undefined : await res.json().catch(() => undefined);
   const parsed = schema.safeParse(data);
@@ -257,26 +270,13 @@ export async function request<T>(
 
 /** The bytes of an authenticated GET (a file); an error answer throws like `request` does. */
 export async function fetchBytes(path: string): Promise<{ bytes: ArrayBuffer; mimeType: string }> {
-  const headers = new Headers();
-  const current = loadSession();
-  if (current) {
-    headers.set('authorization', `Bearer ${current.token}`);
-    if (current.tenantId) headers.set('x-tenant-id', current.tenantId);
-  }
   let res: Response;
   try {
-    res = await fetch(`${apiBase}${path}`, { headers });
+    res = await fetch(`${apiBase}${path}`, { headers: sessionHeaders() });
   } catch {
     throw new ApiError(NETWORK_ERROR);
   }
-  if (!res.ok) {
-    const body: unknown = await res.json().catch(() => null);
-    const code =
-      typeof body === 'object' && body !== null && typeof (body as { error?: unknown }).error === 'string'
-        ? (body as { error: string }).error
-        : 'internal_error';
-    throw new ApiError(code, res.status);
-  }
+  if (!res.ok) throw refusal(res.status, await res.json().catch(() => null));
   return { bytes: await res.arrayBuffer(), mimeType: res.headers.get('content-type') ?? 'application/octet-stream' };
 }
 
@@ -333,7 +333,6 @@ export const api = {
     request(`/api/v1/spaces/${e(id)}`, SpaceSchema, send('PATCH', body)),
   archiveSpace: (id: string) => request(`/api/v1/spaces/${e(id)}/archive`, SpaceResponseSchema, send('POST')),
   spaceTree: (id: string) => request(`/api/v1/spaces/${e(id)}/tree`, TreeResponseSchema),
-  spaceArchived: (id: string) => request(`/api/v1/spaces/${e(id)}/archived`, TreeResponseSchema),
 
   // Space grants
   listGrants: (spaceId: string) => request(`/api/v1/spaces/${e(spaceId)}/grants`, GrantListSchema),
@@ -409,7 +408,7 @@ export const api = {
   restorePage: (id: string) => request(`/api/v1/pages/${e(id)}/restore`, DocumentSummarySchema, send('POST')),
   withdrawPage: (id: string) => request(`/api/v1/pages/${e(id)}/withdraw`, DocumentSummarySchema, send('POST')),
   collabToken: (id: string) =>
-    request(`/api/v1/pages/${e(id)}/collab-token`, CollabTokenResponseSchema, send('POST')),
+    request(`/api/v1/pages/${e(id)}/collab-token`, CollabTokenResponseSchema, send('POST', { format: EDITOR_FORMAT })),
   snapshot: (id: string) => request(`/api/v1/pages/${e(id)}/snapshot`, VersionSummarySchema, send('POST')),
 
   // Versions, diffs and review
@@ -469,6 +468,20 @@ export const api = {
   // Files
   getFile: (id: string) => request(`/api/v1/files/${e(id)}`, FileDetailsSchema),
   fileVersions: (id: string) => request(`/api/v1/files/${e(id)}/versions`, FileVersionListSchema),
+  contents: (spaceId: string, parentId: string | null) =>
+    request(`/api/v1/spaces/${e(spaceId)}/contents${parentId ? `?parent=${e(parentId)}` : ''}`, ContentsResponseSchema),
+  needsPlace: () => request('/api/v1/needs-place', NeedsPlaceResponseSchema),
+  createFolder: (body: { space_id: string; parent_id: string | null; name: string; client_ref?: string }) =>
+    request('/api/v1/contents/folders', DocumentSummarySchema, send('POST', body)),
+  moveContents: (ids: string[], to: { spaceId: string; parentId: string | null }) =>
+    request('/api/v1/contents/move', MoveContentsResponseSchema, send('POST', { ids, target_space_id: to.spaceId, target_parent_id: to.parentId })),
+  trashContents: (ids: string[]) => request('/api/v1/contents/trash', TrashContentsResponseSchema, send('POST', { ids })),
+  usedOn: (ids: string[]) => request('/api/v1/contents/used-on', UsedOnResponseSchema, send('POST', { ids })),
+  trash: (q: string) => request(`/api/v1/trash${q ? `?q=${e(q)}` : ''}`, TrashResponseSchema),
+  restoreContents: (ids: string[]) => request('/api/v1/trash/restore', RestoreContentsResponseSchema, send('POST', { ids })),
+  zipLink: (ids: string[]) => request('/api/v1/contents/zip', ZipLinkSchema, send('POST', { ids })),
+  restoreFileVersion: (id: string, n: number) =>
+    request(`/api/v1/files/${e(id)}/versions/${n}/restore`, UploadFileResponseSchema, send('POST')),
   uploadFile: (form: FormData) =>
     request('/api/v1/files', UploadFileResponseSchema, { method: 'POST', body: form }),
   replaceFile: (id: string, form: FormData) =>

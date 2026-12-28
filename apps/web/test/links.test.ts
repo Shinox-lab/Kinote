@@ -77,9 +77,9 @@ describe('connectionCount', () => {
   test('counts the pages a page is connected to', () => {
     expect(
       connectionCount({
-        linkedFrom: [{ pageId: ID, title: 'a', icon: null, spaceName: 's', blockId: 'b', excerpt: '' }],
+        linkedFrom: [{ pageId: ID, title: 'a', icon: null, spaceId: ID, spaceName: 's', blockId: 'b', excerpt: '' }],
         updatedBy: [],
-        updated: [{ pageId: ID2, title: 'b', icon: null, spaceName: 's', captureId: ID, sections: 2 }],
+        updated: [{ pageId: ID2, title: 'b', icon: null, spaceId: ID, spaceName: 's', captureId: ID, sections: 2 }],
       })
     ).toBe(2);
   });
@@ -91,7 +91,7 @@ describe('blockSourcesOf', () => {
       blockSourcesOf({
         linkedFrom: [],
         updated: [],
-        updatedBy: [{ pageId: ID, title: 'Oct 14 meeting', icon: null, spaceName: 's', blockIds: ['b1', 'b2'] }],
+        updatedBy: [{ pageId: ID, title: 'Oct 14 meeting', icon: null, spaceId: ID, spaceName: 's', blockIds: ['b1', 'b2'] }],
       })
     ).toEqual([
       { blockId: 'b1', pageId: ID, title: 'Oct 14 meeting' },

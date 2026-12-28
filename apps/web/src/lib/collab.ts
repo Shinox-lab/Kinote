@@ -1,6 +1,7 @@
 // Where the browser opens its live-editing websocket.
 
 import { HocuspocusProviderWebsocket } from '@hocuspocus/provider';
+import { EDITOR_FORMAT, EDITOR_FORMAT_PARAM } from '@kinote/contracts';
 
 export const COLLAB_PATH = '/collab';
 
@@ -13,7 +14,7 @@ export const COLLAB_PATH = '/collab';
 let shared: HocuspocusProviderWebsocket | null = null;
 
 export function collabSocket(url: string): HocuspocusProviderWebsocket {
-  if (!shared) shared = new HocuspocusProviderWebsocket({ url });
+  if (!shared) shared = new HocuspocusProviderWebsocket({ url: withFormat(url) });
   return shared;
 }
 
@@ -27,6 +28,11 @@ export function collabUrl(location: { protocol: string; host: string }, override
   if (custom) return custom;
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
   return `${scheme}://${location.host}${COLLAB_PATH}`;
+}
+
+/** The address with the page format this tab was built for, which decides whether it may write. */
+export function withFormat(url: string): string {
+  return `${url}${url.includes('?') ? '&' : '?'}${EDITOR_FORMAT_PARAM}=${EDITOR_FORMAT}`;
 }
 
 /**

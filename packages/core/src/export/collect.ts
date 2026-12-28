@@ -72,7 +72,8 @@ export interface ExportPlan {
 const byTreeOrder = (a: { position: string; title: string; id: string }, b: { position: string; title: string; id: string }) =>
   a.position < b.position ? -1 : a.position > b.position ? 1 : a.title.localeCompare(b.title) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-function splitExt(fileName: string): { stem: string; ext: string } {
+/** A file name's stem and its extension, made safe. */
+export function splitExt(fileName: string): { stem: string; ext: string } {
   const dot = fileName.lastIndexOf('.');
   if (dot <= 0 || dot === fileName.length - 1) return { stem: fileName, ext: '' };
   return { stem: fileName.slice(0, dot), ext: safeName(fileName.slice(dot + 1)).replace(/ /g, '') };
@@ -163,8 +164,7 @@ async function collect(tx: DbTransaction, tenantId: string, adminUserId: string)
       const base = { id: d.id, spaceId: d.spaceId, parentId: d.parentId, title: d.title, isCollection: collectionIds.has(d.id), createdAt: d.createdAt, authorName: authorOf(d) };
       if (d.kind === 'page') {
         const latest = d.latestVersionId ? versionById.get(d.latestVersionId) : undefined;
-        const path = paths.claim(folder, safeName(d.title), 'md');
-        const own = path.slice(0, -'.md'.length);
+        const { path, folder: own } = paths.claimPage(folder, safeName(d.title));
         out.push({ ...base, kind: 'page', path, folder: own, updatedAt: d.liveUpdatedAt ?? d.createdAt, status: latest?.status ?? 'never_indexed' });
         walk(childrenOf.get(d.id) ?? [], own, inbox);
         continue;

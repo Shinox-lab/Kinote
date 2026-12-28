@@ -334,6 +334,7 @@ export const CollectionPickSchema = z.object({
   id: z.string().uuid(),
   title: z.string(),
   icon: z.string().nullable(),
+  spaceId: z.string().uuid(),
   spaceName: z.string(),
 });
 export const CollectionPickListSchema = z.array(CollectionPickSchema);

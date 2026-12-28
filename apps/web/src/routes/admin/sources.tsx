@@ -50,7 +50,7 @@ function CreateSourceForm({ spaces, onCreated }: { spaces: readonly SpaceRespons
           Add source
         </Button>
       </div>
-      {options.length === 0 && <p className="text-sm text-muted">Create a space first: a source cannot deliver into the Inbox.</p>}
+      {options.length === 0 && <p className="text-sm text-muted">Create a space first: a source delivers into one.</p>}
       <ErrorNote error={create.error} />
     </form>
   );

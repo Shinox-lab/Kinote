@@ -455,7 +455,7 @@ export async function listCollections(actor: Actor, query: unknown): Promise<Col
     if (!visible) return [];
     const escaped = q.replace(/[\\%_]/g, (c) => `\\${c}`);
     return tx
-      .select({ id: documents.id, title: documents.title, icon: documents.icon, spaceName: spaces.name })
+      .select({ id: documents.id, title: documents.title, icon: documents.icon, spaceId: spaces.id, spaceName: spaces.name })
       .from(collections)
       .innerJoin(documents, and(eq(documents.tenantId, collections.tenantId), eq(documents.id, collections.documentId)))
       .innerJoin(spaces, spaceOfDocument)

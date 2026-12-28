@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { fileNameFrom } from '../../lib/drive.js';
 
 /**
  * The title of a row being renamed: a text field in place of the row's name.
@@ -10,6 +11,8 @@ export function TitleInput({
   onSave,
   onCancel,
   className = 'text-sm',
+  label = 'New title',
+  file = false,
 }: {
   /** The name the row has now. */
   title: string;
@@ -17,6 +20,9 @@ export function TitleInput({
   onCancel: () => void;
   /** Overrides the small row size; the file screen's title uses its heading size. */
   className?: string;
+  label?: string;
+  /** A file: its name is marked for typing over, its ending is not, and stays when none is typed. */
+  file?: boolean;
 }) {
   const [value, setValue] = useState(title);
   const done = useRef(false);
@@ -26,15 +32,20 @@ export function TitleInput({
     done.current = true;
     const clean = value.trim();
     if (clean === '') onCancel();
-    else onSave(clean);
+    else onSave(file ? fileNameFrom(title, clean) : clean);
   }
 
   return (
     <input
       autoFocus
       value={value}
-      aria-label="New title"
-      onFocus={(e) => e.currentTarget.select()}
+      aria-label={label}
+      maxLength={200}
+      onFocus={(e) => {
+        const dot = file ? title.lastIndexOf('.') : -1;
+        if (dot > 0) e.currentTarget.setSelectionRange(0, dot);
+        else e.currentTarget.select();
+      }}
       onChange={(e) => setValue(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {

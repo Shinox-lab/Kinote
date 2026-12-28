@@ -21,6 +21,8 @@ export interface CollabServerDeps {
    * (1009) before it is buffered, instead of ws's own 100 MiB limit.
    */
   maxMessageBytes?: number;
+  /** The page format a tab must know to write (tests); defaults to EDITOR_FORMAT. */
+  editorFormat?: number;
   /**
    * Log every WebSocket connect and disconnect (document and socket ids). Off
    * unless LOG_LEVEL is debug or trace: on a busy server they are most of the log.

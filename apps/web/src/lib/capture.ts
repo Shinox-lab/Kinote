@@ -7,6 +7,7 @@ import type {
   SuggestionSummary,
   UndoChangesResponse,
 } from '@kinote/contracts';
+import { NEEDS_PLACE } from './places.js';
 import { cssString } from './wiki.js';
 
 // Pure helpers behind the Capture page, the capture highlight on a page and review bundles.
@@ -20,6 +21,11 @@ export const CAPTURE_MAX = 20_000;
 /** Some capture is still waiting to be routed or being routed: worth polling. */
 export function capturesBusy(list: Array<Pick<CaptureSummary, 'status'>> | undefined): boolean {
   return (list ?? []).some((c) => c.status === 'queued' || c.status === 'routing');
+}
+
+/** What the server says of a capture, which knows the place for unplaced things by another name. */
+export function captureText(text: string): string {
+  return text.replaceAll('in your Inbox', `on Home, under “${NEEDS_PLACE}”`);
 }
 
 const STATUS: Record<CaptureSummary['status'], string> = {

@@ -50,6 +50,7 @@ import {
   getReadableSpaceIds,
   isTenantAdmin,
   type Actor,
+  settleHasText,
 } from '@kinote/core';
 
 /** A space row as the published Space (timestamps as ISO strings). */
@@ -350,6 +351,7 @@ async function listTreeNodes(
         liveChangedSinceSnapshot: pages.liveChangedSinceSnapshot,
         liveUpdatedAt: pages.liveUpdatedAt,
         agentChangedAt: pages.agentChangedAt,
+        hasText: pages.hasText,
         latestNumber: latest.number,
         latestStatus: latest.status,
         indexedNumber: indexed.number,
@@ -392,6 +394,8 @@ async function listTreeNodes(
           : [asc(documents.position), asc(documents.title), asc(documents.id)])
       );
 
+    const settled = await settleHasText(tx, actor.tenantId, rows.filter((r) => r.kind === 'page' && r.hasText === null).map((r) => r.id));
+    const hasText = (r: { id: string; hasText: boolean | null }) => r.hasText ?? settled.get(r.id) ?? true;
     const now = new Date();
     const response: TreeResponse = {
       nodes: rows.map((r) => ({
@@ -402,6 +406,7 @@ async function listTreeNodes(
         title: r.title,
         icon: r.icon,
         slug: r.slug,
+        hasText: hasText(r),
         // Archived documents carry no dot; a file's dot comes from its latest version alone.
         attention: archived
           ? null
@@ -416,6 +421,7 @@ async function listTreeNodes(
               ? null
               : pageAttention(
                   {
+                    hasText: hasText(r),
                     liveChangedSinceSnapshot: r.liveChangedSinceSnapshot ?? false,
                     liveUpdatedAt: r.liveUpdatedAt,
                     agentChangedAt: r.agentChangedAt,

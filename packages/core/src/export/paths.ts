@@ -24,6 +24,18 @@ export function safeName(title: string): string {
 export class PathAllocator {
   private readonly taken = new Set<string>();
 
+  /** A page's `.md` file and the folder beside it for what is inside, both free: no disk holds a file and a folder of one name. */
+  claimPage(folder: string, base: string): { path: string; folder: string } {
+    for (let n = 1; ; n++) {
+      const name = n === 1 ? base : `${base} (${n})`;
+      const own = folder ? `${folder}/${name}` : name;
+      const keys = [own, `${own}.md`].map((k) => k.toLowerCase());
+      if (keys.some((k) => this.taken.has(k))) continue;
+      for (const k of keys) this.taken.add(k);
+      return { path: `${own}.md`, folder: own };
+    }
+  }
+
   claim(folder: string, base: string, ext: string): string {
     const suffix = ext ? `.${ext}` : '';
     for (let n = 1; ; n++) {

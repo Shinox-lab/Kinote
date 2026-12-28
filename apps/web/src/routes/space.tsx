@@ -1,116 +1,27 @@
-import { useState } from 'react';
-import { Link, useNavigate, useParams } from '@tanstack/react-router';
-import { useMutation } from '@tanstack/react-query';
-import type { SpaceResponse } from '@kinote/contracts';
-import { api } from '../lib/api.js';
-import { slugify } from '../lib/console.js';
-import { useArchivedTree, useRefresh, useSpaceTree, useSpaces, useWorkspace } from '../lib/queries.js';
-import { buildTree } from '../lib/wiki.js';
-import { Button, Card, ErrorNote, Loading, SelectField, TextField } from '../components/ui.js';
-import { Tree } from '../components/Tree.js';
-import { DropZone } from '../components/DropZone.js';
-import { useUploads } from '../lib/useUploads.js';
+import { useEffect, useState } from 'react';
+import { Link, Navigate, useParams } from '@tanstack/react-router';
+import { useSpaces, useWorkspace } from '../lib/queries.js';
+import { canCreatePages } from '../lib/wiki.js';
+import { AppTopBar } from '../components/AppTopBar.js';
+import { ErrorNote, Loading } from '../components/ui.js';
+import { Crumbs } from '../components/drive/Crumbs.js';
+import { useDropSpot } from '../components/drive/DropLayer.js';
+import { FolderContents } from '../components/drive/FolderContents.js';
+import { NewMenu, useNewItems } from '../components/drive/NewMenu.js';
+import { SearchHere } from '../components/drive/SearchHere.js';
 
-const TOP_LEVEL = '';
-
-/** Title, slug (suggested from the title) and parent for a new page in this space. */
-function CreatePageForm({ space }: { space: SpaceResponse }) {
-  const { tenant } = useWorkspace();
-  const navigate = useNavigate();
-  const refresh = useRefresh();
-  const { data: tree } = useSpaceTree(space.id);
-  const [title, setTitle] = useState('');
-  const [slug, setSlug] = useState('');
-  const [slugEdited, setSlugEdited] = useState(false);
-  const [parentId, setParentId] = useState(TOP_LEVEL);
-
-  const parents = (tree?.nodes ?? []).filter((n) => n.kind === 'page');
-  const create = useMutation({
-    mutationFn: () =>
-      api.createPage({ space_id: space.id, parent_id: parentId === TOP_LEVEL ? null : parentId, title: title.trim(), slug }),
-    onSuccess: async (page) => {
-      await refresh('tree', space.id);
-      await navigate({ to: '/w/$tenantSlug/p/$pageId', params: { tenantSlug: tenant.slug, pageId: page.id } });
-    },
-  });
-
-  return (
-    <Card title="New page">
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          create.mutate();
-        }}
-      >
-        <TextField
-          label="Title"
-          value={title}
-          onChange={(value) => {
-            setTitle(value);
-            if (!slugEdited) setSlug(slugify(value));
-          }}
-          required
-        />
-        <TextField
-          label="Slug"
-          value={slug}
-          onChange={(value) => {
-            setSlug(value);
-            setSlugEdited(true);
-          }}
-          pattern="[a-z0-9\-]+"
-          hint="Lower-case letters, digits and hyphens."
-          required
-        />
-        <SelectField
-          label="Under page"
-          value={parentId}
-          options={[{ value: TOP_LEVEL, label: 'Top level' }, ...parents.map((p) => ({ value: p.id, label: p.title }))]}
-          onChange={setParentId}
-        />
-        <ErrorNote error={create.error} />
-        <div>
-          <Button type="submit" disabled={create.isPending || title.trim() === '' || slug === ''}>
-            Create page
-          </Button>
-        </div>
-      </form>
-    </Card>
-  );
-}
-
-/**
- * Archived documents: a space admin lists every one, and in the Inbox each
- * person lists their own. Each links to the document, where it can be restored.
- */
-function ArchivedPages({ space, tenantSlug }: { space: SpaceResponse; tenantSlug: string }) {
-  const canList = (space.myRole !== null && space.myRole !== 'viewer') || space.kind === 'inbox';
-  const { data, error } = useArchivedTree(space.id, canList);
-  if (!canList) return null;
-  return (
-    <Card title="Archived pages">
-      {error ? (
-        <ErrorNote error={error} />
-      ) : !data ? (
-        <Loading what="archived pages" />
-      ) : data.nodes.length === 0 ? (
-        <p className="text-sm text-muted">No archived pages.</p>
-      ) : (
-        <Tree items={buildTree(data.nodes)} tenantSlug={tenantSlug} label="Archived pages" />
-      )}
-    </Card>
-  );
-}
-
-/** `/w/$tenantSlug/s/$spaceSlug`: the space's page tree and a form to add a page. */
+/** `/w/$tenantSlug/s/$spaceSlug`: a space opens as a folder: what is at its top level. */
 export function SpacePage() {
   const { tenant, partnerSignIn } = useWorkspace();
   const { spaceSlug } = useParams({ from: '/w/$tenantSlug/s/$spaceSlug' });
   const { data: spaces, error, isPending } = useSpaces();
   const space = spaces?.find((s) => s.slug === spaceSlug);
-  const { data: tree, error: treeError } = useSpaceTree(space?.id);
-  const { enqueue } = useUploads();
+  const [naming, setNaming] = useState(false);
+  useEffect(() => setNaming(false), [spaceSlug]);
+  const canEdit = space !== undefined && space.archivedAt === null && canCreatePages(space.myRole ?? undefined);
+  const target = canEdit ? { spaceId: space.id, parentId: null, name: space.name } : null;
+  const spot = useDropSpot(target, target ? `Add to ${target.name}` : `You can't add files to ${space?.name ?? 'this space'}`);
+  const fresh = useNewItems(target, () => setNaming(true));
 
   if (isPending) return <Loading what="space" />;
   if (error) return <ErrorNote error={error} />;
@@ -126,48 +37,39 @@ export function SpacePage() {
     );
   }
 
-  const archived = space.archivedAt !== null;
-  const canCreate = !archived && space.myRole !== 'viewer';
+  // What needs a place is on Home.
+  if (space.kind === 'inbox') return <Navigate to="/w/$tenantSlug" params={{ tenantSlug: tenant.slug }} replace />;
 
-  const body = (
-    <>
-      <div className="flex flex-wrap items-baseline gap-3">
-        <h1 className="text-xl font-semibold">{space.name}</h1>
-        {archived && <span className="rounded bg-dot-review/15 px-1.5 text-xs text-fg">Archived</span>}
-        <span className="text-sm text-muted">Your role: {space.myRole}</span>
-        {canCreate && space.kind !== 'inbox' && !partnerSignIn && (
-          <Link
-            to="/w/$tenantSlug/capture"
-            params={{ tenantSlug: tenant.slug }}
-            search={{ space: space.id }}
-            className="text-sm font-medium text-accent-text hover:underline"
-          >
-            Capture here
-          </Link>
-        )}
-      </div>
-      {space.internal && <p className="text-sm text-muted">Only your team can read this space. The booking bot cannot.</p>}
-      <Card title="Pages">
-        {treeError ? (
-          <ErrorNote error={treeError} />
-        ) : !tree ? (
-          <Loading what="pages" />
-        ) : tree.nodes.length === 0 ? (
-          <p className="text-sm text-muted">No pages yet.</p>
-        ) : (
-          <Tree items={buildTree(tree.nodes)} tenantSlug={tenant.slug} label="Pages" />
-        )}
-      </Card>
-      {canCreate && <CreatePageForm space={space} />}
-      <ArchivedPages space={space} tenantSlug={tenant.slug} />
-    </>
-  );
-
-  return canCreate ? (
-    <DropZone target={space.name} onFiles={(files) => enqueue(files, { spaceId: space.id, parentId: null })}>
-      <div className="flex flex-col gap-4">{body}</div>
-    </DropZone>
-  ) : (
-    <div className="flex flex-col gap-4">{body}</div>
+  return (
+    <div {...spot} className="flex min-h-[calc(100vh-6rem)] flex-col gap-3">
+      <AppTopBar
+        crumbs={<Crumbs spaceId={space.id} id={null} title={space.name} />}
+        right={
+          <>
+            <SearchHere spaceId={space.id} />
+            {canEdit && !partnerSignIn && (
+              <Link
+                to="/w/$tenantSlug/capture"
+                params={{ tenantSlug: tenant.slug }}
+                search={{ space: space.id }}
+                className="rounded-md px-2 py-1 text-sm text-muted hover:bg-hover hover:text-fg max-md:hidden"
+              >
+                Capture here
+              </Link>
+            )}
+            <NewMenu items={fresh.items} name={space.name} />
+          </>
+        }
+      />
+      {fresh.inputs}
+      <header className="flex flex-col gap-1 pt-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="min-w-0 break-words text-[26px] font-semibold leading-[1.12] tracking-[-0.024em] md:text-[2.125rem]">{space.name}</h1>
+          {space.archivedAt !== null && <span className="rounded-full bg-hover px-2 py-0.5 text-xs text-muted">Archived</span>}
+        </div>
+        {space.internal && <p className="text-sm text-muted">Only your team can read this space. The booking bot cannot.</p>}
+      </header>
+      <FolderContents key={space.id} space={space} parentId={null} folder={null} hasText={false} canEdit={canEdit} newItems={fresh.items} naming={naming} onNaming={setNaming} />
+    </div>
   );
 }

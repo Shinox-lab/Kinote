@@ -18,7 +18,7 @@ const sidebar = (page: import('@playwright/test').Page) => page.getByRole('compl
 
 test('an admin adds a source and a token, sees the token once, and a script can use it', async ({ browser, request }) => {
   const world = await seedWorld(request, { reviewRequired: false });
-  const page = await openAs(browser, world, world.owner);
+  const page = await openAs(browser, world, world.owner, { sidebarFiles: true });
   await page.goto(`/w/${world.slug}/admin/sources`);
   await expect(page.getByRole('link', { name: 'Sources' })).toBeVisible();
 
@@ -76,10 +76,13 @@ test('a synced file: new versions, removal at the source, dismissing it, and a r
   await approveAll(request, world, world.owner);
   await waitForFileBadge(request, world, world.owner, id, 'Indexed · v1');
 
-  const page = await openAs(browser, world, world.owner);
+  const page = await openAs(browser, world, world.owner, { sidebarFiles: true });
   await page.goto(`/w/${world.slug}/f/${id}`);
   await expect(page.getByText('Kept in sync by a source: replace it there.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Replace file' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'File actions' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Copy link' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Upload new version' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
 
   // The same bytes change nothing; different bytes are version 2.
   expect((await putAsSource(request, token, 'handbook', fakePdf('Handbook.pdf', `${world.suffix}-1`, 'Version one text.'))).body.unchanged).toBe(true);
@@ -96,7 +99,7 @@ test('a synced file: new versions, removal at the source, dismissing it, and a r
   await expect(page.getByRole('status', { name: 'File status: Removed at source' })).toBeVisible();
   await expect(page.getByRole('note')).toHaveText('This file was removed at its source.');
   await page.getByRole('button', { name: 'File actions' }).click();
-  await page.getByRole('button', { name: /^Dismiss/ }).click();
+  await page.getByRole('menuitem', { name: 'Remove it here too' }).click();
   await page.goto(`/w/${world.slug}`);
   await expandSpace(page, 'Docs');
   await expect(treeLink(page, 'Handbook.pdf')).toHaveCount(0);
@@ -139,7 +142,7 @@ test('removing an admin who made a token: Members points it out, and one click r
     data: { name: 'nightly' },
   });
 
-  const page = await openAs(browser, world, world.owner);
+  const page = await openAs(browser, world, world.owner, { sidebarFiles: true });
   await page.goto(`/w/${world.slug}/admin/members`);
   const notices = page.getByRole('region', { name: 'Source tokens of people who left' });
   await expect(notices).toHaveCount(0);

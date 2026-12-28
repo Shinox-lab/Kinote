@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({
   declineSuggestion: vi.fn(async () => ({})),
 }));
 vi.mock('../src/lib/api.js', () => ({ api, errorMessage: (e: unknown) => String(e) }));
-vi.mock('../src/lib/queries.js', () => ({ useRefresh: () => async () => undefined }));
+vi.mock('../src/lib/queries.js', () => ({ useRefresh: () => async () => undefined, useSpaceName: () => (o: { spaceName: string }) => o.spaceName }));
 
 import { agentFilterText, requestHeading } from '../src/lib/review.js';
 import { ReviewRequest } from '../src/components/ReviewRequest.js';

@@ -158,10 +158,36 @@ export function changedBlockIds(tx: Y.Transaction): string[] {
   return [...ids];
 }
 
+/** An empty paragraph in a block of its own. */
+function isEmptyLine(type: AnyType): boolean {
+  if (!(type instanceof Y.XmlElement) || type.nodeName !== BLOCK_CONTAINER || type.length !== 1) return false;
+  const line = type.get(0);
+  return line instanceof Y.XmlElement && line.nodeName === 'paragraph' && line.toArray().every((t) => t instanceof Y.XmlText && t.length === 0);
+}
+
+/** True when all the transaction did is add empty lines at the end of the page, as an editor does by itself once someone clicks in the text. */
+function onlyEndLines(tx: Y.Transaction): boolean {
+  if (tx.changed.size !== 1 || tx.deleteSet.clients.size > 0) return false;
+  const [group] = tx.changed.keys();
+  if (!(group instanceof Y.XmlElement) || parentOf(group) !== tx.doc.share.get(BLOCK_FRAGMENT)) return false;
+  let added = false;
+  for (let item = group._start; item; item = item.right) {
+    if (item.deleted) continue;
+    if (!isNew(tx, item)) {
+      if (added) return false;
+      continue;
+    }
+    if (!(item.content instanceof Y.ContentType) || !isEmptyLine(item.content.type)) return false;
+    added = true;
+  }
+  return added;
+}
+
 /**
  * True when the transaction changed the page: its block fragment, its
  * `meta` map (the title), its `fields` map (collection field values) or its `drawings` map (drawing scenes). Other shared
- * types of the document are not page content and are not attributed, and neither is a change of comment marks only.
+ * types of the document are not page content and are not attributed, and neither is a change of comment marks only, or an
+ * empty line at the end.
  */
 /**
  * True when every item the transaction added or deleted is a `comment`
@@ -193,7 +219,7 @@ function onlyCommentMarks(tx: Y.Transaction): boolean {
 }
 
 export function changesPage(tx: Y.Transaction): boolean {
-  if (onlyCommentMarks(tx)) return false;
+  if (onlyCommentMarks(tx) || onlyEndLines(tx)) return false;
   const fragment = tx.doc.share.get(BLOCK_FRAGMENT);
   const meta = tx.doc.share.get(META);
   const fields = tx.doc.share.get(FIELDS);

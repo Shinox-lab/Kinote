@@ -15,6 +15,7 @@ export {
   type MediaClaims,
 } from './mediaToken.js';
 export { EXPORT_TOKEN_TTL_SECONDS, signExportToken, verifyExportToken, type ExportClaims } from './exportToken.js';
+export { ZIP_TOKEN_TTL_SECONDS, signZipToken, verifyZipToken, type ZipClaims } from './zipToken.js';
 export {
   AGENT_LINK_TTL_SECONDS,
   signAgentLink,

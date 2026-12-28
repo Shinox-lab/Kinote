@@ -199,11 +199,11 @@ describe('downloadFileName', () => {
 });
 
 describe('formatBytes', () => {
-  test('bytes, then one decimal of KB and MB', () => {
+  test('bytes, then KB and MB with one decimal unless it is a round number', () => {
     expect(formatBytes(0)).toBe('0 B');
     expect(formatBytes(1023)).toBe('1,023 B');
     expect(formatBytes(1536)).toBe('1.5 KB');
     expect(formatBytes(2.4 * 1024 * 1024)).toBe('2.4 MB');
-    expect(formatBytes(3 * 1024 * 1024 * 1024)).toBe('3.0 GB');
+    expect(formatBytes(3 * 1024 * 1024 * 1024)).toBe('3 GB');
   });
 });

@@ -1,5 +1,6 @@
 import type { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
+import { extname } from 'node:path';
 import type { FastifyRequest } from 'fastify';
 import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import {
@@ -12,6 +13,7 @@ import {
   lockDocument,
   type DbTransaction,
   type DocumentRow,
+  violatesUnique,
 } from '@kinote/db';
 import {
   AppError,
@@ -25,12 +27,14 @@ import {
   type FileVersionList,
   type UploadFileResponse,
   type VersionText,
+  RestoreVersionParamsSchema,
 } from '@kinote/contracts';
 import {
   requireSpaceRole,
   requireDocumentRole,
   assertValidUuid,
   cleanFileName,
+  detectAnyFile,
   detectFileTypeOf,
   isTenantAdmin,
   fileObjectPath,
@@ -39,8 +43,12 @@ import {
   type Actor,
   type DetectedFile,
   type VersionRow,
-  relocateFile,
+  relocateDocument,
   currentFileVersion,
+  leaveRestInTrash,
+  OUT_OF_TRASH,
+  putInTrash,
+  withdrawLiveVersions,
 } from '@kinote/core';
 import { signMediaToken, verifyMediaToken, type ObjectStorage } from '@kinote/shared';
 import { actorForUser } from '../auth/actor.js';
@@ -48,7 +56,6 @@ import {
   requeueWithdrawnFile,
   requireVisibleParent,
   versionToRestore,
-  withdrawLiveVersions,
   wouldCreateCycle,
 } from '../documents/lifecycle.js';
 import { computeFileBadge } from '../pages/badge.js';
@@ -59,6 +66,8 @@ import { toDocumentSummary, toVersionSummary } from './pages.js';
 /** What the file routes need besides the database. */
 export interface FileDeps {
   storage: ObjectStorage;
+  /** Where files wait on disk; unset: the OS temp dir. */
+  tmpDir?: string;
   /** Test seam: runs after the bytes were stored and before the database transaction. */
   afterStore?: () => Promise<void>;
 }
@@ -84,8 +93,9 @@ export function toFileVersion(row: VersionRow): FileVersion {
   };
 }
 
-export function detect(file: UploadedFile): DetectedFile {
-  const result = detectFileTypeOf(file.name, { sizeBytes: file.sizeBytes, head: file.head, zipEntries: () => file.zipEntries() });
+/** With `any` (a person's own upload), a type Kinote does not know is kept for download instead of refused. */
+export function detect(file: UploadedFile, opts: { any?: boolean } = {}): DetectedFile {
+  const result = (opts.any ? detectAnyFile : detectFileTypeOf)(file.name, { sizeBytes: file.sizeBytes, head: file.head, zipEntries: () => file.zipEntries() });
   if (!result.ok) {
     throw new AppError(result.reason === 'empty' ? 'empty_file' : 'unsupported_file_type');
   }
@@ -123,14 +133,15 @@ async function targetSpace(
 
 /**
  * A live file in `space` whose latest version has these bytes and is not
- * withdrawn. In the Inbox only the actor's own files count: another member's
+ * withdrawn; with `at`, only one of that name (ignoring case) in that folder. In the Inbox only the actor's own files count: another member's
  * file must look exactly like no file at all.
  */
 async function findDuplicate(
   tx: DbTransaction,
   actor: Actor,
   space: Pick<SpaceRow, 'id' | 'kind'>,
-  contentHash: string
+  contentHash: string,
+  at?: { parentId: string | null; name: string }
 ): Promise<{ doc: DocumentRow; ver: VersionRow } | null> {
   const [found] = await tx
     .select({ doc: documents, ver: versions })
@@ -149,6 +160,12 @@ async function findDuplicate(
         eq(versions.tenantId, actor.tenantId),
         eq(versions.contentHash, contentHash),
         ne(versions.status, 'withdrawn'),
+        at
+          ? and(
+              at.parentId ? eq(documents.parentId, at.parentId) : isNull(documents.parentId),
+              sql`lower(${documents.title}) = lower(${at.name})`
+            )
+          : undefined,
         space.kind === 'inbox'
           ? and(
               eq(documents.createdByType, actor.principalType),
@@ -196,22 +213,30 @@ export async function withStoredBytes<T>(
  * and the `file.extract` job. The same bytes already in the space (in the
  * Inbox: among the actor's own files) answer `unchanged`, unless the client
  * asked for a copy (an explicit paste onto a tree row).
+ *
+ * `person`: someone put it there themselves, in the console. Any type is kept, and only the same name and bytes in the
+ * same folder is already there: elsewhere in the space the file is stored where it was put.
  */
 export async function uploadFile(
   actor: Actor,
   input: { fields: unknown; file: UploadedFile },
-  deps: FileDeps
+  deps: FileDeps,
+  opts: { person?: boolean } = {}
 ): Promise<UploadOutcome> {
   const fields = UploadFileFieldsSchema.parse(input.fields);
   const copy = fields.copy === 'true';
-  const detected = detect(input.file);
+  const detected = detect(input.file, { any: opts.person === true });
   const name = cleanFileName(input.file.name);
   const { contentHash } = input.file;
+  const clientRef = fields.client_ref ?? null;
+  const at = opts.person ? { parentId: fields.parent_id ?? null, name } : undefined;
+  const earlier = clientRef ? await uploadedEarlier(actor, clientRef) : null;
+  if (earlier) return earlier;
 
   const gate = await withTenantTx(actor.tenantId, async (tx) => {
     const space = await targetSpace(tx, actor, fields.space_id);
     if (fields.parent_id) await requireVisibleParent(tx, actor, fields.parent_id, space.id);
-    return { space, duplicate: copy ? null : await findDuplicate(tx, actor, space, contentHash) };
+    return { space, duplicate: copy ? null : await findDuplicate(tx, actor, space, contentHash, at) };
   });
   if (gate.duplicate) return unchanged(gate.duplicate.doc, gate.duplicate.ver);
 
@@ -225,7 +250,7 @@ export async function uploadFile(
       const space = await targetSpace(tx, actor, gate.space.id, 'share');
       if (fields.parent_id) await requireVisibleParent(tx, actor, fields.parent_id, space.id);
 
-      const duplicate = copy ? null : await findDuplicate(tx, actor, space, contentHash);
+      const duplicate = copy ? null : await findDuplicate(tx, actor, space, contentHash, at);
       if (duplicate) return { result: unchanged(duplicate.doc, duplicate.ver), keep: false };
 
       const [doc] = await tx
@@ -238,6 +263,7 @@ export async function uploadFile(
           kind: 'file',
           title: name,
           placement: 'pinned',
+          clientRef,
           createdByType: actor.principalType,
           createdBy: actor.principalId,
         })
@@ -274,7 +300,34 @@ export async function uploadFile(
         keep: true,
       };
     })
-  );
+  ).catch(async (err) => {
+    // The same upload came twice at once, and the other one made the file.
+    const made = clientRef && violatesUnique(err, 'documents_client_ref_idx') ? await uploadedEarlier(actor, clientRef) : null;
+    if (made) return made;
+    throw err;
+  });
+}
+
+/** The file an earlier try of this upload made, wherever it is now; null when none did. */
+async function uploadedEarlier(actor: Actor, clientRef: string): Promise<UploadOutcome | null> {
+  return withTenantTx(actor.tenantId, async (tx) => {
+    const [made] = await tx
+      .select({ doc: documents, ver: versions })
+      .from(documents)
+      .innerJoin(versions, and(eq(versions.tenantId, documents.tenantId), eq(versions.id, documents.latestVersionId)))
+      .where(
+        and(
+          eq(documents.tenantId, actor.tenantId),
+          eq(documents.createdByType, actor.principalType),
+          eq(documents.createdBy, actor.principalId),
+          eq(documents.clientRef, clientRef),
+          eq(documents.kind, 'file')
+        )
+      );
+    if (!made) return null;
+    await requireDocumentRole(tx, actor, made.doc, 'viewer', { notFound: 'document_not_found' });
+    return { status: 'unchanged', response: { document: toDocumentSummary(made.doc), version: toFileVersion(made.ver), unchanged: false } };
+  });
 }
 
 /**
@@ -339,10 +392,10 @@ export async function replaceFile(
   fileId: string,
   file: UploadedFile,
   deps: FileDeps,
-  opts: { baseVersion?: number } = {}
+  opts: { baseVersion?: number; person?: boolean; reason?: 'upload' | 'restore' } = {}
 ): Promise<UploadOutcome> {
   assertValidUuid(fileId, 'document_not_found');
-  const detected = detect(file);
+  const detected = detect(file, { any: opts.person === true });
   const name = cleanFileName(file.name);
   const { contentHash } = file;
   const guarded = opts.baseVersion !== undefined;
@@ -390,7 +443,7 @@ export async function replaceFile(
           handling: detected.handling,
         },
         actor: { type: actor.principalType, id: actor.principalId },
-        reason: 'upload',
+        reason: opts.reason ?? 'upload',
       });
       return {
         result: {
@@ -401,6 +454,37 @@ export async function replaceFile(
       };
     })
   );
+}
+
+/**
+ * POST /api/v1/files/:id/versions/:n/restore: adds version `n`'s bytes again as the file's newest version (editor), under
+ * the space's review rule. It is a copy of its own, named as the file is now.
+ */
+export async function restoreFileVersion(actor: Actor, fileId: string, n: unknown, deps: FileDeps): Promise<UploadOutcome> {
+  assertValidUuid(fileId, 'document_not_found');
+  const { doc, ver } = await withTenantTx(actor.tenantId, async (tx) => {
+    const { doc } = await loadReplaceable(tx, actor, fileId, false);
+    const number = RestoreVersionParamsSchema.safeParse({ n });
+    const [ver] = number.success
+      ? await tx.select().from(versions).where(and(eq(versions.tenantId, actor.tenantId), eq(versions.documentId, fileId), eq(versions.number, number.data.n)))
+      : [];
+    if (!ver?.objectKey) throw new AppError('version_not_found');
+    return { doc, ver };
+  });
+  const { stream, sizeBytes } = await deps.storage.getStream(actor.tenantId, ver.objectKey!);
+  const file = await spoolUpload(nameNow(doc, ver), stream, deps.tmpDir);
+  try {
+    if (file.sizeBytes !== sizeBytes) throw new AppError('file_unreadable');
+    return await replaceFile(actor, fileId, file, deps, { person: true, reason: 'restore' });
+  } finally {
+    await file.dispose();
+  }
+}
+
+/** What a version's file is called: the name the file has now, unless that is of another type (`menu.docx`, then `menu.pdf`). */
+export function nameNow(doc: Pick<DocumentRow, 'title'>, ver: Pick<VersionRow, 'fileName' | 'title'>): string {
+  const was = ver.fileName ?? ver.title;
+  return extname(doc.title).toLowerCase() === extname(was).toLowerCase() ? doc.title : was;
 }
 
 /**
@@ -490,6 +574,13 @@ export async function renameFile(actor: Actor, fileId: string, input: unknown): 
       .set({ title: parsed.title })
       .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, fileId)))
       .returning();
+    // A version still on its way into search would bring the old name back with it.
+    if (doc.latestVersionId) {
+      await tx
+        .update(versions)
+        .set({ title: parsed.title })
+        .where(and(eq(versions.tenantId, actor.tenantId), eq(versions.id, doc.latestVersionId)));
+    }
     await writeAuditEvent(tx, {
       tenantId: actor.tenantId,
       type: 'file.renamed',
@@ -541,7 +632,7 @@ export async function moveFile(actor: Actor, fileId: string, input: unknown): Pr
       }
     }
 
-    const updated = await relocateFile(tx, actor.tenantId, doc, {
+    const updated = await relocateDocument(tx, actor.tenantId, doc, {
       spaceId: parsed.target_space_id,
       spaceKind: targetSpace.kind,
       reviewRequired: targetSpace.reviewRequired,
@@ -614,21 +705,7 @@ export async function archiveFile(actor: Actor, fileId: string): Promise<Documen
       )
       .limit(1);
     if (liveChild) throw new AppError('has_children', 'Cannot archive a file while active child documents exist.');
-    await withdrawLiveVersions(tx, actor.tenantId, fileId);
-    const [updated] = await tx
-      .update(documents)
-      .set({ archivedAt: new Date(), indexedVersionId: null, publishedVersionId: null })
-      .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, fileId)))
-      .returning();
-    await writeAuditEvent(tx, {
-      tenantId: actor.tenantId,
-      type: 'file.archived',
-      actorType: actor.principalType,
-      actorId: actor.principalId,
-      subjectType: 'file',
-      subjectId: fileId,
-    });
-    return toDocumentSummary(updated!);
+    return toDocumentSummary(await putInTrash(tx, actor, doc, fileId));
   });
 }
 
@@ -646,22 +723,7 @@ export async function dismissRemoval(actor: Actor, fileId: string): Promise<Docu
     if (doc.placement !== 'synced' || doc.sourceDeletedAt === null || doc.archivedAt !== null) {
       throw new AppError('not_removed');
     }
-    await withdrawLiveVersions(tx, actor.tenantId, fileId);
-    const [updated] = await tx
-      .update(documents)
-      .set({ archivedAt: new Date(), indexedVersionId: null, publishedVersionId: null })
-      .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, fileId)))
-      .returning();
-    await writeAuditEvent(tx, {
-      tenantId: actor.tenantId,
-      type: 'file.archived',
-      actorType: actor.principalType,
-      actorId: actor.principalId,
-      subjectType: 'file',
-      subjectId: fileId,
-      payload: { reason: 'removal_dismissed' },
-    });
-    return toDocumentSummary(updated!);
+    return toDocumentSummary(await putInTrash(tx, actor, doc, fileId, { reason: 'removal_dismissed' }));
   });
 }
 
@@ -701,11 +763,12 @@ export async function restoreFile(actor: Actor, fileId: string): Promise<Documen
     }
     const [updated] = await tx
       .update(documents)
-      .set({ archivedAt: null, parentId })
+      .set({ ...OUT_OF_TRASH, parentId })
       .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, fileId)))
       .returning();
     const back = doc.sourceDeletedAt === null ? await versionToRestore(tx, updated!) : null;
     if (back) await requeueWithdrawnFile(tx, updated!, back);
+    await leaveRestInTrash(tx, doc);
     await writeAuditEvent(tx, {
       tenantId: actor.tenantId,
       type: 'file.restored',
@@ -836,7 +899,7 @@ export async function downloadVersionFile(
   opts: { inline: boolean },
   deps: Pick<FileDeps, 'storage'>
 ): Promise<{ stream: Readable; headers: Record<string, string> }> {
-  const { ver } = await withTenantTx(actor.tenantId, (tx) => readableFileVersion(tx, actor, versionId, 'viewer'));
+  const { ver, doc } = await withTenantTx(actor.tenantId, (tx) => readableFileVersion(tx, actor, versionId, 'viewer'));
   const mime = ver.mimeType ?? 'application/octet-stream';
   // Streamed from storage, never held whole: many parallel downloads of a large file must not fill the api's memory.
   const { stream, sizeBytes } = await deps.storage.getStream(actor.tenantId, ver.objectKey!);
@@ -849,7 +912,7 @@ export async function downloadVersionFile(
       'x-content-type-options': 'nosniff',
       'content-security-policy': 'sandbox',
       'cache-control': 'no-store',
-      'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeHeaderName(ver.fileName ?? ver.title)}`,
+      'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeHeaderName(nameNow(doc, ver))}`,
     },
   };
 }

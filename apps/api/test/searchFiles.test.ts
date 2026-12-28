@@ -80,6 +80,22 @@ describe('search and Ask over files', () => {
     assert.ok(hit.blockIds.length > 0);
   });
 
+  test('a file kept in two places answers once; pages that say the same thing each answer', async () => {
+    const c = await setup();
+    await upload(c.author.headers, c.space.id, 'handbook.pdf', TWO_PAGE_PDF);
+    await upload(c.author.headers, c.space.id, 'handbook (2).pdf', TWO_PAGE_PDF);
+    for (const slug of ['facial', 'massage']) {
+      const page = await app.inject({ method: 'POST', url: '/api/v1/pages', headers: c.author.headers, payload: { space_id: c.space.id, title: slug, slug, markdown: 'Costs eighty and takes one hour.' } });
+      await app.inject({ method: 'POST', url: `/api/v1/pages/${page.json().id}/snapshot`, headers: c.author.headers });
+    }
+    await settle(c.tenant.id);
+    const texts = (await search(c.author.headers, 'pomegranate days annual leave')).filter((p) => p.documentKind === 'file').map((p) => p.text);
+    assert.equal(texts.length, 2);
+    assert.equal(new Set(texts).size, 2);
+    const pages = (await search(c.author.headers, 'costs eighty takes one hour')).filter((p) => p.documentKind === 'page');
+    assert.deepEqual(pages.map((p) => p.versionTitle).sort(), ['facial', 'massage']);
+  });
+
   test('Ask cites the file with its page', async () => {
     const c = await setup();
     await upload(c.author.headers, c.space.id, 'handbook.pdf', TWO_PAGE_PDF);

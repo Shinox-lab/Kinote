@@ -11,7 +11,6 @@ import {
   pagePoll,
   PAGE_POLL_MS,
   PAGE_POLL_MAX_MS,
-  descendantIds,
   pageControls,
   type PageControlsInput,
 } from '../src/lib/wiki.js';
@@ -27,6 +26,7 @@ function node(n: number, parent: number | null, title: string, position = 'a0', 
     title,
     icon: null,
     slug: kind === 'page' ? title.toLowerCase() : null,
+    hasText: true,
     attention: null,
   };
 }
@@ -65,14 +65,6 @@ describe('buildTree', () => {
     expect(buildTree([])).toEqual([]);
     const tree = buildTree([node(1, null, 'Doc', 'a0', 'file')]);
     expect(tree[0].node.kind).toBe('file');
-  });
-});
-
-describe('descendantIds', () => {
-  test('collects every level below a node, not the node itself', () => {
-    const nodes = [node(1, null, 'A'), node(2, 1, 'B'), node(3, 2, 'C'), node(4, null, 'D')];
-    expect([...descendantIds(nodes, id(1))].sort()).toEqual([id(2), id(3)]);
-    expect(descendantIds(nodes, id(4)).size).toBe(0);
   });
 });
 

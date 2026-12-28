@@ -152,6 +152,7 @@ describe('tree, archived list, space archive, page restore', () => {
       assert.equal(byId.get(zed)!.position, 'a0');
       assert.deepEqual(Object.keys(byId.get(zed)!).sort(), [
         'attention',
+        'hasText',
         'icon',
         'id',
         'kind',
@@ -327,6 +328,7 @@ describe('tree, archived list, space archive, page restore', () => {
         for (const n of asViewer) {
           assert.deepEqual(Object.keys(n).sort(), [
             'attention',
+            'hasText',
             'icon',
             'id',
             'kind',

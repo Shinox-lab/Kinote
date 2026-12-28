@@ -4,7 +4,7 @@ import { ExtractedDocumentSchema } from '@kinote/contracts';
 import type { ObjectStorage } from '@kinote/shared';
 import { requireSpaceRole } from '../permissions.js';
 import { senderActor } from './access.js';
-import { relocateFile } from '../files/relocate.js';
+import { relocateDocument } from '../files/relocate.js';
 import type { EmbeddingProvider } from '../embedding.js';
 import type { FileDecision, RoutingModel } from '../placement/model.js';
 import { planDocument } from './document.js';
@@ -124,7 +124,7 @@ async function moveCaptureFile(
     // Placed (by an admin) where the sender can't edit: the file stays in their Inbox.
     return false;
   }
-  await relocateFile(tx, tenantId, file, {
+  await relocateDocument(tx, tenantId, file, {
     spaceId: to.spaceId,
     spaceKind: space.kind,
     reviewRequired: space.reviewRequired,
@@ -265,5 +265,5 @@ export async function returnCaptureFile(tx: DbTransaction, tenantId: string, cap
     .for('update');
   const [inbox] = await tx.select().from(spaces).where(and(eq(spaces.tenantId, tenantId), eq(spaces.kind, 'inbox')));
   if (!file || !inbox || file.archivedAt || file.parentId !== pageId) return;
-  await relocateFile(tx, tenantId, file, { spaceId: inbox.id, spaceKind: 'inbox', reviewRequired: false, moverReviews: true, parentId: null });
+  await relocateDocument(tx, tenantId, file, { spaceId: inbox.id, spaceKind: 'inbox', reviewRequired: false, moverReviews: true, parentId: null });
 }

@@ -59,7 +59,7 @@ test('Settings on a phone: the tabs scroll and the space pane is a full-screen s
   const tabs = page.getByRole('navigation', { name: 'Settings' });
   await expect(tabs.getByRole('link', { name: 'Sources' })).toBeVisible();
   await page.getByRole('main').getByRole('button', { name: 'New space' }).click();
-  const close = page.getByRole('button', { name: 'Close' });
+  const close = page.getByRole('button', { name: 'Close', exact: true });
   await expect(close).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Create a space' })).toBeVisible();
   await close.click();
@@ -89,7 +89,7 @@ test('the file on a phone: Info opens the rail and Download is in the menu', asy
   await expect(sheet).toHaveCount(0);
 
   await page.getByRole('button', { name: 'File actions' }).click();
-  await expect(page.locator('#file-actions').getByRole('button', { name: 'Download' })).toBeVisible();
+  await expect(page.getByRole('menu', { name: 'File actions' }).getByRole('menuitem', { name: 'Download' })).toBeVisible();
 });
 
 test('Home and Search on a phone: the stacked layout and the scope beneath the field', async ({ browser, request }) => {
@@ -99,7 +99,7 @@ test('Home and Search on a phone: the stacked layout and the scope beneath the f
   await page.goto(`/w/${world.slug}`);
 
   await expect(page.getByRole('heading', { name: 'Welcome back, Olive' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Upload files' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('button', { name: 'New', exact: true })).toBeVisible();
   await expect(page.getByLabel('Search pages and files')).toBeVisible();
 
   await page.getByLabel('Search pages and files').fill('leave');

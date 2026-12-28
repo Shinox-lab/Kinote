@@ -6,7 +6,6 @@ import {
   usePageConnections,
   usePageSuggestions,
   useRefresh,
-  useSpaceTree,
   useWorkspace,
 } from '../lib/queries.js';
 import { captureHighlightCss, suggestionMarkerCss } from '../lib/capture.js';
@@ -24,9 +23,10 @@ import {
 import { usePageView } from '../lib/usePageView.js';
 import { useLivePage } from '../lib/useLivePage.js';
 import { loadSession } from '../lib/session.js';
-import { ancestorIds, blockHighlightCss, visibleChanges } from '../lib/wiki.js';
+import { blockHighlightCss, canCreatePages, visibleChanges } from '../lib/wiki.js';
 import { AppTopBar } from '../components/AppTopBar.js';
 import { Editor } from '../components/Editor.js';
+import { OutdatedNote } from '../components/OutdatedNote.js';
 import { HistoryDrawer } from '../components/HistoryDrawer.js';
 import { LifecycleMenu } from '../components/LifecycleMenu.js';
 import { PageHeader } from '../components/PageHeader.js';
@@ -39,62 +39,12 @@ import { FieldsPanel } from '../components/fields/FieldsPanel.js';
 import { usePageThreadStore, useThreads } from '../lib/useThreadStore.js';
 import { blockSourcesOf } from '../lib/links.js';
 import { ErrorNote, Loading } from '../components/ui.js';
-
-const CRUMB = 'min-w-0 max-w-[12rem] truncate rounded px-1 py-0.5 text-muted hover:bg-hover hover:text-fg';
-
-/** The page's place in the workspace: its space, each parent page, then this page's title. */
-function Breadcrumb({
-  pageId,
-  spaceId,
-  tenantSlug,
-  title,
-}: {
-  pageId: string;
-  spaceId: string;
-  tenantSlug: string;
-  title: string;
-}) {
-  const { spaces } = usePageView(pageId);
-  const { data: tree } = useSpaceTree(spaceId);
-  const space = spaces.find((s) => s.id === spaceId);
-  const nodes = tree?.nodes ?? [];
-  const parents = ancestorIds(nodes, pageId)
-    .map((id) => nodes.find((n) => n.id === id))
-    .filter((n): n is NonNullable<typeof n> => n !== undefined);
-  return (
-    <nav aria-label="Breadcrumb" className="min-w-0 text-sm">
-      <ol className="flex min-w-0 items-center gap-0.5">
-        {space && (
-          <li className="flex min-w-0 items-center gap-0.5">
-            <Link to="/w/$tenantSlug/s/$spaceSlug" params={{ tenantSlug, spaceSlug: space.slug }} className={CRUMB}>
-              {space.name}
-            </Link>
-          </li>
-        )}
-        {parents.map((p) => (
-          <li key={p.id} className="flex items-center gap-0.5">
-            <span aria-hidden="true" className="shrink-0 text-muted">
-              /
-            </span>
-            <Link to="/w/$tenantSlug/p/$pageId" params={{ tenantSlug, pageId: p.id }} className={CRUMB}>
-              {p.title}
-            </Link>
-          </li>
-        ))}
-        <li className="flex min-w-0 items-center gap-0.5">
-          {(space || parents.length > 0) && (
-            <span aria-hidden="true" className="shrink-0 text-muted">
-              /
-            </span>
-          )}
-          <span aria-current="page" className="min-w-0 max-w-[18rem] truncate px-1 py-0.5 font-medium text-fg">
-            {title}
-          </span>
-        </li>
-      </ol>
-    </nav>
-  );
-}
+import { Crumbs } from '../components/drive/Crumbs.js';
+import { useDropSpot } from '../components/drive/DropLayer.js';
+import { FolderContents } from '../components/drive/FolderContents.js';
+import { NewMenu, useNewItems } from '../components/drive/NewMenu.js';
+import { SearchHere } from '../components/drive/SearchHere.js';
+import { useHasText } from '../lib/pageText.js';
 
 /** A `#block-<id>` address (a mention notification) scrolls to that block once the editor shows it. */
 function useBlockFromHash(pageId: string) {
@@ -159,12 +109,21 @@ export function PagePage() {
     // `refresh` is a new function every render; the badge is the trigger.
   }, [badge, pageId]);
 
+  const [naming, setNaming] = useState(false);
+  useEffect(() => setNaming(false), [pageId]);
+  const written = useHasText(livePage.live?.ydoc ?? null, livePage.state === 'connected');
+  const canAdd = page !== undefined && !archived && canCreatePages(space?.myRole ?? undefined);
+  const target = canAdd ? { spaceId: page.spaceId, parentId: pageId, name: page.title } : null;
+  const spot = useDropSpot(target, target ? `Add to ${target.name}` : `You can't add files to ${page?.title ?? 'this page'}`);
+  const fresh = useNewItems(target, () => setNaming(true));
+
   if (!page || !controls) return isPending ? <Loading what="page" /> : <ErrorNote error={error} />;
 
   return (
-    <>
+    <div {...spot} className="min-h-[calc(100vh-6rem)]">
+      {fresh.inputs}
       <AppTopBar
-        crumbs={<Breadcrumb pageId={pageId} spaceId={page.spaceId} tenantSlug={tenant.slug} title={page.title} />}
+        crumbs={<Crumbs spaceId={page.spaceId} id={pageId} title={page.title} />}
         right={
           <>
             <PagePresence live={livePage.live} state={livePage.state} onReconnect={livePage.reconnect} />
@@ -173,15 +132,20 @@ export function PagePage() {
                 to="/w/$tenantSlug/capture"
                 params={{ tenantSlug: tenant.slug }}
                 search={{ page: pageId }}
-                className="rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-hover hover:text-fg max-md:min-h-11"
+                className="rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-hover hover:text-fg max-md:hidden"
               >
                 Capture here
               </Link>
             )}
+            <span className="max-md:hidden">
+              <SearchHere spaceId={page.spaceId} />
+            </span>
+            <NewMenu items={fresh.items} name={page.title} />
             <LifecycleMenu page={page} spaces={spaces} controls={controls} onChanged={changed} />
           </>
         }
       />
+      {livePage.outdated && !archived && <OutdatedNote ydoc={livePage.live?.ydoc ?? null} unsaved={livePage.unsaved} />}
       <article className={`mx-auto flex w-full ${pageWidthClass(width)} flex-col gap-4 pt-4`}>
         {/* The changed blocks wear their author's colour here, as in the sidebar's list; in
             "changes from this capture" mode the capture's blocks wear the Routing engine's instead. */}
@@ -190,6 +154,7 @@ export function PagePage() {
         <PageHeader
           page={page}
           canEdit={controls.move}
+          folder={written === false && page.collection === null}
           onRenamed={changed}
           meta={
             <div className="flex flex-wrap items-center gap-2">
@@ -202,7 +167,7 @@ export function PagePage() {
                 onChanged={changed}
                 onHistory={(tab) => openHistory(pageId, tab)}
               />
-              {archived && <span className="rounded-full bg-hover px-2 py-0.5 text-xs text-muted">Archived</span>}
+              {archived && <span className="rounded-full bg-hover px-2 py-0.5 text-xs text-muted">{page.archivedAt !== null ? 'In Trash' : 'Archived space'}</span>}
               <button
                 type="button"
                 aria-expanded={showComments}
@@ -251,7 +216,22 @@ export function PagePage() {
           place={{ pageId, spaceId: page.spaceId }}
           sources={connections ? blockSourcesOf(connections) : []}
           threads={threads}
+          short={written === false || page.collection !== null}
         />
+        {space && !archived && (
+          <FolderContents
+            key={`contents-${pageId}`}
+            space={space}
+            parentId={pageId}
+            folder={page.title}
+            hasText={written !== false}
+            isCollection={page.collection !== null}
+            canEdit={canAdd}
+            newItems={fresh.items}
+            naming={naming}
+            onNaming={setNaming}
+          />
+        )}
         <PageConnections pageId={pageId} />
         {historyOpen && (
           <HistoryDrawer
@@ -263,6 +243,6 @@ export function PagePage() {
           />
         )}
       </article>
-    </>
+    </div>
   );
 }

@@ -4,8 +4,8 @@ import { PlusIcon } from './icons.js';
 const ITEM = 'block w-full rounded px-2 py-1.5 text-left text-sm text-fg hover:bg-hover focus-visible:bg-hover';
 
 /**
- * The "+" of a space row: add a new page there, or upload files into it.
- * Escape closes it and returns focus to the button; the file picker is a hidden input.
+ * The "+" of a space row: add a new page there, or upload files or a whole folder into it.
+ * Escape closes it and returns focus to the button; the file choosers are hidden inputs.
  */
 export function AddMenu({
   label,
@@ -23,6 +23,7 @@ export function AddMenu({
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
   const menuId = useId();
 
   useEffect(() => {
@@ -90,7 +91,18 @@ export function AddMenu({
               input.current?.click();
             }}
           >
-            Upload file
+            Upload files
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={ITEM}
+            onClick={() => {
+              setOpen(false);
+              folderInput.current?.click();
+            }}
+          >
+            Upload a folder
           </button>
         </div>
       )}
@@ -100,6 +112,20 @@ export function AddMenu({
         multiple
         hidden
         aria-label={`Upload files to ${label}`}
+        onChange={(e) => {
+          const picked = Array.from(e.target.files ?? []);
+          e.target.value = '';
+          if (picked.length > 0) onFiles(picked);
+        }}
+      />
+      <input
+        ref={folderInput}
+        type="file"
+        multiple
+        hidden
+        aria-label={`Upload a folder to ${label}`}
+        // Not in React's types; every browser that chooses folders knows it by this name.
+        {...{ webkitdirectory: '' }}
         onChange={(e) => {
           const picked = Array.from(e.target.files ?? []);
           e.target.value = '';

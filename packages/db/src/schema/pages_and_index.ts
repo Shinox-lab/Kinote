@@ -10,6 +10,7 @@ import {
   customType,
   uniqueIndex,
   index,
+  primaryKey,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { tenants, spaces } from './foundations.js';
@@ -76,6 +77,10 @@ export const documents = pgTable('documents', {
   publishedVersionId: uuid('published_version_id'),
   sourceDeletedAt: timestamp('source_deleted_at', { withTimezone: true }),
   archivedAt: timestamp('archived_at', { withTimezone: true }),
+  /** Which delete took it: the id of the item that was deleted (its own, or the folder it was in). */
+  trashId: uuid('trash_id'),
+  trashedByType: text('trashed_by_type', { enum: ['user', 'agent', 'connector'] }),
+  trashedBy: uuid('trashed_by'),
   /** Made by the demo seed (migration 0055): any other page or file in a demo workspace is someone's own. */
   demo: boolean('demo').notNull().default(false),
   createdByType: text('created_by_type', { enum: ['user', 'agent', 'connector'] }).notNull(),
@@ -85,6 +90,10 @@ export const documents = pgTable('documents', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   uniqueIndex('documents_client_ref_idx').on(t.tenantId, t.createdBy, t.clientRef).where(sql`${t.clientRef} IS NOT NULL`),
+  // What is inside a page.
+  index('documents_parent_idx').on(t.tenantId, t.parentId),
+  index('documents_trash_idx').on(t.tenantId, t.archivedAt).where(sql`${t.archivedAt} IS NOT NULL`),
+  index('documents_trash_id_idx').on(t.tenantId, t.trashId).where(sql`${t.trashId} IS NOT NULL`),
   // The `[[` picker matches titles by trigram similarity.
   index('documents_title_trgm_idx').using('gin', t.title.op('gin_trgm_ops')),
 ]);
@@ -113,10 +122,29 @@ export const pages = pgTable(
     liveUpdatedAt: timestamp('live_updated_at', { withTimezone: true }).notNull().defaultNow(),
     liveChangedSinceSnapshot: boolean('live_changed_since_snapshot').notNull().default(false),
     agentChangedAt: timestamp('agent_changed_at', { withTimezone: true }),
+    /** Whether anything is written or shown on it (`pageHasText`): a page without is a plain folder. Null: not looked at yet. */
+    hasText: boolean('has_text'),
+    /** When `page_files` was last made for this page; one older than `liveUpdatedAt` is made again. */
+    filesListedAt: timestamp('files_listed_at', { withTimezone: true }),
     /** How wide the page reads: a layout choice of the page, the same for everyone who opens it. */
     width: text('width', { enum: ['default', 'wide', 'full'] }).notNull().default('default'),
   },
   (t) => [uniqueIndex('pages_space_slug_idx').on(t.tenantId, t.spaceId, t.slugScope, t.slug)]
+);
+
+/** Which files each page shows in its text (`listPageFiles`). A file may be one that is no longer there. */
+export const pageFiles = pgTable(
+  'page_files',
+  {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    pageId: uuid('page_id')
+      .notNull()
+      .references(() => documents.id, { onDelete: 'cascade' }),
+    fileId: uuid('file_id').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.pageId, t.fileId] }), index('page_files_file_idx').on(t.tenantId, t.fileId)]
 );
 
 export const versions = pgTable(
@@ -144,6 +172,8 @@ export const versions = pgTable(
         'stored',
       ],
     }).notNull(),
+    /** What it was when deleting or emptying its document took it out of search; null when a reviewer did. */
+    withdrawnFrom: text('withdrawn_from'),
     contentHash: text('content_hash').notNull(),
     reason: text('reason', {
       enum: ['quiet', 'submit', 'agent', 'restore', 'upload', 'source', 'transcript', 'capture'],
@@ -285,6 +315,7 @@ export const chunks = pgTable(
   },
   (t) => [
     index('chunks_tenant_space_idx').on(t.tenantId, t.spaceId),
+    index('chunks_document_idx').on(t.tenantId, t.documentId),
     index('chunks_tsv_gin_idx').using('gin', t.tsv),
     index('chunks_embedding_hnsw_idx').using('hnsw', t.embedding.op('halfvec_cosine_ops')),
   ]

@@ -13,8 +13,9 @@ import {
   type DocumentRow,
 } from '@kinote/db';
 import { AppError, ExternalIdSchema, type SourceDeleteResponse, type SourcePutResponse } from '@kinote/contracts';
-import { cleanFileName, insertFileVersion, type VersionRow } from '@kinote/core';
-import { withdrawLiveVersions } from '../documents/lifecycle.js';
+import { cleanFileName, insertFileVersion, leaveRestInTrash,
+  OUT_OF_TRASH,
+  withdrawLiveVersions, type VersionRow } from '@kinote/core';
 import type { SourceActor } from '../auth/actor.js';
 import { detect, fileArchived, toFileVersion, withStoredBytes, type FileDeps, type UploadedFile } from './files.js';
 import { toDocumentSummary } from './pages.js';
@@ -123,9 +124,10 @@ async function revive(tx: DbTransaction, source: SourceActor, doc: DocumentRow):
       .where(and(eq(documents.tenantId, source.tenantId), eq(documents.id, parentId)));
     if (!parent || parent.kind !== 'page' || parent.spaceId !== doc.spaceId || parent.archivedAt) parentId = null;
   }
+  await leaveRestInTrash(tx, doc);
   await tx
     .update(documents)
-    .set({ sourceDeletedAt: null, archivedAt: null, parentId })
+    .set({ sourceDeletedAt: null, ...OUT_OF_TRASH, parentId })
     .where(and(eq(documents.tenantId, source.tenantId), eq(documents.id, doc.id)));
 }
 

@@ -101,16 +101,22 @@ export const FileIcon = (p: IconProps) => (
     <path d="M14 3.5V8h4" />
   </Icon>
 );
+export const FolderIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3.5 6.5A1.5 1.5 0 0 1 5 5h4.2l2 2.5H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-11Z" />
+  </Icon>
+);
 export const BookIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5v-15Z" />
     <path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3" />
   </Icon>
 );
-export const InboxIcon = (p: IconProps) => (
+export const TrashIcon = (p: IconProps) => (
   <Icon {...p}>
-    <path d="M4 13.5 6.5 5h11L20 13.5V19H4v-5.5Z" />
-    <path d="M4 13.5h4.5a3.5 3.5 0 0 0 7 0H20" />
+    <path d="M4.5 6.5h15M9.5 6.5v-2h5v2" />
+    <path d="m6.5 6.5.8 13h9.4l.8-13" />
+    <path d="M10 10.5v5.5M14 10.5v5.5" />
   </Icon>
 );
 export const SunIcon = (p: IconProps) => (

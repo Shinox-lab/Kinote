@@ -1,149 +1,86 @@
 import { describe, expect, test } from 'vitest';
-import { ERROR_SENTENCES } from '@kinote/contracts';
-import {
-  READING_GIVE_UP_MS,
-  localRefusal,
-  nextToStart,
-  readingDecision,
-  reduceUploads,
-  statusLine,
-  type UploadItem,
-} from '../src/lib/uploadQueue.js';
-
-const NOW = 1_000_000;
+import { batchLine, reduceUploads, statusLine, toStart, type UploadAction, type UploadItem } from '../src/lib/uploadQueue.js';
 
 function item(over: Partial<UploadItem> = {}): UploadItem {
-  return {
-    id: 'u1',
-    fileName: 'report.pdf',
-    size: 100,
-    spaceId: 's1',
-    parentId: null,
-    status: 'waiting',
-    documentId: null,
-    badge: null,
-    message: null,
-    readingSince: null,
-    ...over,
-  };
+  return { id: 'u1', kind: 'file', name: 'report.pdf', size: 100, sent: 0, place: 'Docs', status: 'waiting', documentId: null, message: null, tries: 0, canRetry: true, ...over };
 }
+const run = (state: UploadItem[], ...actions: UploadAction[]) => actions.reduce((s, a) => reduceUploads(s, a), state);
+const many = (n: number) => Array.from({ length: n }, (_, i) => item({ id: String(i), name: `${i}.txt` }));
 
-const run = (state: UploadItem[], ...actions: Parameters<typeof reduceUploads>[1][]) =>
-  actions.reduce((s, a) => reduceUploads(s, a), state);
-
-describe('the queue order', () => {
-  test('adding files makes them wait, and the first one starts', () => {
-    const state = run([], { type: 'add', items: [item({ id: 'a' }), item({ id: 'b' }), item({ id: 'c' })] });
-    expect(state.map((i) => i.status)).toEqual(['waiting', 'waiting', 'waiting']);
-    expect(nextToStart(state)?.id).toBe('a');
+describe('the upload queue', () => {
+  test('three go at a time, and the next starts when one is over', () => {
+    let state = run([], { type: 'add', items: many(5) });
+    expect(toStart(state).map((i) => i.id)).toEqual(['0', '1', '2']);
+    state = run(state, { type: 'start', id: '0' }, { type: 'start', id: '1' }, { type: 'start', id: '2' });
+    expect(toStart(state)).toEqual([]);
+    state = run(state, { type: 'stored', id: '1', documentId: 'd', unchanged: false });
+    expect(toStart(state).map((i) => i.id)).toEqual(['3']);
   });
 
-  test('nothing else starts while one is uploading', () => {
-    const state = run([], { type: 'add', items: [item({ id: 'a' }), item({ id: 'b' })] }, { type: 'start', id: 'a' });
-    expect(state[0]!.status).toBe('uploading');
-    expect(nextToStart(state)).toBeNull();
-  });
-
-  test('a file that is only being read does not hold the next one back', () => {
+  test('one that is refused, or already here, does not hold back the others', () => {
     const state = run(
-      [],
-      { type: 'add', items: [item({ id: 'a' }), item({ id: 'b' })] },
-      { type: 'start', id: 'a' },
-      { type: 'uploaded', id: 'a', documentId: 'd1', unchanged: false, badge: 'Reading text…', now: NOW }
+      many(4),
+      { type: 'start', id: '0' },
+      { type: 'start', id: '1' },
+      { type: 'fail', id: '0', message: 'No.' },
+      { type: 'stored', id: '1', documentId: 'd', unchanged: true }
     );
-    expect(state[0]!.status).toBe('reading');
-    expect(nextToStart(state)?.id).toBe('b');
+    expect(state.map((i) => i.status)).toEqual(['failed', 'duplicate', 'waiting', 'waiting']);
+    expect(statusLine(state[0]!)).toBe('No.');
+    expect(statusLine(state[1]!)).toBe('Already here');
   });
 
-  test('a refused file, a duplicate and a good one: the others still complete', () => {
-    let state = run([], { type: 'add', items: ['a', 'b', 'c', 'd', 'e'].map((id) => item({ id })) });
-    const finish = (id: string, action: Parameters<typeof reduceUploads>[1]) => {
-      expect(nextToStart(state)?.id).toBe(id);
-      state = run(state, { type: 'start', id }, action);
-    };
-    finish('a', { type: 'uploaded', id: 'a', documentId: 'd1', unchanged: false, badge: 'Indexed · v1', now: NOW });
-    finish('b', { type: 'fail', id: 'b', message: ERROR_SENTENCES.unsupported_file_type });
-    finish('c', { type: 'uploaded', id: 'c', documentId: 'd2', unchanged: true, badge: 'Indexed · v1', now: NOW });
-    finish('d', { type: 'uploaded', id: 'd', documentId: 'd3', unchanged: false, badge: 'Reading text…', now: NOW });
-    finish('e', { type: 'uploaded', id: 'e', documentId: 'd4', unchanged: false, badge: 'Not indexed (awaiting approval)', now: NOW });
-    expect(state.map((i) => i.status)).toEqual(['done', 'failed', 'duplicate', 'reading', 'done']);
-    expect(nextToStart(state)).toBeNull();
-  });
-});
-
-describe('settling', () => {
-  test('a badge that is still moving keeps the file in reading, anything else is done', () => {
-    const base = run([], { type: 'add', items: [item()] }, { type: 'start', id: 'u1' });
-    const reading = run(base, { type: 'uploaded', id: 'u1', documentId: 'd', unchanged: false, badge: 'Reading text…', now: NOW });
-    expect(reading[0]).toMatchObject({ status: 'reading', readingSince: NOW, badge: 'Reading text…', documentId: 'd' });
-    const done = run(reading, { type: 'badge', id: 'u1', badge: 'Indexed · v1', now: NOW + 2000 });
-    expect(done[0]).toMatchObject({ status: 'done', badge: 'Indexed · v1' });
-    const failed = run(reading, { type: 'badge', id: 'u1', badge: 'Extraction failed', now: NOW + 2000 });
-    expect(failed[0]!.status).toBe('done');
+  test('cancelling takes it off the list; what comes back late changes nothing', () => {
+    const state = run(many(2), { type: 'start', id: '0' }, { type: 'remove', id: '0' }, { type: 'progress', id: '0', sent: 5 }, { type: 'fail', id: '0', message: 'late' });
+    expect(state.map((i) => i.id)).toEqual(['1']);
   });
 
-  test('a later badge never reopens a finished file', () => {
-    const done = item({ status: 'done', badge: 'Indexed · v1' });
-    expect(run([done], { type: 'badge', id: 'u1', badge: 'Reading text…', now: NOW })[0]).toEqual(done);
+  test('a lost connection is tried twice more, then waits for the person', () => {
+    let state = run([item()], { type: 'start', id: 'u1' }, { type: 'progress', id: 'u1', sent: 40 }, { type: 'lost', id: 'u1', message: 'Offline.' });
+    expect(state[0]).toMatchObject({ status: 'waiting', tries: 1, sent: 0 });
+    state = run(state, { type: 'start', id: 'u1' }, { type: 'lost', id: 'u1', message: 'Offline.' }, { type: 'start', id: 'u1' }, { type: 'lost', id: 'u1', message: 'Offline.' });
+    expect(state[0]).toMatchObject({ status: 'failed', message: 'Offline.' });
+    state = run(state, { type: 'retry', id: 'u1' });
+    expect(state[0]).toMatchObject({ status: 'waiting', tries: 0, message: null });
   });
 
-  test('readingDecision polls, gives up after five minutes, and reports done once settled', () => {
-    const reading = item({ status: 'reading', badge: 'Reading text…', readingSince: NOW });
-    expect(readingDecision(reading, NOW + 2_000)).toBe('poll');
-    expect(readingDecision(reading, NOW + READING_GIVE_UP_MS - 1)).toBe('poll');
-    expect(readingDecision(reading, NOW + READING_GIVE_UP_MS)).toBe('give_up');
-    expect(readingDecision({ ...reading, badge: 'Indexed · v1' }, NOW + 1)).toBe('done');
+  test('told to wait, it goes back in line and that is not counted as a try', () => {
+    const state = run([item()], { type: 'start', id: 'u1' }, { type: 'pushBack', id: 'u1' });
+    expect(state[0]).toMatchObject({ status: 'waiting', tries: 0 });
   });
 
-  test('giving up leaves a plain sentence and keeps the link to the file', () => {
-    const reading = item({ status: 'reading', badge: 'Reading text…', readingSince: NOW, documentId: 'd' });
-    const out = run([reading], { type: 'giveUp', id: 'u1' })[0]!;
-    expect(out.status).toBe('done');
-    expect(out.message).toBe('Still reading — check the file later');
-    expect(out.documentId).toBe('d');
+  test('what cannot ever work offers no retry', () => {
+    const state = run([item({ status: 'failed', canRetry: false, message: 'Too big.' })], { type: 'retry', id: 'u1' });
+    expect(state[0]!.status).toBe('failed');
+  });
+
+  test('finished ones leave; failed ones stay until dismissed', () => {
+    let state = run([item({ id: 'a', status: 'done' }), item({ id: 'b', status: 'failed' }), item({ id: 'c', status: 'duplicate' }), item({ id: 'd' })], { type: 'clearFinished' });
+    expect(state.map((i) => i.id)).toEqual(['b', 'd']);
+    state = run(state, { type: 'remove', id: 'b' });
+    expect(state.map((i) => i.id)).toEqual(['d']);
   });
 });
 
-describe('retry and dismiss', () => {
-  test('retry puts a failed file back to waiting and clears its message', () => {
-    const out = run([item({ status: 'failed', message: 'x' })], { type: 'retry', id: 'u1' })[0]!;
-    expect(out).toMatchObject({ status: 'waiting', message: null });
+describe('the line for the whole batch', () => {
+  const line = (items: UploadItem[]) => batchLine(items).text;
+
+  test('counts files and the bytes sent', () => {
+    const items = many(12).map((i, n) => (n < 3 ? { ...i, status: 'done' as const } : n === 3 ? { ...i, status: 'uploading' as const, sent: 96 } : i));
+    expect(line(items)).toBe('Uploading 4 of 12 · 33%');
+    expect(line([item({ status: 'uploading', sent: 35 })])).toBe('Uploading report.pdf · 35%');
   });
 
-  test('retry does nothing to a file that is not failed', () => {
-    const uploading = item({ status: 'uploading' });
-    expect(run([uploading], { type: 'retry', id: 'u1' })[0]).toEqual(uploading);
+  test('never says 100% while something is still going', () => {
+    expect(line([item({ status: 'uploading', sent: 100 })])).toBe('Uploading report.pdf · 99%');
+    expect(line([item({ status: 'uploading', size: 0 })])).toBe('Uploading report.pdf · 0%');
   });
 
-  test('dismiss removes finished rows only, never one in flight', () => {
-    for (const status of ['done', 'failed', 'duplicate'] as const) {
-      expect(run([item({ status })], { type: 'dismiss', id: 'u1' })).toEqual([]);
-    }
-    for (const status of ['waiting', 'uploading', 'reading'] as const) {
-      expect(run([item({ status })], { type: 'dismiss', id: 'u1' })).toHaveLength(1);
-    }
-  });
-});
-
-describe('what each row says', () => {
-  test('one line per status', () => {
-    expect(statusLine(item({ status: 'waiting' }))).toBe('Waiting');
-    expect(statusLine(item({ status: 'uploading' }))).toBe('Uploading');
-    expect(statusLine(item({ status: 'reading', badge: 'Reading text…' }))).toBe('Reading text');
-    expect(statusLine(item({ status: 'done', badge: 'Not indexed (awaiting approval)' }))).toBe('Not indexed (awaiting approval)');
-    expect(statusLine(item({ status: 'done', badge: null, message: 'Still reading — check the file later' }))).toBe(
-      'Still reading — check the file later'
-    );
-    expect(statusLine(item({ status: 'failed', message: 'This file is too large.' }))).toBe(
-      'This file is too large.'
-    );
-    expect(statusLine(item({ status: 'duplicate' }))).toBe('Already here');
-  });
-});
-
-describe('local refusals', () => {
-  test('an empty file is refused with the contract sentence, without a request', () => {
-    expect(localRefusal({ size: 0 })).toBe(ERROR_SENTENCES.empty_file);
-    expect(localRefusal({ size: 1 })).toBeNull();
+  test('says how it ended', () => {
+    expect(line([item({ status: 'done' })])).toBe('report.pdf uploaded');
+    expect(line([item({ status: 'duplicate' })])).toBe('report.pdf is already here');
+    expect(line([item({ status: 'done' }), item({ status: 'duplicate' })])).toBe('1 uploaded, 1 already here');
+    expect(line([item({ status: 'done' }), item({ status: 'done' }), item({ status: 'failed' })])).toBe('2 uploaded, 1 not uploaded');
+    expect(line([item({ status: 'failed' })])).toBe('report.pdf was not uploaded');
   });
 });

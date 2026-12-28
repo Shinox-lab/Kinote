@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { accountPage, homeUploadSpace, ownLoginSecret, partnerLinkStep } from '../src/lib/partnerSignIn.js';
+import { accountPage, ownLoginSecret, partnerLinkStep } from '../src/lib/partnerSignIn.js';
 import { endSession, signedOutAt, startSession } from '../src/lib/queryClient.js';
 import { loadSession, saveSession, type Session } from '../src/lib/session.js';
 
@@ -75,20 +75,5 @@ describe('a session that ends twice at once: signing out, and a call the server 
     startSession(auth);
     expect([endSession(), endSession()]).toEqual(['/sign-in', '/sign-in']);
     expect(signedOutAt()).toBe('/sign-in');
-  });
-});
-
-describe('where a file dropped on Home goes', () => {
-  const space = (id: string, kind: 'normal' | 'inbox', myRole: 'viewer' | 'editor') => ({ id, kind, myRole, name: id, archivedAt: null });
-  test('the Inbox when there is one, else a space they may write in, else nowhere', () => {
-    const [read, write, inbox] = [space('site', 'normal', 'viewer'), space('spa', 'normal', 'editor'), space('in', 'inbox', 'editor')];
-    expect(homeUploadSpace([read, write, inbox])?.id).toBe('in');
-    expect(homeUploadSpace([read, write])?.id).toBe('spa');
-    expect(homeUploadSpace([read])).toBeNull();
-  });
-  test('never the Internal space, whatever comes first: what is there is hidden from the booking bot', () => {
-    const [spa, internal] = [space('spa', 'normal', 'editor'), { ...space('internal', 'normal', 'editor'), internal: true }];
-    expect(homeUploadSpace([internal, spa])?.id).toBe('spa');
-    expect(homeUploadSpace([internal])).toBeNull();
   });
 });

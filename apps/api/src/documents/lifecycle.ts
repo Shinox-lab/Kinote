@@ -1,11 +1,11 @@
-import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, or, sql } from 'drizzle-orm';
 import {
   rowsOf,
   auditEvents,
   documents,
   enqueueJob,
+  pages,
   versions,
-  chunks,
   type DbTransaction,
   type DocumentRow,
 } from '@kinote/db';
@@ -13,7 +13,6 @@ import { AppError } from '@kinote/contracts';
 import {
   requireDocumentRole,
   assertValidUuid,
-  deletePlacementIndex,
   fileReviewDecision,
   publishStoredVersion,
   type Actor,
@@ -28,6 +27,8 @@ import {
  * or throws 404 `parent_not_found`. Visibility includes the Inbox rule, so
  * another member's Inbox item behaves exactly like a nonexistent parent (same
  * status, code and message) and can never get children it does not know of.
+ * The parent's row is locked against a move until the transaction ends, so
+ * nothing lands in the space the parent has just left.
  */
 export async function requireVisibleParent(
   tx: DbTransaction,
@@ -39,7 +40,8 @@ export async function requireVisibleParent(
   const [parentDoc] = await tx
     .select()
     .from(documents)
-    .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, parentId)));
+    .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, parentId)))
+    .for('key share');
   if (
     !parentDoc ||
     parentDoc.spaceId !== spaceId ||
@@ -52,30 +54,6 @@ export async function requireVisibleParent(
 }
 
 /**
- * Takes a document out of the index (Rule 9: removing is fast): every version
- * that is extracting, indexed, indexing, failed, stored or waiting for review becomes `withdrawn`
- * and the document's chunks are deleted. `failed` is included so a withdrawn
- * page can never be revived by Retry (which accepts `failed`, and `withdrawn` only for a file). The caller
- * holds the document lock and clears `indexed_version_id`.
- */
-export async function withdrawLiveVersions(tx: DbTransaction, tenantId: string, documentId: string) {
-  await tx
-    .update(versions)
-    .set({ status: 'withdrawn' })
-    .where(
-      and(
-        eq(versions.tenantId, tenantId),
-        eq(versions.documentId, documentId),
-        inArray(versions.status, ['extracting', 'indexed', 'indexing', 'failed', 'pending_review', 'stored'])
-      )
-    );
-  await tx
-    .delete(chunks)
-    .where(and(eq(chunks.tenantId, tenantId), eq(chunks.documentId, documentId)));
-  await deletePlacementIndex(tx, tenantId, documentId);
-}
-
-/**
  * Puts a file's `withdrawn` version back on its way into search, under the review rule every file
  * version follows: read again when its text never was, else waiting for review, kept for download
  * when it has no text, or queued for indexing. The caller holds the document lock and has checked
@@ -84,7 +62,7 @@ export async function withdrawLiveVersions(tx: DbTransaction, tenantId: string, 
 export async function requeueWithdrawnFile(tx: DbTransaction, doc: DocumentRow, ver: VersionRow): Promise<void> {
   const { tenantId } = doc;
   const set = (values: Partial<VersionRow>) =>
-    tx.update(versions).set(values).where(and(eq(versions.tenantId, tenantId), eq(versions.id, ver.id)));
+    tx.update(versions).set({ withdrawnFrom: null, ...values }).where(and(eq(versions.tenantId, tenantId), eq(versions.id, ver.id)));
 
   // Never read (or it failed to): the review rule is applied once its text is there.
   if (ver.extractedKey === null && !ver.noText) {
@@ -169,5 +147,44 @@ export async function wouldCreateCycle(
   return row?.cycle === true || row?.cycle === 't';
 }
 
-// The review-return table lives with the file move in core (`returnToReview`).
-export { returnToReview } from '@kinote/core';
+/**
+ * Everything below a page in its space, at any depth and deleted documents
+ * too, each row locked. A level's rows are locked before the next level is
+ * read, so a document being added below one of them is waited for and seen
+ * (see `requireVisibleParent`). The caller holds the page's own lock.
+ */
+export async function lockContents(tx: DbTransaction, page: DocumentRow): Promise<DocumentRow[]> {
+  const found = new Map<string, DocumentRow>();
+  let parents = [page.id];
+  while (parents.length > 0) {
+    const level = await tx
+      .select()
+      .from(documents)
+      .where(and(eq(documents.tenantId, page.tenantId), eq(documents.spaceId, page.spaceId), inArray(documents.parentId, parents)))
+      .orderBy(asc(documents.id))
+      .for('update');
+    const fresh = level.filter((d) => d.id !== page.id && !found.has(d.id));
+    for (const d of fresh) found.set(d.id, d);
+    parents = fresh.map((d) => d.id);
+  }
+  return [...found.values()];
+}
+
+/** `slug`, or the first of `slug-2`, `slug-3`… no other page has in the space (and scope: see `pageSlugScope`). */
+export async function freePageSlug(tx: DbTransaction, tenantId: string, place: { spaceId: string; slugScope: string }, slug: string): Promise<string> {
+  const rows = await tx
+    .select({ slug: pages.slug })
+    .from(pages)
+    .where(
+      and(
+        eq(pages.tenantId, tenantId),
+        eq(pages.spaceId, place.spaceId),
+        eq(pages.slugScope, place.slugScope),
+        or(eq(pages.slug, slug), sql`starts_with(${pages.slug}, ${`${slug}-`})`)
+      )
+    );
+  const taken = new Set(rows.map((r) => r.slug));
+  let free = slug;
+  for (let n = 2; taken.has(free); n++) free = `${slug}-${n}`;
+  return free;
+}

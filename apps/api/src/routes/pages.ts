@@ -13,7 +13,6 @@ import {
   auditEvents,
   pagePendingContributors,
   blockActivity,
-  chunks,
   users,
   agents,
   enqueueJob,
@@ -33,6 +32,9 @@ import {
   UpdatePageRequestSchema,
   AppError,
   FIELDS_MAP,
+  CollabTokenRequestSchema,
+  EDITOR_FORMAT,
+  mayWriteFormat,
   type CollabTokenResponse,
   type DocumentSummary,
   type PageDetails,
@@ -51,11 +53,9 @@ import {
   requireDocumentRole,
   assertValidUuid,
   takePageSnapshot,
-  chunkInboxOwner,
   pageSlugScope,
   isTenantAdmin,
   type Actor,
-  movePlacementIndex,
   notify,
   isCollection,
   enqueueReindex,
@@ -67,6 +67,14 @@ import {
   publishStoredVersion,
   assertNotFixedFolder,
   isFixedFolder,
+  relocateDocument,
+  openYDoc,
+  pageHasText,
+  settleHasText,
+  leaveRestInTrash,
+  OUT_OF_TRASH,
+  putInTrash,
+  withdrawLiveVersions,
 } from '@kinote/core';
 import {
   signCollabToken,
@@ -79,9 +87,9 @@ import type { BlockLike } from '@kinote/shared';
 import {
   requireVisibleParent,
   requeueWithdrawnFile,
-  withdrawLiveVersions,
   wouldCreateCycle,
-  returnToReview,
+  freePageSlug,
+  lockContents,
 } from '../documents/lifecycle.js';
 import { computePageBadge } from '../pages/badge.js';
 import { indexingPausedIn } from '../usageLimits.js';
@@ -192,6 +200,7 @@ export async function createPage(actor: Actor, input: unknown, existingTx?: DbTr
         // In the Inbox a slug is unique per creator (pages_space_slug_idx).
         slugScope: pageSlugScope(space.kind, doc),
         ydocState: initialYdocState,
+        hasText: pageHasText(openYDoc(initialYdocState)),
         liveChangedSinceSnapshot: parsed.markdown.trim().length > 0,
         agentChangedAt: actor.principalType === 'agent' ? new Date() : null,
       })
@@ -305,7 +314,9 @@ export async function getPageDetails(
       ? pageVersions.find((v) => v.id === doc.indexedVersionId) ?? null
       : null;
 
+    const hasText = page.hasText ?? (await settleHasText(tx, actor.tenantId, [pageId])).get(pageId) ?? true;
     const badge = computePageBadge({
+      hasText,
       liveChangedSinceSnapshot: page.liveChangedSinceSnapshot,
       agentChangedAt: page.agentChangedAt,
       spaceReviewRequired: space.reviewRequired,
@@ -1322,11 +1333,12 @@ export async function renamePage(
 
 /**
  * Moves a page (editor on both the source and the target space). Same-space
- * moves change only parent and position. A cross-space move into a review
- * space by someone who is not a reviewer or admin there sends the page back to
- * review (see `returnToReview`); any other cross-space move updates
- * `chunks.space_id` and `chunks.inbox_owner` in place; `pages.slug_scope`
- * follows the target space (409 `slug_taken` on a collision). Refuses a
+ * moves change only parent and position. A cross-space move takes everything
+ * inside the page along, deleted documents too. Into a review space by someone
+ * who is not a reviewer or admin there it sends all of it back to review (see
+ * `returnToReview` in core); any other cross-space move updates `chunks.space_id` and
+ * `chunks.inbox_owner` in place; `pages.slug_scope` follows the target space
+ * and a slug taken there becomes a free one. Refuses a page with a partner's fixed folder inside (`folder_fixed`), a
  * target parent that is not a live page in the target space the actor can see
  * (404 `parent_not_found`), a cycle (409 `parent_cycle`) and archived pages
  * (409 `page_archived`).
@@ -1344,7 +1356,7 @@ export async function movePage(
 
     // Access before any state check, so a page the actor cannot see is 404
     // whatever its state.
-    await requireDocumentRole(tx, actor, doc, 'editor', { notFound: 'page_not_found' });
+    const { space: sourceSpace } = await requireDocumentRole(tx, actor, doc, 'editor', { notFound: 'page_not_found' });
     if (doc.archivedAt) {
       throw new AppError('page_archived', 'Page is archived.');
     }
@@ -1361,7 +1373,7 @@ export async function movePage(
     // Moving into the Inbox keeps the document's creator, so afterwards only
     // the creator and tenant owners and admins see it (as `chunks.inbox_owner`
     // does). Anyone else would lose sight of the page and could probe the
-    // creator's private slugs through `slug_taken`: 403 (the actor can see
+    // creator's private slugs through the one it gets: 403 (the actor can see
     // the page, so this reveals nothing).
     if (
       targetSpace.kind === 'inbox' &&
@@ -1382,49 +1394,43 @@ export async function movePage(
     }
 
     const crossSpace = doc.spaceId !== parsed.target_space_id;
-    const isTargetReviewer = targetRole === 'reviewer' || targetRole === 'admin';
-    let nextIndexedVersionId = doc.indexedVersionId;
+    const target = {
+      spaceId: parsed.target_space_id,
+      spaceKind: targetSpace.kind,
+      reviewRequired: targetSpace.reviewRequired,
+      moverReviews: targetRole === 'reviewer' || targetRole === 'admin',
+    };
 
-    if (crossSpace) {
-      if (targetSpace.reviewRequired && !isTargetReviewer) {
-        await returnToReview(tx, actor.tenantId, doc);
-        nextIndexedVersionId = null;
-      } else {
-        // Inbox visibility moves with the chunks: set to the document's creator
-        // when entering the Inbox, cleared when leaving it.
-        await tx
-          .update(chunks)
-          .set({
-            spaceId: parsed.target_space_id,
-            inboxOwner: chunkInboxOwner(targetSpace.kind, doc),
-          })
-          .where(and(eq(chunks.tenantId, actor.tenantId), eq(chunks.documentId, pageId)));
-        await movePlacementIndex(tx, actor.tenantId, doc, { spaceId: parsed.target_space_id, kind: targetSpace.kind });
-      }
+    // Into another space a page takes everything inside it along: what stayed would go on being read and found by
+    // the people of the space it left. The arrangement inside is kept.
+    const contents = crossSpace ? await lockContents(tx, doc) : [];
+    await assertNotFixedFolder(tx, actor, ...contents.map((d) => d.id));
+    // The Inbox shows each item to its creator alone, so someone else's page below this one is neither taken there
+    // nor carried out unseen.
+    if (
+      (sourceSpace.kind === 'inbox' || targetSpace.kind === 'inbox') &&
+      !isTenantAdmin(actor) &&
+      contents.some((d) => !(d.createdByType === actor.principalType && d.createdBy === actor.principalId))
+    ) {
+      throw new AppError('forbidden', "This page holds someone else's pages or files, so it can't be moved into or out of the Inbox.");
     }
 
-    const [updatedDoc] = await tx
-      .update(documents)
-      .set({
-        spaceId: parsed.target_space_id,
-        parentId: parsed.target_parent_id,
-        position: parsed.position,
-        placement: 'pinned',
-        indexedVersionId: nextIndexedVersionId,
-      })
-      .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, pageId)))
-      .returning();
-
+    const updatedDoc = await relocateDocument(tx, actor.tenantId, doc, { ...target, parentId: parsed.target_parent_id, position: parsed.position });
     if (crossSpace) {
-      // The slug scope follows the space: the document's creator in the
-      // Inbox, '' elsewhere. A slug already used in the target scope violates
-      // pages_space_slug_idx -> 409 slug_taken (mapDbError). Into the Inbox
-      // only the creator or a tenant admin gets here (checked above), so the
-      // scope is the creator's own and a collision reveals nothing.
-      await tx
-        .update(pages)
-        .set({ spaceId: parsed.target_space_id, slugScope: pageSlugScope(targetSpace.kind, doc) })
-        .where(and(eq(pages.tenantId, actor.tenantId), eq(pages.documentId, pageId)));
+      for (const item of contents) await relocateDocument(tx, actor.tenantId, item, { ...target, parentId: item.parentId });
+      // An address taken in the new space (or, in the Inbox, by the same creator's own pages) gives way to a free one:
+      // nobody typed it, so nobody can be asked to change it.
+      for (const item of [doc, ...contents]) {
+        if (item.kind !== 'page') continue;
+        const mine = and(eq(pages.tenantId, actor.tenantId), eq(pages.documentId, item.id));
+        const [row] = await tx.select({ slug: pages.slug }).from(pages).where(mine);
+        if (!row) continue;
+        const place = { spaceId: parsed.target_space_id, slugScope: pageSlugScope(targetSpace.kind, item) };
+        await tx
+          .update(pages)
+          .set({ ...place, slug: await freePageSlug(tx, actor.tenantId, place, row.slug) })
+          .where(mine);
+      }
     }
 
     // Under a collection or not decides the page's field header in the index.
@@ -1446,6 +1452,7 @@ export async function movePage(
         fromParentId: doc.parentId,
         toSpaceId: parsed.target_space_id,
         parentId: parsed.target_parent_id,
+        ...(contents.length > 0 ? { itemsInside: contents.length } : {}),
       },
     });
 
@@ -1488,33 +1495,7 @@ export async function archivePageTx(tx: DbTransaction, actor: Actor, doc: Docume
     throw new AppError('has_children', 'Cannot archive a page while active child documents exist.');
   }
 
-  const [latest] = doc.latestVersionId
-    ? await tx.select({ status: versions.status }).from(versions).where(and(eq(versions.tenantId, actor.tenantId), eq(versions.id, doc.latestVersionId)))
-    : [];
-  await withdrawLiveVersions(tx, actor.tenantId, pageId);
-  await tx
-    .update(suggestions)
-    .set({ status: 'stale' })
-    .where(and(eq(suggestions.tenantId, actor.tenantId), eq(suggestions.documentId, pageId), eq(suggestions.status, 'open')));
-
-  const [updated] = await tx
-    .update(documents)
-    .set({ archivedAt: new Date(), indexedVersionId: null })
-    .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, pageId)))
-    .returning();
-
-  await writeAuditEvent(tx, {
-    tenantId: actor.tenantId,
-    type: 'page.archived',
-    actorType: actor.principalType,
-    actorId: actor.principalId,
-    subjectType: 'page',
-    subjectId: pageId,
-    // What bringing it back as it was needs: `latestApproved` is false when its last text was held, refused or withdrawn.
-    payload: { wasSearchable: doc.indexedVersionId !== null, latestApproved: latest?.status === 'indexed' || latest?.status === 'indexing' },
-  });
-
-  return updated!;
+  return putInTrash(tx, actor, doc, pageId);
 }
 
 /**
@@ -1572,9 +1553,10 @@ export async function restorePage(actor: Actor, pageId: string): Promise<Documen
 
     const [updated] = await tx
       .update(documents)
-      .set({ archivedAt: null, parentId })
+      .set({ ...OUT_OF_TRASH, parentId })
       .where(and(eq(documents.tenantId, actor.tenantId), eq(documents.id, pageId)))
       .returning();
+    await leaveRestInTrash(tx, doc);
 
     await writeAuditEvent(tx, {
       tenantId: actor.tenantId,
@@ -1672,13 +1654,15 @@ export async function withdrawPage(actor: Actor, pageId: string): Promise<Docume
  * Issues a short-lived collab (live editing) token for a page. Readable pages
  * only, checked exactly like getPageDetails (archived pages included); the
  * token carries `write` only for effective space role editor or higher in a
- * space that is not archived. The
+ * space that is not archived, and only for a tab that knows the page format
+ * (`required`); an older one is told it is `outdated`. The
  * collab server re-reads the role from the database on connect.
  */
-export async function issueCollabToken(actor: Actor, pageId: string): Promise<CollabTokenResponse> {
+export async function issueCollabToken(actor: Actor, pageId: string, input: unknown, required = EDITOR_FORMAT): Promise<CollabTokenResponse> {
   assertValidUuid(pageId, 'page_not_found');
+  const { format } = CollabTokenRequestSchema.parse(input ?? {});
 
-  const { access, documentId } = await withTenantTx(actor.tenantId, async (tx) => {
+  const { allowed, documentId } = await withTenantTx(actor.tenantId, async (tx) => {
     const [doc] = await tx
       .select()
       .from(documents)
@@ -1696,9 +1680,11 @@ export async function issueCollabToken(actor: Actor, pageId: string): Promise<Co
     const canWrite = effectiveRole !== 'viewer' && space.archivedAt === null && !suspended;
     return {
       documentId: doc.id,
-      access: canWrite ? ('write' as const) : ('read' as const),
+      allowed: canWrite,
     };
   });
+  const outdated = allowed && !mayWriteFormat(format, required);
+  const access = allowed && !outdated ? ('write' as const) : ('read' as const);
 
   const now = new Date();
   const token = signCollabToken(
@@ -1717,5 +1703,6 @@ export async function issueCollabToken(actor: Actor, pageId: string): Promise<Co
     // Same second-resolution expiry the token itself carries.
     expiresAt: new Date((Math.floor(now.getTime() / 1000) + COLLAB_TOKEN_TTL_SECONDS) * 1000).toISOString(),
     access,
+    outdated,
   };
 }

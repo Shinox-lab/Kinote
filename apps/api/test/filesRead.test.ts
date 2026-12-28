@@ -1,7 +1,7 @@
 import { describe, test, beforeEach } from 'vitest';
 import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
-import { chunks, memberships, spaceGrants, versions, withTenantTx } from '@kinote/db';
+import { chunks, documents, memberships, spaceGrants, versions, withTenantTx } from '@kinote/db';
 import { clearActorCache } from '../src/auth/actor.js';
 import { InMemoryObjectStorage } from '@kinote/shared';
 import { FakeExtractor } from '@kinote/core';
@@ -239,7 +239,7 @@ describe('reading files', () => {
   test('a name with quotes or an apostrophe never reaches the header raw', async () => {
     const c = await setup();
     const up = await upload(c.author.headers, c.open.id, 'a.txt', 'x');
-    await withTenantTx(c.tenant.id, (tx) => tx.update(versions).set({ fileName: 'a"b\'c*.txt' }).where(eq(versions.id, up.version.id)));
+    await withTenantTx(c.tenant.id, (tx) => tx.update(documents).set({ title: 'a"b\'c*.txt' }).where(eq(documents.id, up.document.id)));
     const res = await get(c.author.headers, `/api/v1/versions/${up.version.id}/file`);
     const disposition = String(res.headers['content-disposition']);
     assert.equal(disposition, "attachment; filename*=UTF-8''a%22b%27c%2A.txt");

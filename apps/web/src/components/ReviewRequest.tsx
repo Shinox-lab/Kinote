@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import type { ReviewRequestItem } from '@kinote/contracts';
 import { api } from '../lib/api.js';
-import { useRefresh } from '../lib/queries.js';
+import { useRefresh, useSpaceName } from '../lib/queries.js';
 import { requestHeading } from '../lib/review.js';
 import { relativeTime } from '../lib/updates.js';
 import { Button, ErrorNote } from './ui.js';
@@ -12,6 +12,7 @@ import { Button, ErrorNote } from './ui.js';
  */
 export function ReviewRequest({ item, now }: { item: ReviewRequestItem; now: Date }) {
   const refresh = useRefresh();
+  const spaceName = useSpaceName();
   const { suggestion: s, document: doc } = item;
   const decide = useMutation({
     mutationFn: (accept: boolean) => (accept ? api.acceptSuggestion(s.id) : api.declineSuggestion(s.id)),
@@ -28,7 +29,7 @@ export function ReviewRequest({ item, now }: { item: ReviewRequestItem; now: Dat
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <span className="text-sm font-medium text-fg">{requestHeading(item)}</span>
         <span className="text-xs text-muted">
-          {doc.spaceName} · {relativeTime(s.createdAt, now)}
+          {spaceName(doc)} · {relativeTime(s.createdAt, now)}
         </span>
       </div>
       <p className="text-sm text-muted">

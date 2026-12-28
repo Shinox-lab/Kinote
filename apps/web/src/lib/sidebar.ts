@@ -58,6 +58,23 @@ export function saveWidth(width: number, storage: WriteStorage = browserStorage(
   }
 }
 
+const FILES_KEY = 'lw-sidebar-files';
+/** Files are left out of the sidebar unless asked for: the folder's screen lists them. */
+export function loadShowFiles(storage: ReadStorage = browserStorage()): boolean {
+  try {
+    return storage?.getItem(FILES_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+export function saveShowFiles(show: boolean, storage: WriteStorage = browserStorage()): void {
+  try {
+    storage?.setItem(FILES_KEY, show ? '1' : '0');
+  } catch {
+    // Forgotten at the next visit; nothing else to do.
+  }
+}
+
 /** Per tenant: another workspace never inherits this one's open nodes. */
 export function expandedKey(tenantId: string): string {
   return `lw-sidebar-expanded-${tenantId}`;

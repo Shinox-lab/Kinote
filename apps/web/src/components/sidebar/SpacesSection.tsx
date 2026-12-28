@@ -1,23 +1,26 @@
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react';
-import { useNavigate, useParams } from '@tanstack/react-router';
+import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
-import type { SpaceResponse } from '@kinote/contracts';
-import { isKnownIcon } from '../../lib/emoji.js';
-import { FileTypeTile } from '../FileTypeTile.js';
+import type { SpaceResponse, TreeNode } from '@kinote/contracts';
+import { startDrag } from '../../lib/dragItems.js';
+import { realSpaces } from '../../lib/places.js';
+import { useContentsActions } from '../../lib/useContentsActions.js';
 import { useUploads } from '../../lib/useUploads.js';
-import { loadExpanded, saveExpanded } from '../../lib/sidebar.js';
+import { loadExpanded, loadShowFiles, saveExpanded, saveShowFiles } from '../../lib/sidebar.js';
 import { useFile, usePage, useRefresh, useSpaceTree, useSpaces, useWorkspace } from '../../lib/queries.js';
-import { buildTree, canCreatePages, expandedFor, pasteParent, type TreeItem } from '../../lib/wiki.js';
+import { buildTree, canCreatePages, expandedFor, type TreeItem } from '../../lib/wiki.js';
 import { api, errorMessage } from '../../lib/api.js';
 import { canAdminister } from '../../lib/console.js';
 import { createNamedPage } from '../../lib/newPage.js';
 import { startWithTitleEdit } from '../../lib/pageUi.js';
-import { BookIcon, ChevronDownIcon, ChevronRightIcon, InboxIcon, PageIcon, PlusIcon } from '../icons.js';
+import { BookIcon, ChevronDownIcon, ChevronRightIcon, MoreIcon, PlusIcon } from '../icons.js';
+import { ItemIcon } from '../drive/ItemIcon.js';
+import { useDropSpot } from '../drive/DropLayer.js';
 import { AddMenu } from '../AddMenu.js';
 import { DocumentLink } from '../DocumentLink.js';
-import { Confirm } from '../lifecycle.js';
 import { AttentionDot } from './AttentionDot.js';
-import { ContextMenu, ContextMenuItem } from './ContextMenu.js';
+import { ConfirmDialog } from '../ui/ConfirmDialog.js';
+import { Menu, MenuButton } from '../ui/Menu.js';
 import { NewSpaceRow } from './NewSpaceRow.js';
 import { TitleInput } from './TitleInput.js';
 import { ROW, ROW_ACTIVE } from './NavRow.js';
@@ -25,40 +28,12 @@ import { ROW, ROW_ACTIVE } from './NavRow.js';
 /** The row being renamed, and the name it has now. */
 type Renaming = { id: string; kind: 'page' | 'file'; title: string } | null;
 
-/** A row the context menu can act on: a page, a file, or a whole space. */
-type MenuTarget = {
-  id: string;
-  kind: 'page' | 'file' | 'space';
-  title: string;
-  canRename: boolean;
-  canArchive: boolean;
-  /** A space: the menu can open its archived list. */
-  canSeeArchived?: boolean;
-  slug?: string;
-};
-
-/** The row whose menu is open, and where the pointer was. */
-type Menu = (MenuTarget & { x: number; y: number }) | null;
-
-function archiveText(node: MenuTarget): string {
-  if (node.kind === 'space') {
-    return `“${node.title}” leaves the sidebar. Every document in the space must be archived first.`;
-  }
-  const page = node.kind === 'page' ? ' A page with live child pages cannot be archived.' : '';
-  return `“${node.title}” leaves the tree and search.${page}`;
-}
-
-/** What is being dragged: one row, or every file selected when the drag started on one of them. */
-interface Dragged {
-  ids: string[];
-  kind: 'page' | 'file';
-}
+/** A row its menu can act on, and where that opens: a page or file with its place, or a whole space. */
+type MenuTarget = { id: string; title: string } & ({ kind: 'space' } | { kind: 'page' | 'file'; canRename: boolean; spaceId: string; parentId: string | null });
+type OpenMenu = MenuTarget & { x: number; y: number };
 
 /** One row of the tree. */
 type Row = { id: string; kind: 'page' | 'file' };
-
-/** The mime type the drag carries; the browser only lets the console read its own. */
-const DRAG_TYPE = 'application/x-kinote-node';
 
 const INDENT_PX = 12;
 const ICON_BUTTON =
@@ -67,25 +42,10 @@ const ICON_BUTTON =
 const REVEAL =
   'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100';
 
-/** What the drag carries, if it is ours. */
-function readDragged(e: DragEvent): Dragged | null {
-  const raw = e.dataTransfer.getData(DRAG_TYPE);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Dragged;
-    return parsed && Array.isArray(parsed.ids) && parsed.ids.every((id) => typeof id === 'string') ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-/** True while a document of ours is over the row. */
-function carriesNode(e: DragEvent): boolean {
-  return e.dataTransfer.types.includes(DRAG_TYPE);
-}
-
 /** What the tree does with a click, a right-click, a drag and a rename. */
 interface TreeActions {
+  /** The folder the open file is in, while files are not listed. */
+  holds: string | null;
   /** The rows picked out by a modified click. */
   selected: ReadonlySet<string>;
   /** Selection on a modified click; a plain click lets the row open. */
@@ -100,8 +60,8 @@ interface TreeActions {
   createPage: (where: { spaceId: string; parentId: string | null }) => void;
   /** Opens the row's menu where the pointer was. */
   openMenu: (e: MouseEvent, node: MenuTarget) => void;
-  /** Moves the dragged document under (or into) the target. */
-  drop: (e: DragEvent, target: { spaceId: string; parentId: string | null }) => void;
+  /** Starts dragging a row, or every file picked out when it is one of them. */
+  drag: (e: DragEvent, node: TreeNode, spaceId: string) => void;
 }
 
 function Chevron({ open, label, onToggle }: { open: boolean; label: string; onToggle: () => void }) {
@@ -118,7 +78,6 @@ function PageNode({
   spaceId,
   tenantSlug,
   canAdd,
-  canArchive,
   expanded,
   toggle,
   actions,
@@ -128,7 +87,6 @@ function PageNode({
   spaceId: string;
   tenantSlug: string;
   canAdd: boolean;
-  canArchive: boolean;
   expanded: ReadonlySet<string>;
   toggle: (id: string) => void;
   actions: TreeActions;
@@ -138,33 +96,20 @@ function PageNode({
   const hasChildren = children.length > 0;
   const renaming = actions.renaming?.id === node.id;
   const selected = node.kind === 'file' && actions.selected.has(node.id);
-  // Only a page can hold children, so only a page row takes a drop.
-  const takesDrop = node.kind === 'page';
-  // Where files pasted on this row go: the page itself, or a file's folder.
-  const pasteTo = pasteParent(node);
+  const lit = selected || actions.holds === node.id;
+  // What is let go on a page goes into it; on a file, into the branch around it.
+  const spot = useDropSpot(
+    canAdd ? { spaceId, parentId: node.id, name: node.title } : null,
+    canAdd ? `Add to ${node.title}` : `You can't add files to ${node.title}`,
+    hasChildren && !open ? () => toggle(node.id) : undefined
+  );
   return (
-    <li>
+    <li {...(node.kind === 'page' ? spot : {})}>
       <div
         className="group flex items-center gap-0.5"
         style={{ paddingLeft: `${depth * INDENT_PX}px` }}
         data-file-id={node.kind === 'file' ? node.id : undefined}
         data-selected={selected ? 'true' : undefined}
-        // Firefox dispatches a paste on the body, so the focused row carries its target for the
-        // document listener in SpacesSection (Chrome targets the row itself).
-        data-paste-space={canAdd ? spaceId : undefined}
-        data-paste-parent={canAdd ? (pasteTo ?? '') : undefined}
-        data-paste-open={canAdd ? (pasteTo ?? '') : undefined}
-        onDragOver={(e) => {
-          if (!takesDrop || !carriesNode(e)) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = 'move';
-        }}
-        onDrop={(e) => {
-          // A file row takes no drop: the page stays where it is.
-          e.stopPropagation();
-          if (!takesDrop) return;
-          actions.drop(e, { spaceId, parentId: node.id });
-        }}
       >
         {hasChildren ? (
           <Chevron open={open} label={`${open ? 'Collapse' : 'Expand'} ${node.title}`} onToggle={() => toggle(node.id)} />
@@ -174,6 +119,7 @@ function PageNode({
         {renaming ? (
           <TitleInput
             title={actions.renaming!.title}
+            file={node.kind === 'file'}
             onSave={(title) => actions.saveRename({ id: node.id, kind: node.kind, title })}
             onCancel={() => actions.setRenaming(null)}
           />
@@ -182,36 +128,17 @@ function PageNode({
             tenantSlug={tenantSlug}
             kind={node.kind}
             id={node.id}
-            className={`${ROW} min-w-0 flex-1 ${selected ? 'bg-active' : ''}`}
+            className={`${ROW} min-w-0 flex-1 ${lit ? 'bg-active' : ''}`}
             activeClassName={`${ROW_ACTIVE} min-w-0 flex-1`}
             draggable={canAdd}
-            onDragStart={(e) => {
-              const ids = node.kind === 'file' && selected ? [...actions.selected] : [node.id];
-              e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ ids, kind: node.kind }));
-              e.dataTransfer.effectAllowed = 'move';
-            }}
+            onDragStart={(e) => actions.drag(e, node, spaceId)}
             onClick={(e) => actions.click(e, node)}
             onContextMenu={(e) => {
-              if (!canAdd && !canArchive) return;
               e.preventDefault();
-              actions.openMenu(e, {
-                id: node.id,
-                kind: node.kind,
-                title: node.title,
-                canRename: canAdd,
-                canArchive,
-              });
+              actions.openMenu(e, { id: node.id, kind: node.kind, title: node.title, canRename: canAdd, spaceId, parentId: node.parentId });
             }}
           >
-            <span className="flex size-5 shrink-0 items-center justify-center text-base text-muted">
-              {node.kind === 'file' ? (
-                <FileTypeTile name={node.title} size={20} />
-              ) : isKnownIcon(node.icon) ? (
-                <span aria-hidden="true">{node.icon}</span>
-              ) : (
-                <PageIcon />
-              )}
-            </span>
+            <ItemIcon item={{ ...node, isCollection: false }} />
             <span className="truncate">{node.title}</span>
             <span className="ml-auto flex items-center">
               <AttentionDot attention={node.attention} />
@@ -240,7 +167,6 @@ function PageNode({
               spaceId={spaceId}
               tenantSlug={tenantSlug}
               canAdd={canAdd}
-              canArchive={canArchive}
               expanded={expanded}
               toggle={toggle}
               actions={actions}
@@ -256,7 +182,7 @@ function SpaceNode({
   space,
   tenantSlug,
   open,
-  active,
+  showFiles,
   isCurrent,
   currentPageId,
   expanded,
@@ -267,8 +193,7 @@ function SpaceNode({
   space: SpaceResponse;
   tenantSlug: string;
   open: boolean;
-  /** The space's own screen is open. */
-  active: boolean;
+  showFiles: boolean;
   isCurrent: boolean;
   currentPageId: string | undefined;
   expanded: ReadonlySet<string>;
@@ -279,12 +204,12 @@ function SpaceNode({
   // The tree is fetched only once the space is opened; the space being read also polls.
   const { data, error, isPending } = useSpaceTree(space.id, { enabled: open, refetchOnFocus: true, poll: isCurrent });
   const nodes = data?.nodes;
-  const { enqueue } = useUploads();
-  const items = nodes ? buildTree(nodes) : [];
+  const { add } = useUploads();
+  const items = nodes ? buildTree(showFiles ? nodes : nodes.filter((n) => n.kind === 'page')) : [];
   const canAdd = canCreatePages(space.myRole);
-  const canArchiveDocuments = space.myRole === 'admin';
-  const canArchiveSpace = canArchiveDocuments && space.kind !== 'inbox';
-  const canSeeArchived = space.myRole === 'admin' || space.kind === 'inbox';
+  const canArchive = space.myRole === 'admin';
+
+  const spot = useDropSpot(canAdd ? { spaceId: space.id, parentId: null, name: space.name } : null, canAdd ? `Add to ${space.name}` : `You can't add files to ${space.name}`, open ? undefined : () => toggle(space.id));
 
   // Opening a page reveals it: its parents open once per page, and the person can close them again.
   const revealedFor = useRef<string | undefined>(undefined);
@@ -297,47 +222,26 @@ function SpaceNode({
   }, [nodes, currentPageId, expanded, reveal]);
 
   return (
-    <li>
-      <div
-        className="group flex items-center gap-0.5"
-        data-paste-space={canAdd ? space.id : undefined}
-        data-paste-open={canAdd ? space.id : undefined}
-        onDragOver={(e) => {
-          if (!carriesNode(e)) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = 'move';
-        }}
-        onDrop={(e) => actions.drop(e, { spaceId: space.id, parentId: null })}
-      >
-        {/* The space row is a toggle, not a link: it opens and closes the tree. */}
-        <button
-          type="button"
-          aria-label={`${open ? 'Collapse' : 'Expand'} ${space.name}`}
-          aria-expanded={open}
-          onClick={() => toggle(space.id)}
+    <li {...spot}>
+      <div className="group flex items-center gap-0.5">
+        <Chevron open={open} label={`${open ? 'Collapse' : 'Expand'} ${space.name}`} onToggle={() => toggle(space.id)} />
+        <Link
+          to="/w/$tenantSlug/s/$spaceSlug"
+          params={{ tenantSlug, spaceSlug: space.slug }}
           onContextMenu={(e) => {
-            if (!canArchiveSpace && !canSeeArchived) return;
+            if (!canArchive) return;
             e.preventDefault();
-            actions.openMenu(e, {
-              id: space.id,
-              kind: 'space',
-              title: space.name,
-              canRename: false,
-              canArchive: canArchiveSpace,
-              canSeeArchived,
-              slug: space.slug,
-            });
+            actions.openMenu(e, { id: space.id, kind: 'space', title: space.name });
           }}
-          className={`${ROW} min-w-0 flex-1 ${active ? ROW_ACTIVE : ''}`}
+          className={`${ROW} min-w-0 flex-1`}
+          activeOptions={{ exact: true, includeSearch: false }}
+          activeProps={{ className: `${ROW_ACTIVE} min-w-0 flex-1`, 'aria-current': 'page' }}
         >
           <span className="flex size-5 shrink-0 items-center justify-center text-base text-muted" aria-hidden="true">
-            {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
-          </span>
-          <span className="flex size-5 shrink-0 items-center justify-center text-base text-muted" aria-hidden="true">
-            {space.kind === 'inbox' ? <InboxIcon /> : <BookIcon />}
+            <BookIcon />
           </span>
           <span className="truncate">{space.name}</span>
-        </button>
+        </Link>
         {canAdd && (
           <AddMenu
             label={space.name}
@@ -345,7 +249,7 @@ function SpaceNode({
             onNewPage={() => actions.createPage({ spaceId: space.id, parentId: null })}
             onFiles={(picked) => {
               if (!open) toggle(space.id);
-              enqueue(picked, { spaceId: space.id, parentId: null });
+              void add(picked, { spaceId: space.id, parentId: null, name: space.name });
             }}
           />
         )}
@@ -359,7 +263,7 @@ function SpaceNode({
             </li>
           )}
           {!isPending && !error && items.length === 0 && (
-            <li className="px-2 py-1 pl-8 text-xs text-muted">No pages yet</li>
+            <li className="px-2 py-1 pl-8 text-xs text-muted">No folders or pages yet</li>
           )}
           {items.map((item) => (
             <PageNode
@@ -369,7 +273,6 @@ function SpaceNode({
               spaceId={space.id}
               tenantSlug={tenantSlug}
               canAdd={canAdd}
-              canArchive={canArchiveDocuments}
               expanded={expanded}
               toggle={toggle}
               actions={actions}
@@ -390,18 +293,18 @@ export function SpacesSection() {
   const { data: page } = usePage(pageId);
   const { data: file } = useFile(fileId);
   const refresh = useRefresh();
-  const { enqueue } = useUploads();
   // The document being read, a page or a file: its space opens and its row is revealed.
   const currentDocId = pageId ?? fileId;
   const [expanded, setExpanded] = useState<Set<string>>(() => loadExpanded(tenant.id));
   const [renaming, setRenaming] = useState<Renaming>(null);
-  const [menu, setMenu] = useState<Menu>(null);
-  const [archiving, setArchiving] = useState<Menu>(null);
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const [archiving, setArchiving] = useState<{ id: string; title: string } | null>(null);
+  const contents = useContentsActions();
   const [creatingSpace, setCreatingSpace] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const anchor = useRef<string | null>(null);
+  const [showFiles, setShowFiles] = useState(() => loadShowFiles());
   const treeList = useRef<HTMLUListElement>(null);
-  const archiveDialog = useRef<HTMLDivElement>(null);
 
   useEffect(() => saveExpanded(tenant.id, expanded), [tenant.id, expanded]);
 
@@ -417,22 +320,7 @@ export function SpacesSection() {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [selected.size]);
 
-  // The archive confirmation is a modal: Escape and a click outside dismiss it, and Cancel takes the focus
-  // so a stray Enter cannot delete anything.
-  useEffect(() => {
-    if (!archiving) return;
-    const buttons = archiveDialog.current?.querySelectorAll<HTMLButtonElement>('button');
-    buttons?.[buttons.length - 1]?.focus();
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      setArchiving(null);
-    }
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [archiving]);
-
-  const open = spaces.filter((s) => s.archivedAt === null);
+  const open = realSpaces(spaces).filter((s) => s.archivedAt === null);
   // The space being read: the page's, or the one named in the address.
   const currentSpaceId =
     pageId !== undefined ? page?.spaceId : fileId !== undefined ? file?.spaceId : open.find((s) => s.slug === spaceSlug)?.id;
@@ -455,43 +343,12 @@ export function SpacesSection() {
     });
   }
 
-  // Files pasted while a tree row has focus go under that row's folder. The listener is on the
-  // document because Firefox reports a paste on the body, not on the focused link.
-  useEffect(() => {
-    function onPaste(e: ClipboardEvent) {
-      const files = Array.from(e.clipboardData?.files ?? []);
-      if (files.length === 0) return;
-      const active = document.activeElement as HTMLElement | null;
-      if (active?.closest?.('input, textarea, [contenteditable="true"]')) return;
-      const row = active?.closest('[data-paste-space]') as HTMLElement | null;
-      const spaceId = row?.dataset.pasteSpace;
-      if (!row || !spaceId) return;
-      e.preventDefault();
-      enqueue(files, { spaceId, parentId: row.dataset.pasteParent || null, copy: true });
-      const openId = row.dataset.pasteOpen;
-      if (openId) setExpanded((prev) => (prev.has(openId) ? prev : new Set(prev).add(openId)));
-    }
-    document.addEventListener('paste', onPaste);
-    return () => document.removeEventListener('paste', onPaste);
-  }, [enqueue]);
-
-  const move = useMutation({
-    mutationFn: async (target: Dragged & { spaceId: string; parentId: string | null }) => {
-      const body = { target_space_id: target.spaceId, target_parent_id: target.parentId };
-      for (const id of target.ids) {
-        await (target.kind === 'page' ? api.movePage(id, body) : api.moveFile(id, body));
-      }
-    },
-    onSuccess: () => {
-      void refresh('tree');
-    },
-  });
-
   const rename = useMutation({
     mutationFn: (node: { id: string; kind: 'page' | 'file'; title: string }) =>
       node.kind === 'page' ? api.renamePage(node.id, node.title) : api.renameFile(node.id, node.title),
     onSuccess: (_res, node) => {
       void refresh('tree');
+      void refresh('contents');
       void refresh(node.kind === 'page' ? 'page' : 'file');
     },
   });
@@ -502,11 +359,13 @@ export function SpacesSection() {
     onSuccess: (page, where) => {
       startWithTitleEdit(page.id);
       void refresh('tree', where.spaceId);
+      void refresh('contents', where.spaceId);
       void navigate({ to: '/w/$tenantSlug/p/$pageId', params: { tenantSlug: tenant.slug, pageId: page.id } });
     },
   });
 
   const actions: TreeActions = {
+    holds: showFiles || file === undefined || fileId === undefined ? null : file.parentId,
     selected,
     click: (e, node) => {
       const modified = e.metaKey || e.ctrlKey || e.altKey || e.shiftKey;
@@ -556,13 +415,13 @@ export function SpacesSection() {
         y: e.clientY || (box?.bottom ?? 0),
       });
     },
-    drop: (e, target) => {
-      if (!carriesNode(e)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const dragged = readDragged(e);
-      if (!dragged) return;
-      move.mutate({ ...dragged, ...target });
+    drag: (e, node, spaceId) => {
+      const ids = node.kind === 'file' && selected.has(node.id) ? [...selected] : [node.id];
+      startDrag(e, {
+        items: ids.map((id) => ({ id, title: node.title })),
+        // Files picked out in several branches have no one place they come from.
+        from: ids.length === 1 ? { spaceId, parentId: node.parentId } : null,
+      });
     },
   };
 
@@ -571,21 +430,35 @@ export function SpacesSection() {
     <>
       <div className="flex items-center justify-between px-2 pb-1 pt-4">
         <h2 className="text-xs font-medium uppercase tracking-wide text-muted">Spaces</h2>
-        {canAdminister(role) && !creatingSpace && (
-          <button
-            type="button"
-            aria-label="New space"
-            title="New space"
+        <div className="flex items-center gap-0.5">
+          <MenuButton
+            label="Sidebar options"
+            title="Sidebar options"
+            right
             className={ICON_BUTTON}
-            onClick={() => setCreatingSpace(true)}
+            items={[
+              {
+                label: showFiles ? 'Hide files in the sidebar' : 'Show files in the sidebar',
+                onSelect: () => {
+                  setShowFiles(!showFiles);
+                  setSelected(new Set());
+                  saveShowFiles(!showFiles);
+                },
+              },
+            ]}
           >
-            <PlusIcon />
-          </button>
-        )}
+            <MoreIcon />
+          </MenuButton>
+          {canAdminister(role) && !creatingSpace && (
+            <button type="button" aria-label="New space" title="New space" className={ICON_BUTTON} onClick={() => setCreatingSpace(true)}>
+              <PlusIcon />
+            </button>
+          )}
+        </div>
       </div>
-      {(move.error ?? rename.error ?? createPage.error) && (
+      {(rename.error ?? createPage.error) && (
         <p role="alert" className="px-2 pb-1 text-xs text-danger">
-          {errorMessage(move.error ?? rename.error ?? createPage.error)}
+          {errorMessage(rename.error ?? createPage.error)}
         </p>
       )}
       <ul ref={treeList} className="flex flex-col gap-px">
@@ -605,7 +478,7 @@ export function SpacesSection() {
             space={space}
             tenantSlug={tenant.slug}
             open={expanded.has(space.id)}
-            active={space.slug === spaceSlug}
+            showFiles={showFiles}
             isCurrent={space.id === currentSpaceId}
             currentPageId={currentDocId}
             expanded={expanded}
@@ -616,82 +489,38 @@ export function SpacesSection() {
         ))}
       </ul>
       {menu && (
-        <ContextMenu x={menu.x} y={menu.y} label={menu.title} onClose={() => setMenu(null)}>
-          {menu.canRename && (
-            <ContextMenuItem
-              label="Rename"
-              onSelect={() => {
-                setRenaming({ id: menu.id, kind: menu.kind as 'page' | 'file', title: menu.title });
-                setMenu(null);
-              }}
-            />
-          )}
-          {menu.kind === 'space' && menu.canSeeArchived && (
-            <ContextMenuItem
-              label="Archived…"
-              onSelect={() => {
-                setMenu(null);
-                if (!menu.slug) return;
-                void navigate({
-                  to: '/w/$tenantSlug/s/$spaceSlug',
-                  params: { tenantSlug: tenant.slug, spaceSlug: menu.slug },
-                });
-              }}
-            />
-          )}
-          {menu.canArchive && (
-            <ContextMenuItem
-              label={menu.kind === 'space' ? 'Archive space…' : 'Archive…'}
-              danger
-              onSelect={() => {
-                setArchiving(menu);
-                setMenu(null);
-              }}
-            />
-          )}
-        </ContextMenu>
+        <Menu
+          label={menu.title}
+          at={{ x: menu.x, y: menu.y }}
+          onClose={() => setMenu(null)}
+          items={
+            menu.kind === 'space'
+              ? [{ label: 'Archive space…', danger: true, onSelect: () => setArchiving(menu) }]
+              : [
+                  ...(menu.canRename
+                    ? [
+                        { label: 'Rename', onSelect: () => setRenaming({ id: menu.id, kind: menu.kind, title: menu.title }) },
+                        { label: 'Move to…', onSelect: () => void contents.askMoveOne(menu) },
+                      ]
+                    : []),
+                  { label: 'Copy link', onSelect: () => void contents.copyLink(menu) },
+                  ...(menu.canRename ? [{ label: 'Delete', danger: true, apart: true, onSelect: () => void contents.removeOne(menu) }] : []),
+                ]
+          }
+        />
       )}
       {archiving && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4"
-          onClick={() => setArchiving(null)}
+        <ConfirmDialog
+          title={`Archive “${archiving.title}”?`}
+          label="Archive space"
+          onClose={() => setArchiving(null)}
+          run={async () => {
+            await api.archiveSpace(archiving.id);
+            for (const part of ['spaces', 'tree', 'contents', 'updates', 'reviews', 'recent']) void refresh(part);
+          }}
         >
-          <div
-            ref={archiveDialog}
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Archive ${archiving.title}`}
-            className="w-full max-w-sm rounded-lg border border-line bg-surface p-4 shadow-pop"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <p className="mb-3 text-sm font-medium">
-              {archiving.kind === 'space' ? 'Archive space' : `Archive ${archiving.kind}`}
-            </p>
-            <Confirm
-              text={archiveText(archiving)}
-              label={archiving.kind === 'space' ? 'Archive space' : `Archive ${archiving.kind}`}
-              run={async () => {
-                const node = archiving;
-                const result =
-                  node.kind === 'space'
-                    ? await api.archiveSpace(node.id)
-                    : node.kind === 'page'
-                      ? await api.archivePage(node.id)
-                      : await api.archiveFile(node.id);
-                setArchiving(null);
-                void refresh('tree');
-                void refresh('archived');
-                void refresh('spaces');
-                void refresh('updates');
-                void refresh('reviews');
-                void refresh('recent');
-                if (node.kind !== 'space') void refresh(node.kind, node.id);
-                return result;
-              }}
-              onCancel={() => setArchiving(null)}
-            />
-          </div>
-        </div>
+          It leaves the sidebar. Everything in it must be deleted first.
+        </ConfirmDialog>
       )}
     </>
   );

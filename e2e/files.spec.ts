@@ -22,7 +22,7 @@ const sidebar = (page: import('@playwright/test').Page) => page.getByRole('compl
 
 test('a file uploaded from the add menu is read, indexed and listed in the sidebar', async ({ browser, request }) => {
   const world = await seedWorld(request, { reviewRequired: false });
-  const page = await openAs(browser, world, world.owner);
+  const page = await openAs(browser, world, world.owner, { sidebarFiles: true });
   await page.goto(`/w/${world.slug}`);
   await sidebar(page).getByRole('button', { name: 'Expand Docs' }).click();
 
@@ -30,8 +30,7 @@ test('a file uploaded from the add menu is read, indexed and listed in the sideb
   await uploadThroughMenu(page, 'Docs', [file]);
 
   const panel = uploadPanel(page);
-  await expect(panel).toContainText('Leave report.pdf');
-  await expect(panel).toContainText('Indexed · v1');
+  await expect(panel).toContainText('Leave report.pdf uploaded');
   const row = treeLink(page, 'Leave report.pdf');
   await expect(row).toBeVisible();
   await row.click();
@@ -50,7 +49,7 @@ test('the file identity, rail, rename and the Info sheet below 1200', async ({ b
   );
   await waitForFileBadge(request, world, world.owner, id, /^Indexed/);
 
-  const page = await openAs(browser, world, world.owner);
+  const page = await openAs(browser, world, world.owner, { sidebarFiles: true });
   await page.goto(`/w/${world.slug}/f/${id}`);
   await expect(page.getByRole('heading', { name: 'Policy.txt', level: 1 })).toBeVisible();
   await expect(page.getByText(/TXT ·/)).toBeVisible();
@@ -62,9 +61,9 @@ test('the file identity, rail, rename and the Info sheet below 1200', async ({ b
   await expect(page.getByRole('list', { name: 'Versions' })).toContainText('Version 1');
 
   await page.getByRole('button', { name: 'File actions' }).click();
-  await expect(page.getByRole('button', { name: /^Replace file/ })).toBeVisible();
-  await page.getByRole('button', { name: /^Rename/ }).click();
-  await page.getByLabel('New title').fill('Policies 2026.txt');
+  await expect(page.getByRole('menuitem', { name: 'Upload new version' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByLabel('New title').fill('Policies 2026');
   await page.getByLabel('New title').press('Enter');
   await expect(page.getByRole('heading', { name: 'Policies 2026.txt', level: 1 })).toBeVisible();
   await expect(treeLink(page, 'Policies 2026.txt')).toBeVisible();
@@ -488,51 +487,52 @@ test('a search result for a file opens it on the page the text is on', async ({ 
   await expect(page.getByRole('region', { name: 'Preview' }).getByRole('textbox', { name: 'Page number' })).toHaveValue('2');
 });
 
-test('several files at once: a refused one, a copy and a good one do not stop each other; a network error can be retried', async ({
+test('several files at once: an empty one, a copy and a good one do not stop each other; a lost connection is tried again', async ({
   browser,
   request,
 }) => {
   const world = await seedWorld(request, { reviewRequired: false });
-  const page = await openAs(browser, world, world.owner);
+  const page = await openAs(browser, world, world.owner, { sidebarFiles: true });
   await page.goto(`/w/${world.slug}`);
   await expandSpace(page, 'Docs');
 
   const good = textFile('Good.txt', 'text/plain', `A good file ${world.suffix}.`);
   await uploadThroughMenu(page, 'Docs', [
     good,
-    textFile('Image.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"/>'),
-    textFile('Good copy.txt', 'text/plain', `A good file ${world.suffix}.`),
+    textFile('Empty.txt', 'text/plain', ''),
   ]);
   const panel = uploadPanel(page);
   const rowOf = (name: string) => panel.getByRole('listitem').filter({ hasText: name });
-  await expect(rowOf('Good.txt')).toContainText('Indexed · v1');
-  await expect(rowOf('Image.svg')).toContainText('This file type is not supported for security reasons.');
-  await expect(rowOf('Good copy.txt')).toContainText('Already here');
+  await expect(rowOf('Empty.txt')).toContainText('The file is empty.');
+  await expect(rowOf('Good.txt')).toContainText('Docs');
   await expect(treeLink(page, 'Good.txt')).toBeVisible();
+  await uploadThroughMenu(page, 'Docs', [good]);
+  await expect(rowOf('Good.txt').filter({ hasText: 'Already here' })).toBeVisible();
 
-  // The network drops once: the file says so, and "Try again" sends it.
-  let dropped = false;
+  // The connection stays lost: it is tried twice more by itself, then says so, and "Try again" sends it.
+  let lost = 0;
   await page.route('**/api/v1/files', async (route) => {
-    if (route.request().method() === 'POST' && !dropped) {
-      dropped = true;
+    if (route.request().method() === 'POST' && lost < 3) {
+      lost += 1;
       await route.abort();
     } else await route.continue();
   });
   await uploadThroughMenu(page, 'Docs', [textFile('Later.txt', 'text/plain', `Sent later ${world.suffix}.`)]);
   await expect(rowOf('Later.txt')).toContainText('Could not reach the server');
   await rowOf('Later.txt').getByRole('button', { name: 'Try Later.txt again' }).click();
-  await expect(rowOf('Later.txt')).toContainText('Indexed · v1');
+  await expect(rowOf('Later.txt')).toContainText('Docs');
+  await expect(treeLink(page, 'Later.txt')).toBeVisible();
 
-  // Moving around the console does not cancel what is queued.
-  await rowOf('Later.txt').getByRole('button', { name: 'Dismiss Later.txt' }).click();
+  // What went well leaves by itself; what did not stays until it is dismissed.
+  await page.mouse.move(400, 300);
   await expect(rowOf('Later.txt')).toHaveCount(0);
-  await rowOf('Image.svg').getByRole('button', { name: 'Dismiss Image.svg' }).click();
-  await expect(rowOf('Image.svg')).toHaveCount(0);
+  await rowOf('Empty.txt').getByRole('button', { name: 'Dismiss Empty.txt' }).click();
+  await expect(panel).toHaveCount(0);
 });
 
 test('an upload keeps going while the person moves to another screen', async ({ browser, request }) => {
   const world = await seedWorld(request, { reviewRequired: false });
-  const page = await openAs(browser, world, world.owner);
+  const page = await openAs(browser, world, world.owner, { sidebarFiles: true });
   await page.goto(`/w/${world.slug}`);
   await expandSpace(page, 'Docs');
   // Hold the upload long enough to leave the screen while it is in flight.
@@ -544,7 +544,8 @@ test('an upload keeps going while the person moves to another screen', async ({ 
   await expect(uploadPanel(page)).toContainText('Uploading');
   await sidebar(page).getByRole('link', { name: 'Search', exact: true }).click();
   await page.waitForURL(/\/search$/);
-  await expect(uploadPanel(page).getByRole('listitem').filter({ hasText: 'Slow.txt' })).toContainText('Indexed · v1');
+  await expect(uploadPanel(page)).toContainText('Slow.txt uploaded');
+  await expect(treeLink(page, 'Slow.txt')).toBeVisible();
 });
 
 test('a file that cannot be drawn offers its download, and the rest of the screen works', async ({ browser, request }) => {
@@ -560,30 +561,25 @@ test('a file that cannot be drawn offers its download, and the rest of the scree
   await expect(page.getByRole('button', { name: 'File actions' })).toBeVisible();
 });
 
-test('a file moves to the Inbox and back, and the sidebar follows', async ({ browser, request }) => {
+test('a file moves into a folder from its own screen, and Undo puts it back', async ({ browser, request }) => {
   const world = await seedWorld(request, { reviewRequired: false });
   const id = await uploadViaApi(request, world, world.owner, textFile('Movable.txt', 'text/plain', `Move me ${world.suffix}.`));
   await waitForFileBadge(request, world, world.owner, id, /^Indexed/);
-  const page = await openAs(browser, world, world.owner);
+  const page = await openAs(browser, world, world.owner, { sidebarFiles: true });
   await page.goto(`/w/${world.slug}/f/${id}`);
   await expandSpace(page, 'Docs');
   await expect(treeLink(page, 'Movable.txt')).toBeVisible();
 
   await page.getByRole('button', { name: 'File actions' }).click();
-  await page.getByRole('button', { name: 'Move…' }).click();
-  await page.getByLabel('Move to space').selectOption({ label: 'Inbox' });
-  await page.getByRole('button', { name: 'Move file' }).click();
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Inbox');
-  await expandSpace(page, 'Inbox');
-  await expect(page.getByRole('complementary', { name: 'Sidebar' }).getByRole('button', { name: 'Collapse Docs' }).locator('xpath=ancestor::li[1]')
-    .getByRole('link', { name: /^Movable\.txt/ })).toHaveCount(0);
-  await expect(treeLink(page, 'Movable.txt')).toBeVisible();
-
-  await page.getByRole('button', { name: 'File actions' }).click();
-  await page.getByRole('button', { name: 'Move…' }).click();
-  await page.getByLabel('Move to space').selectOption({ label: 'Docs' });
-  await page.getByRole('button', { name: 'Move file' }).click();
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Docs');
+  await page.getByRole('menuitem', { name: 'Move to…' }).click();
+  const picker = page.getByRole('dialog', { name: 'Move “Movable.txt”' });
+  await picker.getByRole('button', { name: 'New folder here' }).click();
+  await picker.getByRole('textbox', { name: 'New folder' }).fill('Contracts');
+  await picker.getByRole('textbox', { name: 'New folder' }).press('Enter');
+  await picker.getByRole('button', { name: 'Move here' }).click();
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Contracts');
+  await page.getByRole('region', { name: 'Messages' }).getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).not.toContainText('Contracts');
 });
 
 test('the add menu works from the keyboard: Enter opens it, Escape closes it and returns focus', async ({ browser, request }) => {
@@ -601,7 +597,7 @@ test('the add menu works from the keyboard: Enter opens it, Escape closes it and
   await expect(menu).toHaveCount(0);
   await expect(add).toBeFocused();
 
-  // Tab reaches "Upload file", and Enter opens the file chooser.
+  // Tab reaches "Upload files", and Enter opens the file chooser.
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
@@ -622,16 +618,16 @@ test('on a phone, where the sidebar is closed, uploads still show their progress
   await page.goto(`/w/${world.slug}/s/${world.spaceSlug}`);
   await page.getByLabel('Choose files to upload to Docs').setInputFiles([
     textFile('Phone.txt', 'text/plain', `From a phone ${world.suffix}.`),
-    textFile('Image.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"/>'),
+    textFile('Empty.txt', 'text/plain', ''),
   ]);
   const panel = uploadPanel(page);
   await expect(panel).toHaveCount(1);
-  await expect(panel.getByRole('listitem').filter({ hasText: 'Phone.txt' })).toContainText('Indexed · v1');
-  await expect(panel.getByRole('listitem').filter({ hasText: 'Image.svg' })).toContainText('not supported');
+  await expect(panel.getByRole('listitem').filter({ hasText: 'Phone.txt' })).toContainText('Docs');
+  await expect(panel.getByRole('listitem').filter({ hasText: 'Empty.txt' })).toContainText('The file is empty.');
   await context.close();
 });
 
-test('a file that is archived and restored goes back into search; a withdrawn one is put back by hand', async ({ browser, request }) => {
+test('a file that is deleted and restored goes back into search; one taken out of search is put back by hand', async ({ browser, request }) => {
   const world = await seedWorld(request, { reviewRequired: false });
   const id = await uploadViaApi(request, world, world.owner, textFile('Holiday.txt', 'text/plain', `Closed on 25 December ${world.suffix}.`));
   await waitForFileBadge(request, world, world.owner, id, /^Indexed/);
@@ -642,19 +638,20 @@ test('a file that is archived and restored goes back into search; a withdrawn on
   await expect(status).toBeVisible();
 
   await menu.click();
-  await page.getByRole('button', { name: 'Archive…' }).click();
-  await page.getByRole('button', { name: 'Archive file' }).click();
-  await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(page).toHaveURL(new RegExp(`/s/${world.spaceSlug}$`));
+  await page.goto(`/w/${world.slug}/f/${id}`);
+  await expect(page.getByText('In Trash', { exact: true })).toBeVisible();
   await menu.click();
-  await page.getByRole('button', { name: 'Restore file' }).click();
-  await expect(page.getByText('Archived', { exact: true })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Restore' }).click();
+  await expect(page.getByText('In Trash', { exact: true })).toHaveCount(0);
   await expect(status).toBeVisible();
 
   await menu.click();
-  await page.getByRole('button', { name: 'Withdraw from index…' }).click();
-  await page.getByRole('button', { name: 'Withdraw file' }).click();
+  await page.getByRole('menuitem', { name: 'Take out of search…' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Take out of search' }).click();
   await expect(page.getByRole('note')).toHaveText('This file is withdrawn: it is not in search or answers.');
-  await page.getByRole('button', { name: 'Index again' }).click();
+  await page.getByRole('button', { name: 'Put back in search' }).click();
   await expect(status).toBeVisible();
   await expect(page.getByRole('note')).toHaveCount(0);
 });

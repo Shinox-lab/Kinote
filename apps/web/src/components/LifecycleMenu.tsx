@@ -1,20 +1,21 @@
 import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import type { PageDetails, SpaceResponse } from '@kinote/contracts';
-import { api } from '../lib/api.js';
+import { api, errorMessage } from '../lib/api.js';
+import { useContentsActions } from '../lib/useContentsActions.js';
+import { useWorkspace } from '../lib/queries.js';
 import type { PageControls } from '../lib/wiki.js';
 import { MoreIcon } from './icons.js';
-import { Confirm, MoveForm, PANEL } from './lifecycle.js';
 import { TitleInput } from './sidebar/TitleInput.js';
-import { Button, ErrorNote } from './ui.js';
-
-type Action = 'rename' | 'move' | 'collection' | 'uncollection' | 'withdraw' | 'archive';
+import { Button } from './ui.js';
+import { ConfirmDialog } from './ui/ConfirmDialog.js';
+import { Dialog } from './ui/Dialog.js';
+import { MenuButton, type MenuItem } from './ui/Menu.js';
+import { useToast } from './ui/toast.js';
 
 /**
- * The page's lifecycle actions: move, turning it into a collection (or back),
- * withdraw, archive (and restoring an archived page), as `controls` allows for
- * the actor's role. `onChanged` runs after each one succeeds, so the page and
- * its badge are fetched again.
+ * What can be done with the page itself, as `controls` allows for the person's role; for a page in Trash, bringing it
+ * back. `onChanged` runs after each, so the page is fetched again.
  */
 export function LifecycleMenu({
   page,
@@ -27,152 +28,81 @@ export function LifecycleMenu({
   controls: PageControls;
   onChanged: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [action, setAction] = useState<Action | null>(null);
+  const { tenant } = useWorkspace();
+  const navigate = useNavigate();
+  const actions = useContentsActions();
+  const toast = useToast();
+  const [asking, setAsking] = useState<'rename' | 'uncollection' | 'withdraw' | null>(null);
+  const space = spaces.find((s) => s.id === page.spaceId);
+  const close = () => setAsking(null);
 
-  const restore = useMutation({ mutationFn: () => api.restorePage(page.id), onSuccess: onChanged });
-  const rename = useMutation({
-    mutationFn: (title: string) => api.renamePage(page.id, title),
-    onSuccess: () => {
-      setAction(null);
-      setOpen(false);
+  if (controls.restorePage && page.archivedAt !== null) {
+    return (
+      <Button variant="secondary" onClick={() => void actions.restore([page.id])}>
+        Restore
+      </Button>
+    );
+  }
+
+  const leave = () =>
+    page.parentId
+      ? void navigate({ to: '/w/$tenantSlug/p/$pageId', params: { tenantSlug: tenant.slug, pageId: page.parentId } })
+      : space && void navigate({ to: '/w/$tenantSlug/s/$spaceSlug', params: { tenantSlug: tenant.slug, spaceSlug: space.slug } });
+  const collect = async () => {
+    try {
+      await api.createCollection(page.id);
       onChanged();
-    },
-  });
-  const collect = useMutation({
-    mutationFn: () => api.createCollection(page.id),
-    onSuccess: () => {
-      setAction(null);
-      onChanged();
-    },
-  });
-  // Pages in the Inbox are one person's: they can't be collections.
-  const inInbox = spaces.find((s) => s.id === page.spaceId)?.kind === 'inbox';
-  const items: { key: Action; label: string; show: boolean }[] = [
-    { key: 'rename', label: 'Rename…', show: controls.move },
-    { key: 'move', label: 'Move…', show: controls.move },
-    { key: 'collection', label: 'Turn into collection', show: controls.move && !page.collection && !inInbox },
-    { key: 'uncollection', label: 'Turn back into a page…', show: controls.move && page.collection !== null },
-    { key: 'withdraw', label: 'Withdraw from index…', show: controls.withdraw },
-    { key: 'archive', label: 'Archive…', show: controls.archive },
+    } catch (err) {
+      toast.show({ text: errorMessage(err), bad: true });
+    }
+  };
+  const all: (MenuItem | false)[] = [
+    controls.move && { label: 'Rename', onSelect: () => setAsking('rename') },
+    controls.move && { label: 'Move to…', onSelect: () => void actions.askMoveOne(page) },
+    page.archivedAt === null && { label: 'Download', onSelect: () => void actions.download([{ id: page.id, kind: 'page', title: page.title, itemsInside: 0, versionId: null }]) },
+    { label: 'Copy link', onSelect: () => void actions.copyLink({ id: page.id, kind: 'page' }) },
+    // Pages in the Inbox are one person's: they can't be collections.
+    controls.move && !page.collection && space?.kind !== 'inbox' && { label: 'Turn into a collection', onSelect: () => void collect() },
+    controls.move && page.collection !== null && { label: 'Turn back into a page…', onSelect: () => setAsking('uncollection') },
+    controls.withdraw && { label: 'Take out of search…', onSelect: () => setAsking('withdraw') },
+    controls.archive && { label: 'Delete', danger: true, apart: true, onSelect: () => void actions.removeOne(page, leave) },
   ];
-  const shown = items.filter((i) => i.show);
-
-  const done = () => {
-    setAction(null);
-    setOpen(false);
-    onChanged();
-  };
-  const run = (call: () => Promise<unknown>) => async () => {
-    await call();
-    done();
-  };
-
-  if (shown.length === 0 && !controls.restorePage) return null;
+  // Someone who can only read has no use for a menu with a link in it: the address bar has that.
+  if (!controls.move && !controls.withdraw && !controls.archive) return null;
 
   return (
-    <div className="relative">
-      {controls.restorePage && (
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" onClick={() => restore.mutate()} disabled={restore.isPending}>
-            Restore page
-          </Button>
-          <ErrorNote error={restore.error} />
-        </div>
-      )}
-      {shown.length > 0 && (
-        <div onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
-          <button
-            type="button"
-            aria-label="Page actions"
-            title="Page actions"
-            aria-haspopup="true"
-            aria-expanded={open}
-            aria-controls="lifecycle-actions"
-            onClick={() => setOpen((v) => !v)}
-            className="flex size-8 items-center justify-center rounded-md text-lg text-muted hover:bg-hover max-md:size-11"
-          >
-            <MoreIcon />
-          </button>
-          {open && (
-            <ul
-              id="lifecycle-actions"
-              aria-label="Page actions"
-              className="absolute right-0 top-full z-20 mt-1 w-56 rounded-lg border border-line bg-surface p-1 shadow-pop"
-            >
-              {shown.map((item) => (
-                <li key={item.key}>
-                  <button
-                    type="button"
-                    className="w-full rounded px-3 py-2 text-left text-sm text-fg hover:bg-hover max-md:min-h-11"
-                    onClick={() => {
-                      setOpen(false);
-                      if (item.key === 'collection') collect.mutate();
-                      else setAction(item.key);
-                    }}
-                  >
-                    {item.label}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-      {action === 'rename' && (
-        <div className={PANEL}>
-          <p className="mb-2 text-sm font-medium">Rename page</p>
-          <TitleInput title={page.title} onCancel={() => setAction(null)} onSave={(title) => rename.mutate(title)} />
-          <ErrorNote error={rename.error} />
-        </div>
-      )}
-      {action === 'move' && (
-        <div className={PANEL}>
-          <MoveForm
-            page={page}
-            spaces={spaces}
-            noun="page"
-            run={(body) => api.movePage(page.id, body)}
-            onDone={done}
-            onCancel={() => setAction(null)}
+    <>
+      <MenuButton
+        label="Page actions"
+        title="Page actions"
+        right
+        items={all.filter((item) => item !== false)}
+        className="flex size-8 items-center justify-center rounded-md text-lg text-muted hover:bg-hover max-md:size-11"
+      >
+        <MoreIcon />
+      </MenuButton>
+      {asking === 'rename' && (
+        <Dialog title="Rename page" onClose={close}>
+          <TitleInput
+            title={page.title}
+            onCancel={close}
+            onSave={(title) => {
+              close();
+              void actions.rename({ id: page.id, kind: 'page' }, title);
+            }}
           />
-        </div>
+        </Dialog>
       )}
-      {collect.error && (
-        <div className={PANEL}>
-          <ErrorNote error={collect.error} />
-        </div>
+      {asking === 'uncollection' && (
+        <ConfirmDialog title="Turn this back into a page?" label="Turn back into a page" run={() => api.removeCollection(page.id).then(onChanged)} onClose={close}>
+          Its sub-pages lose these fields. Their values are kept but no longer shown, searched or used.
+        </ConfirmDialog>
       )}
-      {action === 'uncollection' && (
-        <div className={PANEL}>
-          <Confirm
-            text="Its sub-pages lose these fields. Their values are kept but no longer shown, searched or used."
-            label="Turn back into a page"
-            run={run(() => api.removeCollection(page.id))}
-            onCancel={() => setAction(null)}
-          />
-        </div>
+      {asking === 'withdraw' && (
+        <ConfirmDialog title="Take this page out of search?" label="Take out of search" run={() => api.withdrawPage(page.id).then(onChanged)} onClose={close}>
+          Search and answers stop using it. The page and its history stay.
+        </ConfirmDialog>
       )}
-      {action === 'withdraw' && (
-        <div className={PANEL}>
-        <Confirm
-          text="Withdrawing removes this page from search and from answers. Its history stays."
-          label="Withdraw page"
-          run={run(() => api.withdrawPage(page.id))}
-          onCancel={() => setAction(null)}
-        />
-        </div>
-      )}
-      {action === 'archive' && (
-        <div className={PANEL}>
-        <Confirm
-          text="Archiving removes this page from search and from the tree. A page with live child pages cannot be archived."
-          label="Archive page"
-          run={run(() => api.archivePage(page.id))}
-          onCancel={() => setAction(null)}
-        />
-        </div>
-      )}
-    </div>
+    </>
   );
 }

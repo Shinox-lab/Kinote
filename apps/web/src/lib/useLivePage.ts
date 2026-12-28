@@ -18,6 +18,10 @@ export interface LivePage {
   live: Live | null;
   access: 'read' | 'write';
   state: ConnectionState;
+  /** Kinote was updated since this tab was opened: it may read, and must be reloaded to write. */
+  outdated: boolean;
+  /** Something typed here has not reached the server, or was refused by it. */
+  unsaved: boolean;
   error: unknown;
   retry: () => void;
   reconnect: () => void;
@@ -28,6 +32,8 @@ interface Connection {
   live: Live | null;
   access: 'read' | 'write';
   state: ConnectionState;
+  outdated: boolean;
+  unsaved: boolean;
   error: unknown;
 }
 
@@ -50,6 +56,8 @@ export function useLivePage(pageId: string, onSynced: () => void): LivePage {
     live: null,
     access: 'read',
     state: 'connecting',
+    outdated: false,
+    unsaved: false,
     error: null,
   });
   const [attempt, setAttempt] = useState(0);
@@ -65,7 +73,7 @@ export function useLivePage(pageId: string, onSynced: () => void): LivePage {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let provider: HocuspocusProvider | undefined;
     const ydoc = new Y.Doc();
-    setConn({ pageId, live: null, access: 'read', state: 'connecting', error: null });
+    setConn({ pageId, live: null, access: 'read', state: 'connecting', outdated: false, unsaved: false, error: null });
 
     const socket = collabSocket(collabUrl(window.location, import.meta.env.VITE_COLLAB_URL));
     const status: { socket: 'connecting' | 'connected' | 'disconnected'; synced: boolean; authFailed: boolean } = {
@@ -96,7 +104,7 @@ export function useLivePage(pageId: string, onSynced: () => void): LivePage {
         // A token that arrives after the page closed must not authenticate it again.
         if (cancelled) throw new Error('page closed');
         setConn((c) =>
-          c.pageId === pageId ? { ...c, access: fresh.access, live: c.live ?? { ydoc, provider: p } } : c
+          c.pageId === pageId ? { ...c, access: fresh.access, outdated: fresh.outdated, live: c.live ?? { ydoc, provider: p } } : c
         );
         return fresh.token;
       },
@@ -128,6 +136,19 @@ export function useLivePage(pageId: string, onSynced: () => void): LivePage {
         synced.current();
       },
     });
+    // The provider's own count also counts its questions to the server, so what was typed is kept apart from it.
+    let unsaved = false;
+    const setUnsaved = (value: boolean) => {
+      if (unsaved === value) return;
+      unsaved = value;
+      setConn((c) => (c.pageId === pageId ? { ...c, unsaved } : c));
+    };
+    ydoc.on('update', (_: Uint8Array, origin: unknown) => {
+      if (origin !== p) setUnsaved(true);
+    });
+    p.on('unsyncedChanges', ({ number }: { number: number }) => {
+      if (number === 0) setUnsaved(false);
+    });
     p.attach();
     provider = p;
     const user = loadSession()?.user;
@@ -154,6 +175,8 @@ export function useLivePage(pageId: string, onSynced: () => void): LivePage {
     live: current?.live ?? null,
     access: current?.access ?? 'read',
     state: current?.state ?? 'connecting',
+    outdated: current?.outdated ?? false,
+    unsaved: current?.unsaved ?? false,
     error: current?.error ?? null,
     retry: () => {
       setAttempt((n) => n + 1);

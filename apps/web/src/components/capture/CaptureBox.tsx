@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
 import { CAPTURE_MAX, SHAPE_OPTIONS, captureFileProblem } from '../../lib/capture.js';
+import { realSpaces } from '../../lib/places.js';
 import { usePage, useRefresh, useSpaces } from '../../lib/queries.js';
 import { Button, ErrorNote } from '../ui.js';
 
@@ -57,7 +58,7 @@ export function CaptureBox({ preset }: { preset: { space?: string; page?: string
 
   const length = text.length;
   const over = length > CAPTURE_MAX;
-  const writable = (spaces ?? []).filter((s) => s.kind !== 'inbox' && s.myRole !== 'viewer' && !s.archivedAt);
+  const writable = realSpaces(spaces).filter((s) => s.myRole !== 'viewer' && !s.archivedAt);
 
   return (
     <form

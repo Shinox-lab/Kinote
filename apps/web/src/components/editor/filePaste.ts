@@ -1,5 +1,5 @@
 import { getNearestBlockPos } from '@blocknote/core';
-import { api, errorMessage } from '../../lib/api.js';
+import type { UploadResult, UploadTarget } from '../../lib/useUploads.js';
 import type { EditorPlace } from './menus.js';
 import type { WikiEditor } from './schema.js';
 
@@ -10,14 +10,6 @@ import type { WikiEditor } from './schema.js';
 /** The files in a paste or drop (empty for everything else). */
 export function filesOf(data: DataTransfer | null): File[] {
   return data ? Array.from(data.files) : [];
-}
-
-async function uploadIntoPage(file: File, place: EditorPlace) {
-  const form = new FormData();
-  form.set('file', file, file.name);
-  form.set('space_id', place.spaceId);
-  form.set('parent_id', place.pageId);
-  return api.uploadFile(form);
 }
 
 /** The block a drop landed on and which side of it the file should go. */
@@ -33,17 +25,20 @@ export function dropTarget(
   return { reference: id, placement: rect && (rect.top + rect.bottom) / 2 > at.top ? 'before' : 'after' };
 }
 
+/** Queues files; `onResult` is told about each by its place in the list (`useUploads().add`). */
+export type AddFiles = (files: readonly File[], target: UploadTarget, o: { keepAll: boolean; onResult: (index: number, result: UploadResult) => void }) => Promise<boolean>;
+
 /**
- * Inserts a placeholder per file, then uploads the files in parallel and
- * fills each block with the stored document id. A failed upload leaves the
- * sentence in the block so the person sees what happened.
+ * Inserts a placeholder for each file, queues them, and points each block at its file once that is stored. A failed one
+ * leaves its sentence in the block, and one that is skipped or cancelled takes its block away.
  */
 export function insertFiles(
   editor: WikiEditor,
   files: File[],
   at: { reference: string; placement: 'before' | 'after' },
   place: EditorPlace,
-  refresh: (...part: string[]) => void
+  add: AddFiles,
+  keepAll = false
 ): void {
   if (files.length === 0) return;
   const placeholders = files.map((file) => ({
@@ -61,23 +56,16 @@ export function insertFiles(
     blocks = editor.insertBlocks(placeholders, reference, at.placement);
   }
 
-  for (const [i, file] of files.entries()) {
-    const blockId = blocks[i]?.id;
-    if (!blockId) continue;
-    void (async () => {
-      try {
-        const out = await uploadIntoPage(file, place);
-        const block = editor.getBlock(blockId);
-        if (!block || block.type !== 'fileEmbed') return; // removed or changed while it uploaded
-        editor.updateBlock(blockId, {
-          type: 'fileEmbed',
-          props: { documentId: out.document.id, name: out.document.title, error: '' },
-        });
-        for (const part of ['tree', 'reviews', 'updates']) void refresh(part);
-      } catch (err) {
-        const block = editor.getBlock(blockId);
-        if (block?.type === 'fileEmbed') editor.updateBlock(blockId, { props: { error: errorMessage(err) } });
-      }
-    })();
-  }
+  const ids = blocks.map((b) => b.id);
+  void add(files, { spaceId: place.spaceId, parentId: place.pageId, name: 'This page' }, {
+    keepAll,
+    onResult: (index, result) => {
+      const block = ids[index] === undefined ? undefined : editor.getBlock(ids[index]);
+      // Removed, changed or pointed elsewhere while it uploaded.
+      if (block?.type !== 'fileEmbed' || block.props.documentId !== '') return;
+      if (result === null) editor.removeBlocks([block]);
+      else if ('error' in result) editor.updateBlock(block, { props: { error: result.error } });
+      else editor.updateBlock(block, { props: { documentId: result.documentId, name: result.title, error: '' } });
+    },
+  });
 }
