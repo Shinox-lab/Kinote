@@ -279,9 +279,18 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
       add: (files, target, o = {}) =>
         inLine(async () => {
           const picked = 'files' in files ? files : readInput(files);
-          if (picked.files.length + picked.folders.length === 0) return false;
+          const unread = 'unread' in picked ? (picked.unread ?? []) : [];
+          const sayUnread = (at: UploadTarget) =>
+            put(unread.map((name) => row(at, { name, status: 'failed', canRetry: false, message: 'The browser could not read it, so it was not sent.' })));
+          if (picked.files.length + picked.folders.length === 0) {
+            if (target && unread.length > 0) sayUnread(target);
+            return false;
+          }
           const place = target ?? (await new Promise<Place | null>((answer) => setAsking({ files: picked.files.length, answer })).finally(() => setAsking(null)));
-          if (place) return plan(picked, place, o);
+          if (place) {
+            if (unread.length > 0) sayUnread(place);
+            return plan(picked, place, o);
+          }
           picked.files.forEach((_, index) => o.onResult?.(index, null));
           return false;
         }),

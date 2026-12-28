@@ -18,11 +18,13 @@ export async function readDrop(data: DataTransfer): Promise<Picked> {
   if (!entries.some((e) => e.entry?.isDirectory)) return readInput(plain.length ? plain : entries.flatMap((e) => e.file ?? []));
 
   const out: Picked = { files: [], folders: [] };
+  const unread: string[] = [];
   const walk = async (entry: FileSystemEntry, path: string[]): Promise<void> => {
     if (out.files.length >= ENOUGH || out.folders.length >= ENOUGH) return;
     if (entry.isFile) {
-      const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
-      out.files.push({ file, path });
+      const file = await new Promise<File | null>((resolve) => (entry as FileSystemFileEntry).file(resolve, () => resolve(null)));
+      if (file) out.files.push({ file, path });
+      else unread.push(entry.name);
       return;
     }
     const own = [...path, entry.name];
@@ -31,7 +33,8 @@ export async function readDrop(data: DataTransfer): Promise<Picked> {
     const reader = (entry as FileSystemDirectoryEntry).createReader();
     // A reader gives a hundred at a time, and nothing once it is through.
     for (;;) {
-      const some = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
+      const some = await new Promise<FileSystemEntry[] | null>((resolve) => reader.readEntries(resolve, () => resolve(null)));
+      if (!some) return void unread.push(entry.name);
       if (some.length === 0) return;
       for (const child of some) await walk(child, own);
     }
@@ -40,7 +43,7 @@ export async function readDrop(data: DataTransfer): Promise<Picked> {
     if (entry) await walk(entry, []);
     else if (file) out.files.push({ file, path: [] });
   }
-  return out;
+  return unread.length > 0 ? { ...out, unread } : out;
 }
 
 /** A picture copied from a screen or a page arrives as "image.png", every time: it is called after when it was pasted. */
